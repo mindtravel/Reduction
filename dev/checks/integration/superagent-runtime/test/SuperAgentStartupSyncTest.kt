@@ -89,8 +89,7 @@ class SuperAgentStartupSyncTest {
         override fun sourceLink(trigger: com.mindtravel.reduction.plugin.harness.superagent.core.Trigger) = CompletableFuture.completedFuture(emptyMap<String, String>())
         override fun readRepository(path: String, directory: Boolean, signal: CancelSignal) =
             CompletableFuture<String>().also { it.completeExceptionally(IllegalArgumentException("No repository fixture")) }
-        override fun checkedImText(text: String) = text
-        override fun terminalMessages(ticket: com.mindtravel.reduction.plugin.harness.superagent.core.Ticket, request: String) =
+            override fun terminalMessages(ticket: com.mindtravel.reduction.plugin.harness.superagent.core.Ticket, request: String) =
             emptyList<com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage>()
         override fun modelHost(runtime: WorkspaceRuntime) = object : NativeSessionsHost {
             override fun openModel(info: SessionInfo): ModelSession = error("This fixture never starts a model")

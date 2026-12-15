@@ -64,10 +64,7 @@ class BetaToolStepsTest {
     private class Gateway : TestChatGateway() {
         val workerToolCalls = AtomicInteger()
         @Volatile var mode = Mode.READ_ROUTE_SUBMIT
-        @Volatile var failAfterTimeout = false
-        /** Holds the master's round after its first tool, so the turn times out mid-work. */
-        @Volatile var holdAfterFirstTool: CountDownLatch? = null
-        val heldRound = CountDownLatch(1)
+        @Volatile var failAfterFirstTool = false
         private val rounds = ConcurrentHashMap<String, AtomicInteger>()
 
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
@@ -77,8 +74,7 @@ class BetaToolStepsTest {
                 val prompt = runCatching { JSONObject(lastUser) }.getOrDefault(JSONObject())
                 val key = prompt.optString("trigger_id", lastUser.take(80))
                 val round = rounds.computeIfAbsent(key) { AtomicInteger() }.incrementAndGet()
-                if (round == 2) holdAfterFirstTool?.let { hold -> heldRound.countDown(); hold.await(10, TimeUnit.SECONDS) }
-                if (failAfterTimeout && round > 1) throw IllegalStateException("round after timeout")
+                if (failAfterFirstTool && round == 2) throw IllegalStateException("模型出错")
                 val actionable = prompt.optString("kind") == "message" && prompt.optString("trigger_id").isNotEmpty()
                 when (if (actionable) mode else Mode.ONLY_SUBMIT) {
                     Mode.READ_ROUTE_SUBMIT -> when (round) {
@@ -150,10 +146,7 @@ class BetaToolStepsTest {
             "read line; case \"\$line\" in *\\\"argv\\\"*) printf '' ;; esac; exit 0").start()
     })
 
-    private inner class Fixture(
-        name: String,
-        turnTimeoutMs: Long = BetaConversationEngine.DEFAULT_TURN_TIMEOUT_MS,
-    ) : AutoCloseable {
+    private inner class Fixture(name: String) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
@@ -195,7 +188,7 @@ class BetaToolStepsTest {
                     DiagnosticLog(File(data, "diagnostics"), "beta-tool-steps", freeSpace = { Long.MAX_VALUE }), {}),
                 execution = DesktopHostExecution(platform(user)),
             )
-            val engine = host.engine(turnTimeoutMs) {
+            val engine = host.engine {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
                 BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime)
@@ -342,30 +335,14 @@ class BetaToolStepsTest {
             recordTrace(traces, step("TS01", "Run"), step("TS03", "Run"), step("TS04", "Quiet"))
         }
 
-        val release = CountDownLatch(1)
-        Fixture("timeout", turnTimeoutMs = 2_000).use { f ->
-            f.gateway.holdAfterFirstTool = release
+        Fixture("turn-error").use { f ->
             f.gateway.mode = Mode.READ_ROUTE_SUBMIT
-            f.submit("超时的一轮")
-            assertTrue("the tool must run before the turn times out", f.gateway.heldRound.await(10, TimeUnit.SECONDS))
-            f.await("turn timeout") { f.events.any { it is NativeEvent.ChatError } }
+            f.gateway.failAfterFirstTool = true
+            f.submit("出错的一轮")
+            f.await("turn error") { f.events.any { it is NativeEvent.ChatError } }
             assertEquals(listOf("我查一下。"), f.starts().map { it.summary })
-            assertEquals("no step may stay running after the turn ends", f.starts().size, f.finishes().size)
-            recordTrace(traces, step("TS01", "Run"), step("TS07", "Quiet"))
-
-            f.gateway.failAfterTimeout = true
-            f.gateway.holdAfterFirstTool = null
-            release.countDown()
-            f.runtime().sessions.whenIdle(f.runtime().masterId).get(15, TimeUnit.SECONDS)
-            f.gateway.failAfterTimeout = false
-            f.reset()
-            f.gateway.mode = Mode.READ_ROUTE_SUBMIT
-            f.submitAndAwait("再来一次")
-            val turn = requireNotNull(f.lastDoneId())
-            assertEquals("我查一下。", f.starts().filter { it.id == turn }.first().summary)
-            assertEquals("the next turn starts from not-yet-spoken", listOf("我查一下。", "整理完成。"),
-                f.spoken(turn))
-            recordTrace(traces, step("TS01", "Run"), step("TS02", "Run"), step("TS03", "Run"), step("TS04", "Quiet"))
+            assertEquals(f.starts().size, f.finishes().size)
+            recordTrace(traces, step("TS01", "Run"), step("TS03", "Run"), step("TS07", "Quiet"))
         }
 
         verifyWithDocumentedMachine(traces)

@@ -38,9 +38,8 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
 
     companion object {
         private val shaPattern = Regex("[0-9a-f]{64}")
-        private const val TEXT_BYTES = 48 * 1024
         private const val PDF_CHARS = 48 * 1024
-        private const val INPUT_LIMIT = 32L * 1024 * 1024
+        const val INPUT_LIMIT = 32L * 1024 * 1024
         private const val PAGE_BYTES = 256 * 1024
         private val safeOpen = arrayOf(NOFOLLOW_LINKS)
 
@@ -51,9 +50,6 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
 
         fun findOutput(ticketFolder: File, revision: String): File? =
             objectPath(outputFolder(ticketFolder).toPath(),revision).takeIf { Files.isRegularFile(it,NOFOLLOW_LINKS) }?.toFile()
-
-        fun inputLimit(path: String): Long =
-            if (path.endsWith(".pdf",ignoreCase=true)) INPUT_LIMIT else TEXT_BYTES.toLong()
 
         fun href(project: String, ticket: String, id: String, sha256: String): String =
             "#task-original=" + encode(id) + "&project=" + encode(project) + "&ticket=" + encode(ticket) +
@@ -73,7 +69,6 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
             require(captured.length() <= INPUT_LIMIT) { "每份随单原件最大 32 MiB：" + path }
             val pdf = path.endsWith(".pdf",ignoreCase=true)
             val text = if (pdf) readPdf(captured) else {
-                require(captured.length() <= TEXT_BYTES) { "随单文本最大 48 KiB：" + path }
                 val bytes = captured.readBytes()
                 require(0.toByte() !in bytes) { "当前支持 UTF-8 文本和 PDF 随单原件：" + path }
                 bytes.decodeToString(throwOnInvalidSequence=true)

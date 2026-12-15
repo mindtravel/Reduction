@@ -505,7 +505,6 @@ private class ResourceFixture(private val root:File):WorkspaceRuntimeHost,Runtim
     }
     override fun background(runtime:WorkspaceRuntime)=NativeWorkerBackground(runtime.sessions,null,null,runtime.control)
     override fun readRepository(path:String,directory:Boolean,signal:CancelSignal):CompletionStage<String> = error("Read fixture has no repository I/O")
-    override fun checkedImText(text:String)=text
     override fun terminalMessages(ticket:Ticket,request:String)=emptyList<OutboundMessage>()
     override fun observe(type:String,data:JSONObject)=Unit
     override fun close(){settings.close();runtime.close()}

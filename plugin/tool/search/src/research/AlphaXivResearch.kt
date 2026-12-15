@@ -95,7 +95,7 @@ object AlphaXivResearch {
             val content=result.getJSONArray("content")
             val text=(0 until content.length()).map(content::getJSONObject).filter { it.optString("type")=="text" }
                 .joinToString("\n") { it.getString("text") }.trim()
-            require(text.length in 1..64000) { "alphaXiv 未返回可显示的论文列表或结果过长" }
+            require(text.isNotEmpty()) { "alphaXiv 未返回可显示的论文列表" }
             return text
         } finally {
             session?.let {

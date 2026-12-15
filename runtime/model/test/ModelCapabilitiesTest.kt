@@ -106,6 +106,5 @@ class ModelCapabilitiesTest {
         assertTrue(ModelContent.IMAGE in ModelSelections.capabilities("deepseek",model,endpoint).inputs)
         assertEquals(ModelCapabilities.unknown,ModelSelections.capabilities("deepseek","other",endpoint))
         assertEquals(ModelCapabilities.unknown,ModelSelections.capabilities("deepseek",model,"https://example.invalid"))
-        assertThrows(ModelFailure::class.java) { ChatImage.toolBatch(List(9){ ChatImage("img","image/png","AA==") }) }
     }
 }

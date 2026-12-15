@@ -44,10 +44,6 @@ data class ToolCall(
 data class ChatImage(val name: String, val mediaType: String, val base64: String) {
     companion object {
         const val MAX_PER_MESSAGE = 4
-        fun toolBatch(images: List<ChatImage>): List<ChatImage> {
-            if (images.size > 8) throw ModelFailure(ModelFailureKind.INVALID_INPUT,"工具返回图片超过 8 张，请分批处理")
-            return images
-        }
         const val MAX_BASE64_CHARS = 6 * 1024 * 1024
         val KINDS = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
 

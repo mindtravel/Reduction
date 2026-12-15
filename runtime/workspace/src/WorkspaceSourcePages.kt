@@ -63,7 +63,7 @@ class WorkspaceSourcePages(
         val (relative, expected) = sourceReference(ref)
         require(relative.endsWith(".pdf", ignoreCase = true)) { "请选择工作区 PDF" }
         return try {
-            inspectSource(relative, TaskOriginals.inputLimit(relative)) { file ->
+            inspectSource(relative, TaskOriginals.INPUT_LIMIT) { file ->
                 val digest = MessageDigest.getInstance("SHA-256")
                 DigestInputStream(file.inputStream(), digest).use { it.transferTo(java.io.OutputStream.nullOutputStream()) }
                 val revision = digest.digest().joinToString("") { "%02x".format(it) }

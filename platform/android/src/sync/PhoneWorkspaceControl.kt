@@ -439,12 +439,11 @@ internal class PhoneWorkspaceControl(
     private fun originJson(origin: DispatchOrigin) = JSONObject().put("libraryId", origin.libraryId).put("conversationId", origin.conversationId)
         .put("messageId", origin.messageId).put("at", origin.at).put("attachments", origin.attachmentsJson())
     private fun checkedReceipt(value: JSONObject): JSONObject {
-        val keys = value.keys().asSequence().toSet()
         when (value.opt("outcome")) {
-            "saved" -> require(keys == setOf("outcome", "displayed") && (value.opt("displayed") as? String)?.isNotBlank() == true) { "未取得真实保存内容" }
+            "saved" -> require((value.opt("displayed") as? String)?.isNotBlank() == true) { "未取得真实保存内容" }
             "cleared" -> {
                 val at = value.opt("clearedAt")
-                require(keys == setOf("outcome", "clearedAt") && (at is Long || at is Int) && (at as Number).toLong() > 0) { "未取得真实清空截止" }
+                require((at is Long || at is Int) && (at as Number).toLong() > 0) { "未取得真实清空截止" }
             }
             else -> error("通知缺少持久化回执")
         }

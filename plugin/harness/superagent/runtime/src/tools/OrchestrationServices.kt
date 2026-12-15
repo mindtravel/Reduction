@@ -19,8 +19,6 @@ data class OrchestrationPromptPreview(val scope: String, val orchestrator: Strin
 interface OrchestrationServices {
     val githubLogin: String
     fun checkSession(scope: OrchestrationScope)
-    /** Exact Intl.Segmenter('zh', {granularity:'word'}) isWordLike count. */
-    fun wordCount(text: String): Int
     fun readResource(scope: OrchestrationScope, resource: String, offset: Long, limit: Int?, signal: CancelSignal): CompletionStage<Any?>
     fun pauseSettings(scope: OrchestrationScope, paused: Boolean): CompletionStage<JSONObject>
     /** value retains original JSON object insertion order; origin is always tool. */

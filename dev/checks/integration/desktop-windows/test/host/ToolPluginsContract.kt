@@ -55,9 +55,9 @@ internal fun verifyToolPlugins(temp: File) {
     check(!pen.getBoolean("autoStart") && !annotation.has("autoStart"))
     for (invalid in listOf(
         JSONObject().put("id","pen-input").put("autoStart","true"),
-        JSONObject().put("id","pen-input").put("enabled",true).put("autoStart",true),
         JSONObject().put("id","pen-annotation").put("autoStart",true)
     )) check(runCatching { plugins.settings(invalid) }.isFailure)
+    plugins.settings(JSONObject().put("id","pen-input").put("enabled",true).put("autoStart",false))
     setAutoStart(true)
     verifyAnnotation(true)
     setAutoStart(false)

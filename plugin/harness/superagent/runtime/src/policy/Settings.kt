@@ -8,14 +8,14 @@ import org.json.JSONObject
 data class Rule(val id:String,val name:String,val enabled:Boolean,val instruction:String) {
     fun toValue():NativeData=linkedMapOf("id" to id,"name" to name,"enabled" to enabled,"instruction" to instruction)
     companion object {
-        internal fun parse(value:Any?):Rule {val j=obj(value,"rule");j.strict("id","name","enabled","instruction")
+        internal fun parse(value:Any?):Rule {val j=obj(value,"rule")
             return Rule(ruleId(j["id"]),string(j["name"],"rule.name",true,1,100),boolean(j["enabled"],"rule.enabled"),string(j["instruction"],"rule.instruction",true,1,2000))}
     }
 }
 data class RoleModel(val provider:String,val model:String,val reasoningEffort:String?=null) {
     fun toValue():NativeData=linkedMapOf<String,Any?>("provider" to provider,"model" to model).also{if(reasoningEffort!=null)it["reasoningEffort"]=reasoningEffort}
     companion object {
-        internal fun parse(value:Any?):RoleModel {val j=obj(value,"model");j.strict("provider","model","reasoningEffort")
+        internal fun parse(value:Any?):RoleModel {val j=obj(value,"model")
             return RoleModel(string(j["provider"],"model.provider",true,1),string(j["model"],"model.model",true,1),
                 if(j.containsKey("reasoningEffort"))string(j["reasoningEffort"],"model.reasoningEffort",true,1)else null)}
     }
@@ -23,7 +23,7 @@ data class RoleModel(val provider:String,val model:String,val reasoningEffort:St
 data class AllowedSender(val id:String,val name:String?=null) {
     fun toValue():NativeData=linkedMapOf<String,Any?>("id" to id).also{if(name!=null)it["name"]=name}
     companion object {
-        internal fun parse(value:Any?):AllowedSender {val j=obj(value,"allowed sender");j.strict("id","name")
+        internal fun parse(value:Any?):AllowedSender {val j=obj(value,"allowed sender")
             return AllowedSender(string(j["id"],"sender.id",true,1,200),if(j.containsKey("name"))string(j["name"],"sender.name",true,0,100)else null)}
     }
 }
@@ -32,7 +32,7 @@ data class AdmissionRow(val listedUnaddressed:String?=null,val unlistedAddressed
     fun toValue():NativeData=linkedMapOf<String,Any?>().also{m->
         listedUnaddressed?.let{m["listedUnaddressed"]=it};unlistedAddressed?.let{m["unlistedAddressed"]=it};unlistedUnaddressed?.let{m["unlistedUnaddressed"]=it}}
     companion object {
-        internal fun parse(value:Any?):AdmissionRow {val j=obj(value,"admission row");j.strict("listedUnaddressed","unlistedAddressed","unlistedUnaddressed")
+        internal fun parse(value:Any?):AdmissionRow {val j=obj(value,"admission row")
             fun cell(name:String,explicit:Boolean=false):String? {if(!j.containsKey(name))return null
                 val text=string(j[name],name);require(text in if(explicit)listOf("explicit","inferred","ignore")else listOf("inferred","ignore")){"Invalid admission $name"};return text}
             return AdmissionRow(cell("listedUnaddressed"),cell("unlistedAddressed",true),cell("unlistedUnaddressed"))}
@@ -52,7 +52,7 @@ data class SourcePolicy(val allowed:List<AllowedSender> = emptyList(),val admiss
 data class PolicyConfig(val rules:List<Rule> = defaultRules(),val sources:Map<String,SourcePolicy> = emptyMap()) {
     fun toValue():NativeData=linkedMapOf("rules" to rules.map{it.toValue()},"sources" to sources.mapValues{it.value.toValue()})
     companion object {
-        internal fun parse(value:Any?):PolicyConfig {val j=obj(value,"policy");j.strict("rules","sources")
+        internal fun parse(value:Any?):PolicyConfig {val j=obj(value,"policy")
             val rules=if(j.containsKey("rules"))array(j["rules"],"rules").map(Rule::parse)else defaultRules()
             require(rules.map{it.id}.toSet().size==rules.size){"Duplicate rule IDs"}
             val sources=sourceMap(j.default("sources",emptyMap<String,Any?>()),"policy.sources").mapValues{SourcePolicy.parse(it.value)}
@@ -62,7 +62,7 @@ data class PolicyConfig(val rules:List<Rule> = defaultRules(),val sources:Map<St
 data class EvalConfig(val mode:String="observe",val timeoutSeconds:Int=120,val model:RoleModel?=null) {
     fun toValue():NativeData=linkedMapOf("mode" to mode,"timeoutSeconds" to timeoutSeconds,"model" to model?.toValue())
     companion object {
-        internal fun parse(value:Any?):EvalConfig {val j=obj(value,"eval");j.strict("mode","timeoutSeconds","model")
+        internal fun parse(value:Any?):EvalConfig {val j=obj(value,"eval")
             val mode=string(j.default("mode","observe"),"eval.mode");require(mode in listOf("off","observe","auto")){"Invalid eval mode"}
             return EvalConfig(mode,integer(j.default("timeoutSeconds",120),"eval.timeoutSeconds",30,600),j["model"]?.let(RoleModel::parse))}
     }
@@ -70,7 +70,7 @@ data class EvalConfig(val mode:String="observe",val timeoutSeconds:Int=120,val m
 data class ExecutorConfig(val model:RoleModel?=null,val maxWorkers:Int=3,val directory:String="",val prepare:String="",val blockedCommands:List<String> = emptyList()) {
     fun toValue():NativeData=linkedMapOf("model" to model?.toValue(),"maxWorkers" to maxWorkers,"directory" to directory,"prepare" to prepare,"blockedCommands" to blockedCommands)
     companion object {
-        internal fun parse(value:Any?):ExecutorConfig {val j=obj(value,"executor");j.strict("model","maxWorkers","directory","prepare","blockedCommands")
+        internal fun parse(value:Any?):ExecutorConfig {val j=obj(value,"executor")
             val directory=string(j.default("directory",""),"executor.directory",true)
             require(directory.isEmpty()||directory.startsWith('/')){"An absolute path, or empty for <stateDir>/work"}
             val blocked=array(j.default("blockedCommands",emptyList<Any?>()),"blockedCommands").map{item->
@@ -83,7 +83,7 @@ data class ExecutorConfig(val model:RoleModel?=null,val maxWorkers:Int=3,val dir
 data class SourceInstance(val enabled:Boolean=true,val config:NativeData=emptyMap()) {
     fun toValue():NativeData=linkedMapOf("enabled" to enabled,"config" to config)
     companion object {
-        internal fun parse(value:Any?):SourceInstance {val j=obj(value,"source instance");j.strict("enabled","config")
+        internal fun parse(value:Any?):SourceInstance {val j=obj(value,"source instance")
             return SourceInstance(boolean(j.default("enabled",true),"source.enabled"),obj(j.default("config",emptyMap<String,Any?>()),"source.config"))}
     }
 }
@@ -100,7 +100,7 @@ data class SuperAgentSettings(
         /** Use parse(raw) when the persisted source-object insertion order must be retained. */
         fun fromJson(value:JSONObject):SuperAgentSettings=fromValue(PolicyJson.fromJson(value))
         fun fromValue(value:Any?):SuperAgentSettings {
-            val j=obj(value,"settings");j.strict("paused","sources","policy","eval","executor")
+            val j=obj(value,"settings")
             return SuperAgentSettings(boolean(j.default("paused",false),"paused"),
                 sourceMap(j.default("sources",emptyMap<String,Any?>()),"sources").mapValues{SourceInstance.parse(it.value)},
                 PolicyConfig.parse(j.default("policy",emptyMap<String,Any?>())),EvalConfig.parse(j.default("eval",emptyMap<String,Any?>())),
@@ -122,15 +122,15 @@ data class RuleAssessment(val ruleId:String,val reason:String,val matched:Boolea
     fun toValue():NativeData=linkedMapOf("rule_id" to ruleId,"reason" to reason,"matched" to matched)
     companion object {
         fun fromJson(j:JSONObject):RuleAssessment=fromValue(PolicyJson.fromJson(j))
-        fun fromValue(value:Any?):RuleAssessment {val j=obj(value,"rule assessment");j.strict("rule_id","reason","matched")
-            return RuleAssessment(ruleId(j["rule_id"]),string(j["reason"],"reason",true,1,500),boolean(j["matched"],"matched"))}
+        fun fromValue(value:Any?):RuleAssessment {val j=obj(value,"rule assessment")
+            return RuleAssessment(ruleId(j["rule_id"]),string(j["reason"],"reason",true,1,Int.MAX_VALUE),boolean(j["matched"],"matched"))}
     }
 }
 data class AdmissionDirection(val implementationRequested:Boolean,val targetBasis:String,val requiresDesignDecision:Boolean,val evidence:String) {
     fun toValue():NativeData=linkedMapOf("implementation_requested" to implementationRequested,"target_basis" to targetBasis,"requires_design_decision" to requiresDesignDecision,"evidence" to evidence)
     companion object {
         fun fromJson(j:JSONObject):AdmissionDirection=fromValue(PolicyJson.fromJson(j))
-        fun fromValue(value:Any?):AdmissionDirection {val j=obj(value,"direction");j.strict("implementation_requested","target_basis","requires_design_decision","evidence")
+        fun fromValue(value:Any?):AdmissionDirection {val j=obj(value,"direction")
             val target=string(j["target_basis"],"target_basis");require(target in listOf("specified","existing-standard","undetermined")){"Invalid target_basis"}
             return AdmissionDirection(boolean(j["implementation_requested"],"implementation_requested"),target,
                 boolean(j["requires_design_decision"],"requires_design_decision"),string(j["evidence"],"evidence",true,1,700))}

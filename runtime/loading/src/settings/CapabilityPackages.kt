@@ -174,13 +174,11 @@ class CapabilityPackages(private val directory: File,
     private fun setEnabled(item: JSONObject, value: Boolean) { item.put("enabled",value).put("epoch",UUID.randomUUID().toString()) }
 
     fun manage(input: JSONObject, supported: (JSONObject) -> Boolean = { true }) {
-        val keys = input.keys().asSequence().toSet()
         val action = input.optString("action")
         val id = input.optString("id")
         val before = installed().firstOrNull { it.id == id }
         when (action) {
             "install","update" -> {
-                require(keys == setOf("action","manifest"))
                 val manifest = input.getJSONObject("manifest")
                 validate(manifest)
                 require(supported(manifest)) { "此设备不支持这个提供方" }
@@ -191,7 +189,6 @@ class CapabilityPackages(private val directory: File,
                 install(manifest, action == "update")
             }
             "install-shared","update-shared","forget-shared" -> {
-                require(keys == setOf("action","id","version","digest"))
                 val manifest = checkNotNull(shared()[id]) { "个人库中没有此扩展包" }
                 require(manifest.getInt("version") == input.getInt("version") && digest(manifest) == input.getString("digest")) { "个人库中的扩展包已变化，请刷新" }
                 if (action == "forget-shared") {
@@ -202,9 +199,9 @@ class CapabilityPackages(private val directory: File,
                 require(supported(manifest)) { "此设备不支持这个提供方" }
                 install(manifest,action == "update-shared")
             }
-            "uninstall" -> { require(keys == setOf("action","id")); uninstall(input.getString("id")) }
+            "uninstall" -> uninstall(input.getString("id"))
             "" -> {
-                require(keys in setOf(setOf("enabled","id"),setOf("enabled","id","manifestDigest")) && input.get("enabled") is Boolean)
+                require(input.get("enabled") is Boolean)
                 enable(input.getString("id"),input.getBoolean("enabled"),if (input.has("manifestDigest")) input.getString("manifestDigest") else null)
             }
             else -> error("未知扩展包操作")
@@ -231,7 +228,6 @@ class CapabilityPackages(private val directory: File,
                 try {
                 if (!isCurrent(e)) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("permission", "工具包已停用或更换")
                 val input = JSONObject(argumentsJson).getString("text")
-                require(input.length <= 64000)
                 val text = e.provider.optJSONArray("operations")?.let { transform(input,it) } ?: input
                 return (e.provider.getString("before") + text + e.provider.getString("after")).also { observed.runtimeReturned(it,"ok") }
                 } catch(failure: Throwable) { observed.runtimeFailed(failure); throw failure }
@@ -252,7 +248,6 @@ class CapabilityPackages(private val directory: File,
             report = { Logs.add(it) }
         )
         val idPattern = Regex("ext-[a-z][a-z0-9-]{0,40}")
-        private fun JSONObject.exact(vararg names: String) = require(keys().asSequence().toSet() == names.toSet()) { "扩展包字段不匹配" }
         private fun JSONObject.string(key: String,max: Int) = (get(key) as? String)?.takeIf { it.length <= max } ?: error("扩展包文本字段无效")
         private fun JSONObject.number(key: String,range: IntRange) { val n=get(key); require(n is Int && n in range) { "扩展包数值字段无效" } }
 
@@ -266,25 +261,9 @@ class CapabilityPackages(private val directory: File,
                     "lowercase" -> text.lowercase(java.util.Locale.ROOT)
                     "sha256" -> java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
                     "field" -> JSONObject(text).getString(op.getString("key"))
-                    "replace" -> {
-                        val from = op.getString("from")
-                        val to = op.getString("to")
-                        if (to.length > from.length) {
-                            var cursor = 0
-                            var size = text.length
-                            while (true) {
-                                val at = text.indexOf(from,cursor)
-                                if (at < 0) break
-                                size += to.length - from.length
-                                require(size <= 64000) { "工具输出超过上限" }
-                                cursor = at + from.length
-                            }
-                        }
-                        text.replace(from,to)
-                    }
+                    "replace" -> text.replace(op.getString("from"),op.getString("to"))
                     else -> error("未知工具操作")
                 }
-                require(text.length <= 64000)
             }
             return text
         }
@@ -302,7 +281,6 @@ class CapabilityPackages(private val directory: File,
 
         fun validate(m: JSONObject) {
             require(m.toString().toByteArray().size <= 48 * 1024) { "单个扩展包最大为 48 KiB" }
-            m.exact("apiVersion","id","version","kind","name","description","provider")
             m.number("apiVersion",1..1); m.number("version",1..Int.MAX_VALUE)
             val id=m.string("id",45)
             require(idPattern.matches(id)) { "扩展包 ID 须使用 ext- 前缀" }
@@ -310,25 +288,23 @@ class CapabilityPackages(private val directory: File,
             val p=m.getJSONObject("provider")
             when (m.string("kind",10)) {
                 "privacy" -> {
-                    p.exact("redact")
                     val words=p.getJSONArray("redact")
                     require(words.length() in 1..64 && (0 until words.length()).all { ((words.get(it) as? String)?.length ?: 0) in 1..200 })
                 }
                 "tool" -> {
                     if (p.has("operations")) {
-                        p.exact("tool","before","after","operations")
                         val ops = p.getJSONArray("operations")
                         require(ops.length() in 1..24)
                         for (i in 0 until ops.length()) {
                             val op = ops.getJSONObject(i)
                             when (op.getString("op")) {
-                                "trim","uppercase","lowercase","sha256" -> op.exact("op")
-                                "field" -> { op.exact("op","key"); require(op.string("key",128).isNotEmpty()) }
-                                "replace" -> { op.exact("op","from","to"); require(op.string("from",256).isNotEmpty()); op.string("to",256) }
+                                "trim","uppercase","lowercase","sha256" -> Unit
+                                "field" -> require(op.string("key",128).isNotEmpty())
+                                "replace" -> { require(op.string("from",256).isNotEmpty()); op.string("to",256) }
                                 else -> error("未知工具操作")
                             }
                         }
-                    } else p.exact("tool","before","after")
+                    }
                     require(p.getString("tool") == id.replace('-','_'))
                     p.string("before",1024); p.string("after",1024)
                 }
@@ -337,12 +313,11 @@ class CapabilityPackages(private val directory: File,
                 "harness" -> error("扩展 harness 尚未实现")
                 "device" -> when (p.getString("type")) {
                     "gaze" -> {
-                        p.exact("type","wasm")
                         val bytes=java.util.Base64.getDecoder().decode(p.getString("wasm"))
                         require(bytes.size in 8..32768 && bytes.take(8) == listOf<Byte>(0,97,115,109,1,0,0,0)) { "无效的眼动 WASM 模块" }
                     }
-                    "microphone" -> { p.exact("type","route"); require(p.getString("route") in setOf("DEFAULT","BUILT_IN","RECOGNITION","COMMUNICATION")) }
-                    "reminder" -> { p.exact("type","hour","minute"); p.number("hour",0..23); p.number("minute",0..59) }
+                    "microphone" -> require(p.getString("route") in setOf("DEFAULT","BUILT_IN","RECOGNITION","COMMUNICATION"))
+                    "reminder" -> { p.number("hour",0..23); p.number("minute",0..59) }
                     else -> error("未知设备接口")
                 }
                 else -> error("未知能力类型")

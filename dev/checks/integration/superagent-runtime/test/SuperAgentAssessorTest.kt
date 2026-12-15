@@ -269,9 +269,9 @@ class SuperAgentAssessorTest {
             .put("direction", JSONObject().put("implementation_requested", false).put("target_basis", "undetermined")
                 .put("requires_design_decision", false).put("evidence", "chatter"))
             .put("title", "t").put("scope", "s").put("reason", "r")
-        assertEquals("ignore", parseAssessment(valid) { it }.decision)
-        for (decision in listOf("reopen", "stop")) rejects("must be accept") { parseAssessment(JSONObject(valid.toString()).put("decision", decision)) { it } }
-        rejects("Unknown assessment field") { parseAssessment(JSONObject(valid.toString()).put("ticket_id", "t")) { it } }
+        assertEquals("ignore", parseAssessment(valid).decision)
+        for (decision in listOf("reopen", "stop")) rejects("must be accept") { parseAssessment(JSONObject(valid.toString()).put("decision", decision)) }
+        assertEquals("ignore", parseAssessment(JSONObject(valid.toString()).put("ticket_id", "t")).decision)
         rejects("path is required") { EvalRead.fromJson(JSONObject().put("trigger_id", "t").put("resource", "file")) }
         rejects("cursor is only") { EvalRead("t", "message", cursor = "x") }
         rejects("offset") { EvalRead.fromJson(JSONObject().put("trigger_id", "t").put("resource", "message").put("offset", 1.5)) }
@@ -315,8 +315,7 @@ class SuperAgentAssessorTest {
             override fun candidateCard(candidate: Candidate): CompletionStage<JSONObject> { cards.incrementAndGet(); return complete(JSONObject().put("eval_id", candidate.evalId)) }
             override fun readRepository(path: String, directory: Boolean, signal: CancelSignal) = repository(path, directory, signal)
             override fun relatedTickets(tickets: List<Ticket>) = JSONObject().put("related_tickets", JSONArray()).put("tickets_total", tickets.size)
-            override fun checkedImText(text: String) = text
-        })
+                })
         init {
             engine = Engine(EngineOptions(store, policy = { object : Policy {
                 override val version = "v1"

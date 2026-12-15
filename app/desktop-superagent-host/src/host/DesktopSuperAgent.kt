@@ -91,7 +91,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourceInstance
@@ -322,7 +321,6 @@ internal class DesktopSuperAgent(
                 prompt = { runtime, info ->
                     composedSessionPrompt(info.role) { contexts.getValue(runtime).services.systemPrompt(info) }
                 },
-                validateImText = TextLimits::checkedImText,
             ),
             storage = WorkspaceHostStorage(
                 originals = storage.originals,

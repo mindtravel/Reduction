@@ -378,7 +378,6 @@ class SuperAgentWorkspaceManagementTest {
         override fun environment(ticket:Ticket)=emptyMap<String,String>()
         override fun sourceLink(trigger:Trigger)=done(emptyMap<String,String>())
         override fun readRepository(path:String,directory:Boolean,signal:CancelSignal):CompletionStage<String> = error("No repository access")
-        override fun checkedImText(text:String)=text
         override fun terminalMessages(ticket:Ticket,request:String)=emptyList<OutboundMessage>()
         override fun observe(type:String,data:JSONObject){}
         override fun close(){authorized=true;noticeRefused=false;modelGate?.complete(Unit);catalogGate?.complete(catalog());services.settings.close();runtime.close()}

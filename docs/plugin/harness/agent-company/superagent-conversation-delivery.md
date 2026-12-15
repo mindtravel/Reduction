@@ -24,7 +24,7 @@ flowchart LR
 
 ## 完整报告
 
-用户要求把完整报告一次发回桌面对话时，编排者用一次 `orchestrator_reply` 提交 `purpose=result` 和工单 ID。宿主默认展示已就绪的原报告，口播使用独立的短说明。用户明确要求简报时可传 `full_report=false` 并提供不超过 100 词的短说明。超过 IM 词数的文本按对应版本的完整报告处理。Core 核验结果已就绪并保存短回执。桌面对话桥保存指向具体 Assignment 的 `WorkspaceResultRef` 和报告正文的 SHA-256。
+用户要求把完整报告一次发回桌面对话时，编排者用一次 `orchestrator_reply` 提交 `purpose=result` 和工单 ID。宿主默认展示已就绪的原报告，口播使用独立的短说明。用户明确要求简报时可传 `full_report=false` 并提供简短说明。Core 核验结果已就绪并保存短回执。桌面对话桥保存指向具体 Assignment 的 `WorkspaceResultRef` 和报告正文的 SHA-256。
 
 展示前，宿主复核当前工作区、卡库、来源对话和设备授权，按引用读取同一版本的报告。正文摘要变化或权限撤销会阻止写入。如果进程在写入后重启，同一交付 ID 的历史回读用于确认已保存的消息。其他来源的 IM 字数约束仍由各自的通道执行。
 

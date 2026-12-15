@@ -229,20 +229,19 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
 
     private fun settingsState(input: JSONObject): JSONObject {
         if (input.has("autoStart")) {
-            require(input.keySet() == setOf("id","autoStart") && input.get("id") == "pen-input" && input.get("autoStart") is Boolean)
+            require(input.get("id") == "pen-input" && input.get("autoStart") is Boolean)
             if (input.getBoolean("autoStart")) require(annotationAvailable()) { "请先安装「屏幕圈画输入」和「圈画批注」" }
             saveAutoStart(input.getBoolean("autoStart"))
         } else if (input.optString("id") == "builtin-harness") {
-            require(input.keySet() == setOf("id","enabled") && input.get("enabled") == true)
+            require(input.get("enabled") == true)
             packages.preferences?.select("harness","builtin")
             packages.clearGroup("harness")
         } else if (input.optString("action") == "install-mcp") {
-            require(input.keySet() == setOf("action","id")) { "安装参数无效" }
             installMcp(input.getString("id"))
         } else if (input.has("action") || input.optString("id").startsWith("ext-")) {
             packages.manage(input,::supports)
         } else if (input.length() > 0) {
-            require(input.keySet() == setOf("id", "enabled") && input.get("enabled") is Boolean)
+            require(input.get("enabled") is Boolean)
             val id = input.getString("id")
             val plugin = requireNotNull(plugins[id]) { "未知插件" }
             require(!plugin.optBoolean("builtIn")) { "基础插件随应用启用" }

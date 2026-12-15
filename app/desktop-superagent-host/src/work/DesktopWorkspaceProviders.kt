@@ -114,8 +114,7 @@ fun workspaceToolFactory(
         policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },
         workingDirectory = work, environmentVariables = binding.environment, sandbox = sandbox,
         stateDirectory = File(platform.configDir, "native-workspace"),
-        shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds,
-        shellMaximumTimeoutSeconds = binding.shellMaximumTimeoutSeconds).also {
+        shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds).also {
         it.processStarted = binding.processStarted
         it.diagnostic = binding.diagnostic
     }

@@ -35,7 +35,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.Works
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketChange
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SettingsPolicy
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessions
@@ -66,7 +65,6 @@ interface WorkspaceRuntimeHost {
     fun deliverableGuide(kinds: List<String>): String? = null
     fun sourceLink(trigger:Trigger):CompletionStage<Map<String,String>>
     fun readRepository(path:String,directory:Boolean,signal:CancelSignal):CompletionStage<String>
-    fun checkedImText(text:String):String
     /** Source-specific terminal notices, e.g. upstream pullEndNotices. */
     fun terminalMessages(ticket:Ticket,request:String):List<OutboundMessage>
     fun observe(type:String,data:JSONObject)
@@ -107,9 +105,7 @@ class WorkspaceRuntime private constructor(
         try {
         if(store.get("settings-revision")==null)store.saveSettings(config.initialSettings)
         masterId=store.get("master-id") as? String ?: ("orchestrator-"+key(lease.directory.path)).also {store.set("master-id",it)}
-        sources=SourceRegistry(store::settings,board,checkOutgoing={ message->
-            if(message.kind=="reply"&&message.channel.source=="feishu")host.checkedImText(message.text)
-        })
+        sources=SourceRegistry(store::settings,board)
         effects=Effects(store,board,control=control)
         cleanup+={effects.close()}
         val modelHost=host.modelHost(this)
@@ -154,7 +150,6 @@ class WorkspaceRuntime private constructor(
             override fun candidateCard(candidate:Candidate)=com.mindtravel.reduction.plugin.harness.superagent.runtime.app.candidateCard(store,sources,candidate,host::sourceLink)
             override fun relatedTickets(tickets:List<Ticket>)=com.mindtravel.reduction.plugin.harness.superagent.runtime.app.relatedTickets(tickets)
             override fun readRepository(path:String,directory:Boolean,signal:CancelSignal)=host.readRepository(path,directory,signal)
-            override fun checkedImText(text:String)=host.checkedImText(text)
         })
         cleanup+={assessor.close()}
         outbox=Outbox(store,effects,sources,::paused)
@@ -296,8 +291,7 @@ class WorkspaceRuntime private constructor(
     fun notify(value:RuntimeNotice) { effects.enqueue(EffectKind.notice,value.name,JSONObject().put("value",value.value).put("summary",value.summary)) }
     /** Presentation metadata shares the result's commit and stays outside the Core wire record. */
     internal fun replyFromMain(request: ReplyRequest, fullReport: Boolean? = null): Reply = store.atomic {
-        // An oversized body cannot be a brief, even when an adapter supplied false.
-        val brief = fullReport == false && TextLimits.wordCount(request.text) <= TextLimits.IM_WORDS
+        val brief = fullReport == false
         val resultTicket = if (request.purpose == "result")
             request.ticketId?.let(store.tickets::get) ?: request.triggerId?.let { key ->
                 store.tickets.list().singleOrNull { it.origin.triggerId == key || it.inputs.any { input -> input.triggerId == key } }
@@ -323,9 +317,7 @@ class WorkspaceRuntime private constructor(
                 text="完整报告 · ${ticket.id} · ${assignment.id} · $digest"))
             val storageKey = "conversation-full-report:"+reply.id
             if (store.get(storageKey) == null) {
-                val supplied = if (fullReport == true) try {
-                    host.checkedImText(request.text.trim()).takeIf(String::isNotBlank)
-                } catch (_: IllegalArgumentException) { null } else null
+                val supplied = if (fullReport == true) request.text.trim().takeIf(String::isNotBlank) else null
                 val envelope = JSONObject().put("reference",ref.toJson()).put("sha256",digest)
                     .put("caption",supplied ?: reportExcerpt(report.summary)).put("captionProvided",supplied != null)
                 store.set(storageKey,envelope.toString())

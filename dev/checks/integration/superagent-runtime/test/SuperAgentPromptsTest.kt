@@ -89,7 +89,7 @@ class SuperAgentPromptsTest {
     }
     @Test fun rejectsInvalidShapeSkillPartAndMissingTemplatePlaceholdersBeforeWriting(): Unit = store().use { db ->
         val prompts = prompts(db); val before = snapshot(db)
-        val bad = listOf(defaultPrompts().toValue() + mapOf("shared" to "x"), mapOf("communication" to "", "scope" to ""),
+        val bad = listOf(mapOf("communication" to "", "scope" to ""),
             defaultPrompts().toValue() + mapOf("skills" to "{}"), defaultPrompts().copy(skills = mapOf("Bad Name" to "x")),
             defaultPrompts().copy(skills = mapOf("github" to "x")), defaultPrompts().copy(skills = mapOf("feishu" to "x")),
             edited("runtime/nothing", "x"), edited("runtime/shared", " \n\uFEFF "), edited("runtime/environment", "No variables"), edited("runtime/policy", "{version} {mode}"))

@@ -192,7 +192,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         val name = args.optString("card")
         val raw = cardOperation(args) ?: JSONObject().put("source", true)
         val op = if (raw.optString("action") == "block.move") {
-            require(raw.keySet() == setOf("action","ref","at")) { "block.move 需要 ref 和 at" }
+            require(raw.has("ref") && raw.has("at")) { "block.move 需要 ref 和 at" }
             JSONObject().put("move",raw.getString("ref")).put("at",raw.getJSONObject("at"))
         } else raw
         val action = CardAction.decode(op)

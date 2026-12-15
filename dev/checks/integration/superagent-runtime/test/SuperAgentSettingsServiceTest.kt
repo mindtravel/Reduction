@@ -70,7 +70,7 @@ class SuperAgentSettingsServiceTest {
         val unchanged = h.save("eval", h.settings.current().eval.toValue())
         assertEquals(0L, unchanged.getLong("revision")); assertFalse(unchanged.getBoolean("policy_changed")); assertFalse(unchanged.getBoolean("restarting"))
         assertEquals(before, h.snapshot()); assertEquals(history, h.history().size)
-        failure<IllegalArgumentException> { h.save("executor", h.settings.current().executor.toValue() + mapOf("paused" to true)) }
+        failure<IllegalArgumentException> { h.save("executor", h.settings.current().executor.toValue() + mapOf("maxWorkers" to 17)) }
         failure<SettingsConflict> { h.settings.save("eval", h.settings.current().eval.toValue(), 7, "panel", h.invocation()).get() }
         assertEquals(before, h.snapshot())
         h.trace("noop", "SS01" to "Checking", "SS03" to "Unchanged", proof = unchanged.put("unchanged", before == h.snapshot()))
@@ -355,8 +355,7 @@ class SuperAgentSettingsServiceTest {
         override fun environment(ticket: Ticket) = emptyMap<String, String>()
         override fun sourceLink(trigger: Trigger) = completed(emptyMap<String, String>())
         override fun readRepository(path: String, directory: Boolean, signal: CancelSignal): CompletionStage<String> = error("No external repository fixture")
-        override fun checkedImText(text: String) = text
-        override fun terminalMessages(ticket: Ticket, request: String) = emptyList<OutboundMessage>()
+            override fun terminalMessages(ticket: Ticket, request: String) = emptyList<OutboundMessage>()
         override fun observe(type: String, data: JSONObject) {}
         override fun close() { noticeRelease?.countDown(); settings.close(); runtime.close() }
     }

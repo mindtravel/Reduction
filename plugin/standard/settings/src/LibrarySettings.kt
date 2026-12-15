@@ -63,7 +63,7 @@ class LibrarySettings(private val store: PersonalStore,
         val all = AppSettings().toJson()
         if (local.has("roleModels")) {
             val roles = local.getJSONObject("roleModels")
-            require(roles.keySet() == roleNames.toSet())
+            require(roleNames.all { roles.has(it) })
             for (name in roleNames) {
                 val role = roles.getJSONObject(name)
                 require(!role.has("plugin"))
@@ -119,7 +119,7 @@ class LibrarySettings(private val store: PersonalStore,
                 if (name == "orchestrator") meta(orchestratorChoicesRecord)?.let { ciphertext ->
                     check(legacy) { "旧主管选择缺少配套设备设置；原记录已保留" }
                     val choice = JSONObject(cipher.open(ciphertext))
-                    require(choice.keySet() == setOf("version", "plugin", "models") && choice.opt("version") == 1)
+                    require(choice.opt("version") == 1)
                     val models = choice.getJSONObject("models")
                     candidate = RoleModelProfile(choice.requiredText("plugin"),
                         (candidate.apis.keys + models.keySet()).associateWith { id ->
@@ -163,8 +163,8 @@ class LibrarySettings(private val store: PersonalStore,
     }
 
     private fun PersonalTransaction.checkContext(context: JSONObject, roles: Collection<String>) {
-        require(context.keySet() == setOf("libraryId", "roleRevisions"))
-        require(context.getJSONObject("roleRevisions").keySet() == roleNames.toSet())
+        require(context.has("libraryId") && context.has("roleRevisions"))
+        require(roleNames.all { context.getJSONObject("roleRevisions").has(it) })
         if (context.getString("libraryId") != libraryId.value) throw SettingsEdit.WrongLibrary()
         for (name in roles) {
             val status = modelSettings.status(name)
@@ -213,9 +213,8 @@ class LibrarySettings(private val store: PersonalStore,
     fun modelSettingsConflict(cipher: SettingsCipher, raw: String): String = SettingsSaveReceipt.capturePayload {
         val request = JSONObject(raw)
         val mode = request.requiredText("mode")
-        val expectedFields = setOf("mode", "role", "settingsContext") +
-            if (mode == "resolve") setOf("candidateId") else emptySet()
-        require(mode in setOf("read", "resolve") && request.keySet() == expectedFields)
+        require(mode in setOf("read", "resolve"))
+        if (mode == "resolve") require(request.has("candidateId"))
         val role = request.requiredText("role").also { require(it in roleNames) }
         val context = request.getJSONObject("settingsContext")
         bindCipher(cipher)

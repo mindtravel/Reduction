@@ -25,8 +25,6 @@ import org.json.JSONObject
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The master session and the inbox the beta conversation writes into. */
@@ -56,8 +54,6 @@ internal class BetaConversationRuntime(
  */
 internal class BetaConversationEngine(
     private val relay: BetaConversationRelay? = null,
-    /** A turn that produces no terminal output in this window fails and releases the session. */
-    private val turnTimeoutMs: Long = DEFAULT_TURN_TIMEOUT_MS,
     /** Records a picture turn that had to fall back to text; absent keeps unit tests silent. */
     private val diagnostics: DiagnosticLog? = null,
     private val open: () -> BetaConversationRuntime,
@@ -161,16 +157,10 @@ internal class BetaConversationEngine(
         }
         try {
             deliver(runtime, request.turnId, prompt, images)
-                .toCompletableFuture().get(turnTimeoutMs, TimeUnit.MILLISECONDS)
-            val answer = turn.answer.get(turnTimeoutMs, TimeUnit.MILLISECONDS)
+                .toCompletableFuture().get()
+            val answer = turn.answer.get()
             callbacks.onReplyCards(turn.cards)
             callbacks.onCompleted(answer)
-        } catch (failure: TimeoutException) {
-            // Release the session so this turn cannot occupy the next one; the user still gets a
-            // readable terminal result instead of waiting forever.
-            runtime.sessions.cancel(runtime.masterId)
-            relay.cancelTurn(turn)
-            callbacks.onFailed(NO_RESULT)
         } catch (failure: ExecutionException) {
             callbacks.onFailed((failure.cause ?: failure).message ?: "主会话没有产生答复")
         } catch (failure: CancellationException) {
@@ -255,12 +245,8 @@ internal class BetaConversationEngine(
         }
         try {
             deliver(runtime, request.turnId, prompt, images)
-                .toCompletableFuture().get(turnTimeoutMs, TimeUnit.MILLISECONDS)
-            callbacks.onCompleted(answer.get(turnTimeoutMs, TimeUnit.MILLISECONDS))
-        } catch (failure: TimeoutException) {
-            runtime.sessions.cancel(runtime.masterId)
-            if (terminal.compareAndSet(false, true)) answer.completeExceptionally(TimeoutException(NO_RESULT))
-            callbacks.onFailed(NO_RESULT)
+                .toCompletableFuture().get()
+            callbacks.onCompleted(answer.get())
         } catch (failure: ExecutionException) {
             callbacks.onFailed((failure.cause ?: failure).message ?: "主会话没有产生答复")
         } catch (failure: CancellationException) {
@@ -276,11 +262,4 @@ internal class BetaConversationEngine(
         }
     }
 
-    internal companion object {
-        /** Longer than a normal model round, short enough that a stuck turn releases the next message. */
-        const val DEFAULT_TURN_TIMEOUT_MS = 180_000L
-
-        /** Existing host wording for a turn that produced no answer; no new user-visible text. */
-        const val NO_RESULT = "主会话这一轮没有产生答复"
-    }
 }

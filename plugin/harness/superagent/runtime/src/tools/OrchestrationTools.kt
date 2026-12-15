@@ -112,7 +112,6 @@ class OrchestrationTools(
                 completed(routed(if (runtime.engine.requestStatus(id)) "Asked the worker for a status report" else "The worker is not waiting; nothing was sent", id))
             }
             "orchestrator_ticket_note" -> {
-                wordLimit(args.getString("text"), IM_WORDS, "At most 100 words")
                 val id = args.getString("ticket_id"); runtime.engine.note(id, args.getString("text"))
                 completed(routed("Noted for the worker", id))
             }
@@ -128,7 +127,7 @@ class OrchestrationTools(
             "orchestrator_eval_decide" -> {
                 val triggerId = args.getString("trigger_id")
                 val result = JSONObject(args.toString()).apply { remove("trigger_id") }
-                val assessment = parseAssessment(result) { text -> acknowledgement(text) }
+                val assessment = parseAssessment(result)
                 runtime.assessor.decide(triggerId, assessment, cancellation).thenApplyAsync({ decision ->
                     routed(decision.getString("reason"), optional(decision, "ticket_id"), decision.getString("state")) as Any?
                 }, runtime.control)
@@ -287,11 +286,7 @@ class OrchestrationTools(
             val value = optional(item, field)
             if (value == null || value.trim().isEmpty()) { if (field in required) return kind + " needs " + field; continue }
             val problem = when (field) {
-                "title" -> if (value.length > 200) "at most 200 characters" else null
                 "worktree_name" -> if (value.length > 32 || !Regex("^[a-z]+(?:-[a-z0-9]+){0,3}$").matches(value)) "Use 1–4 short English words in lowercase kebab-case, at most 32 characters" else null
-                "acknowledgement" -> if (services.wordCount(value.trim()) > IM_WORDS) "An acknowledgement has at most 100 words (Chinese uses word segmentation); write one short sentence." else null
-                "note" -> if (services.wordCount(value.trim()) > NOTE_WORDS) "Routing note must not exceed 30 words (Chinese uses word segmentation). Shorten it; do not split it across deliveries." else null
-                "reason" -> if (value.length > 500) "at most 500 characters" else null
                 else -> null
             }
             if (problem != null) return field + ": " + problem
@@ -332,10 +327,8 @@ class OrchestrationTools(
     }
     private fun acknowledgement(text: String): String {
         val value = text.trim(); require(value.isNotEmpty()) { "An acknowledgement needs text" }
-        wordLimit(value, IM_WORDS, "An acknowledgement has at most 100 words (Chinese uses word segmentation); write one short sentence.")
         return value
     }
-    private fun wordLimit(text: String, limit: Int, message: String) { require(services.wordCount(text) <= limit) { message } }
     private fun validateSkills(config: JSONObject) {
         for (name in config.getJSONObject("skills").keys().asSequence()) require(Regex("^[a-z][a-z0-9-]*$").matches(name) && name !in setOf("feishu", "github")) { "Invalid or built-in skill name" }
     }
@@ -357,8 +350,6 @@ class OrchestrationTools(
     private fun unwrap(error: Throwable): Throwable = if ((error is CompletionException || error is ExecutionException) && error.cause != null) unwrap(error.cause!!) else error
     private fun <T> completed(value: T): CompletionStage<T> = CompletableFuture.completedFuture(value)
     companion object {
-        const val IM_WORDS = 100; const val NOTE_WORDS = 30
-
         /**
          * The orchestration tools the engine itself gives a role. Each is scoped by this class to
          * the Session's own ticket, so the ticket grant only has to name host tools.

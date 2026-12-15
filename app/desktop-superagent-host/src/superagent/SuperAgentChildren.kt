@@ -30,7 +30,6 @@ class SuperAgentChildren(
                     val task=args.getString("task")
                     val title=args.optString("title").ifBlank { task.lineSequence().first().take(80) }
                     require(task.isNotBlank()) { "task 不能为空" }
-                    require(title.length<=120) { "title 最多 120 个字符，实际 ${title.length} 个" }
                     require(subagentAllowed()) { "Subagent authorization changed" }
                     launch("subagent-"+key("native-child",intent.executionId),info,rootSessionId,
                         requireNotNull(assignment),title,task,cancel) {

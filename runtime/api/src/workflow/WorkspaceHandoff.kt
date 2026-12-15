@@ -16,10 +16,8 @@ data class OriginAttachment(val id: String, val name: String, val mediaType: Str
     companion object {
         const val MAX_FILES = 4
         const val MAX_BYTES = 100L * 1024 * 1024
-        fun fromJson(value: JSONObject): OriginAttachment {
-            require(value.keySet() == setOf("id","name","mediaType","sha256")) { "附件身份字段无效" }
-            return OriginAttachment(value.getString("id"),value.getString("name"),value.getString("mediaType"),value.getString("sha256"))
-        }
+        fun fromJson(value: JSONObject): OriginAttachment =
+            OriginAttachment(value.getString("id"),value.getString("name"),value.getString("mediaType"),value.getString("sha256"))
     }
 }
 

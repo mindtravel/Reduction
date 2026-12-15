@@ -174,6 +174,8 @@ private fun verifyPhoneAttachmentOrigins(temp: File) {
     captured.clear();targets.clear()
     val forged=attachment.toJson().put("base64","not allowed in control")
     check(send(packet().apply { getJSONObject("origin").put("attachments",JSONArray().put(forged)) }).has("error"))
+    check(captured.single()?.attachments==listOf(attachment))
+    captured.clear();targets.clear()
     check(send(packet().apply { getJSONObject("origin").put("attachments",JSONArray().put(attachment.toJson()).put(attachment.toJson())) }).has("error"))
     check(send(packet().apply { getJSONObject("origin").remove("messageId") }).has("error"))
     check(send(packet(),"another-peer").has("error"))

@@ -20,7 +20,6 @@ private fun objectValue(value: Any?, label: String): NativeData {
     require(raw is Map<*, *> && raw.keys.all { it is String }) { label + " must be an object" }
     @Suppress("UNCHECKED_CAST") return raw as NativeData
 }
-private fun NativeData.strict(vararg fields: String) { require(keys.all { it in fields }) { "Unknown prompt field" } }
 private fun NativeData.text(field: String): String = get(field) as? String ?: error("Prompt field " + field + " must be a string")
 private fun jsonValue(value: NativeData) = JSONObject(PolicyJson.stringify(value))
 
@@ -35,7 +34,6 @@ data class PromptConfig(val communication: String, val scope: String, val delive
     companion object {
         fun fromValue(value: Any?): PromptConfig {
             val raw = objectValue(if (value is PromptConfig) value.toValue() else value, "Prompt config")
-            raw.strict("communication", "scope", "delivery", "skills", "overrides")
             val skills = objectValue(raw["skills"], "Prompt skills").mapValues { (name, content) ->
                 require(Regex("^[a-z][a-z0-9-]*$").matches(name)) { "Invalid skill name" }
                 require(name != "github" && name != "feishu") { "This name belongs to a built-in skill" }
@@ -43,7 +41,7 @@ data class PromptConfig(val communication: String, val scope: String, val delive
             }
             val overrides = if (!raw.containsKey("overrides")) null else objectValue(raw["overrides"], "Prompt overrides")
                 .filterKeys { it != "__proto__" }.mapValues { (_, entry) ->
-                    val item = objectValue(entry, "Prompt override"); item.strict("text", "base")
+                    val item = objectValue(entry, "Prompt override");
                     PromptOverride(item.text("text"), if (item.containsKey("base")) item.text("base") else null)
                 }
             return PromptConfig(raw.text("communication"), raw.text("scope"), raw.text("delivery"), skills, overrides)

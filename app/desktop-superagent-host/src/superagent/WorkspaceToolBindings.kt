@@ -87,7 +87,6 @@ internal class WorkspaceToolBindings(
         val child=subagents?.binding(info.id)
         val childService=if(main) null else subagents
         val managedJobs = shellJobs
-        val shellLimit = WorkspaceToolPolicy.shellLimit(child != null)
         fun roleGrant(): TicketGrant =
             if (main) ticketGrant?.invoke(null)?.readOnly()
                 ?: TicketGrant.legacy(WorkspaceToolPolicy.grants(grants(), main = true))
@@ -151,7 +150,6 @@ internal class WorkspaceToolBindings(
         val currentCall=ThreadLocal<SessionToolIntent>()
         fun nativeTools(snapshot: ToolMaterials, signal: CancelSignal, check: () -> Unit, folder: File,
                         started: (() -> Unit)? = null, trace: DiagnosticSpan? = null,
-                        declaredLimit: WorkspaceToolPolicy.ShellLimit? = null,
                         outcome: (ToolInvocation, ToolExecution, List<ToolCardSnapshot>, List<ChatImage>) -> Unit): SuperAgentWorkspaceTools {
             val execution = if (main) File(runtime.config.stateDirectory, "orchestrator-work") else executionFile(info.directory)
             Files.createDirectories(execution.toPath())
@@ -176,8 +174,6 @@ internal class WorkspaceToolBindings(
                 protectedRoots = protectedRoots + runtime.config.stateDirectory,
                 environment = { environmentVariables(runtime, ticket(runtime, info)) },
                 workspaces = { workspaceTicket?.let { runtime.store.tickets.get(it) }?.let(ticketWorkspaces) ?: emptyList() },
-                shellDefaultTimeoutSeconds = declaredLimit?.foregroundSeconds ?: 35,
-                shellMaximumTimeoutSeconds = declaredLimit?.maximumSeconds ?: 300,
                 processStarted = started, diagnostic = trace, workRecord = artifacts,
                 main = main,
                 assignedWorker = {
@@ -243,18 +239,11 @@ internal class WorkspaceToolBindings(
             receipts.persist(runtime,info,intent,answer,JSONArray(),JSONArray())
         fun runShell(intent: SessionToolIntent): HarnessToolResult {
             val args = JSONObject(intent.call.arguments)
-            // What the model wrote is checked like any tool argument: a call outside the limits is
-            // answered with the limit it broke, so the model corrects it and the work goes on.
             fun refuse(reason: String) = HarnessToolResult(reason, false, "invalid_arguments").also { record(intent, it) }
-            val allowed = setOf("command","summary","timeoutSeconds","run_in_background")
-            args.keySet().firstOrNull { it !in allowed }?.let { return refuse("shell 不接受参数 $it；可用参数：" + allowed.joinToString("、")) }
             val explicit = args.opt("run_in_background") ?: false
-            val foregroundLimit = shellLimit.foregroundSeconds
-            val longest = shellLimit.maximumSeconds
-            val duration = args.opt("timeoutSeconds") ?: foregroundLimit
+            val duration = args.opt("timeoutSeconds") ?: WorkspaceToolPolicy.DEFAULT_SHELL_TIMEOUT_SECONDS
             if (explicit !is Boolean) return refuse("run_in_background 必须是布尔值")
-            if (duration !is Int || !WorkspaceToolPolicy.acceptsShellTimeout(child != null, duration))
-                return refuse("timeoutSeconds 必须是 1 到 $longest 的整数；更久的命令用 run_in_background=true 后台运行")
+            if (duration !is Int || duration < 1) return refuse("timeoutSeconds 必须是正整数")
             val command = args.opt("command") as? String
             if (command.isNullOrBlank()) return refuse("command 不能为空")
             native()
@@ -276,11 +265,11 @@ internal class WorkspaceToolBindings(
             val folder = File(receipts.toolDirectory(runtime,info),"jobs/$id")
             val nativeCall = intent.call.copy(arguments=JSONObject().put("command",command).toString())
             return checkNotNull(managedJobs).start(id,info.id,assignment,args.optString("summary").ifBlank { command.lineSequence().first().take(120) },
-                if (explicit) 0L else minOf(duration,foregroundLimit)*1000L,cancel,::authorized,{ record(intent,it) },
+                if (explicit) 0L else duration.toLong()*1000L,cancel,::authorized,{ record(intent,it) },
                 { view -> runtime.sessions.prompt(info.id,"shell-job:$id","Shell job $id ended.\n$view",DeliveryMode.Steer,authorize=::authorized) },
                 trace = { type, facts -> jobTrace.event(type, facts.put("command", command.take(4096))) }
             ) { signal, started ->
-                val adapter = nativeTools(frozen,signal,::authorized,folder,started,jobTrace, declaredLimit = shellLimit) { invocation,result,snapshots,pictures ->
+                val adapter = nativeTools(frozen,signal,::authorized,folder,started,jobTrace) { invocation,result,snapshots,pictures ->
                     if (invocation.executionId != intent.executionId) recordNative(intent,invocation,result,snapshots,pictures,folder)
                 }
                 adapter.execute(nativeCall,intent.executionId,intent.requestId)
@@ -354,7 +343,7 @@ internal class WorkspaceToolBindings(
                 if (call.name in coreNames && !harnessAllows(call.name)) return deny()
                 if (call.name in allExtraNames) {
                     if (extraSpecs().none { it.name == call.name }) return deny()
-                    val blocked=if(main)WorkspaceToolPolicy.mainRefusal(call,managed=true) else null
+                    val blocked=if(main)WorkspaceToolPolicy.mainRefusal(call) else null
                     return (when {
                         blocked!=null -> HarnessToolResult(blocked,false,"permission")
                         WorkspaceToolPolicy.JOB_TOOLS.any { it.name==call.name } -> checkNotNull(managedJobs).executeTool(call, info.id, assignment, cancel)
@@ -372,7 +361,7 @@ internal class WorkspaceToolBindings(
                     return result
                 }
                 val target=listing.owner(call.name)
-                if(main && target!==core)WorkspaceToolPolicy.mainRefusal(call,managedJobs!=null)?.let { reason->
+                if(main && target!==core)WorkspaceToolPolicy.mainRefusal(call)?.let { reason->
                     val denied=HarnessToolResult(reason,false,"permission")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
                     return denied

@@ -100,25 +100,6 @@ class BetaConversationEngineTest {
         assertTrue(callbacks.failed.single().contains("模型掉线"))
     }
 
-    @Test fun aSilentMasterFailsWithinTheBoundAndTheNextTurnStillRuns() {
-        val sessions = FakeSessions(master)
-        val submitted = StructuredReply("摘要。", "摘要。", "正文。")
-        var calls = 0
-        sessions.respond = { listener ->
-            calls++
-            if (calls > 1) listener.output(master, submitted.toJson().toString())
-        }
-        val callbacks = TestChatCallbacks()
-        val engine = BetaConversationEngine(turnTimeoutMs = 150L) { BetaConversationRuntime(master, sessions) }
-
-        engine.run(request("turn-1", "第一条"), ToolRegistry(emptyList()), callbacks)
-        assertEquals(listOf(BetaConversationEngine.NO_RESULT), callbacks.failed)
-        assertTrue("a timed-out master must be cancelled to release the next message", sessions.cancels >= 1)
-
-        engine.run(request("turn-2", "第二条"), ToolRegistry(emptyList()), callbacks)
-        assertEquals(listOf(submitted.toJson().toString()), callbacks.completed)
-    }
-
     @Test fun outputAndIdleAndErrorStillProduceOneTerminalCallback() {
         val sessions = FakeSessions(master)
         val submitted = JSONObject().put(StructuredReply.SUMMARY, "摘要。").put(StructuredReply.SPOKEN, "摘要。").put(StructuredReply.FULL, "正文。").toString()

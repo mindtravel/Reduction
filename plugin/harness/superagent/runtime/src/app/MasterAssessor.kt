@@ -55,9 +55,8 @@ interface MasterAssessorHost {
     fun deliver(requestId: String, text: String): CompletionStage<Unit>
     fun candidateCard(candidate: Candidate): CompletionStage<JSONObject>
     fun readRepository(path: String, directory: Boolean, signal: CancelSignal): CompletionStage<String>
-    /** The shared upstream cards projection and Source IM word-count validator. */
+    /** The shared upstream cards projection. */
     fun relatedTickets(tickets: List<Ticket>): JSONObject
-    fun checkedImText(text: String): String
 }
 
 /** Strict tool schema corresponding to EvalReadSchema; absence and empty values differ. */
@@ -74,8 +73,6 @@ data class EvalRead(val triggerId: String, val resource: String, val path: Strin
     }
     companion object {
         fun fromJson(value: JSONObject): EvalRead {
-            val keys = value.keys().asSequence().toSet()
-            require(keys.all { it in setOf("trigger_id", "resource", "path", "message_id", "cursor", "image_id", "offset") }) { "Unknown assessment read field" }
             fun text(key: String, required: Boolean = false): String? {
                 if (!value.has(key)) { require(!required) { "Missing $key" }; return null }
                 return value.get(key) as? String ?: error("$key must be a string")
@@ -89,9 +86,7 @@ data class EvalRead(val triggerId: String, val resource: String, val path: Strin
 }
 
 /** Validates the assessment tool's outer schema; policy.ts owns rule/intent semantics. */
-fun parseAssessment(value: JSONObject, checkedImText: (String) -> String): Assessment {
-    val fields = setOf("decision", "rule_assessments", "direction", "title", "worktree_name", "scope", "intent_evidence", "acknowledgement", "reason")
-    require(value.keys().asSequence().all { it in fields }) { "Unknown assessment field" }
+fun parseAssessment(value: JSONObject): Assessment {
     fun string(key: String, minimum: Int, maximum: Int, trim: Boolean = false, optional: Boolean = false, nullable: Boolean = false): String? {
         if (!value.has(key)) { require(optional) { "Missing $key" }; return null }
         if (value.isNull(key)) { require(nullable) { "$key must be a string" }; return null }
@@ -106,11 +101,11 @@ fun parseAssessment(value: JSONObject, checkedImText: (String) -> String): Asses
     val direction = AdmissionDirection.fromJson(value.getJSONObject("direction"))
     val title = string("title", 1, 160)!!
     val scope = string("scope", 0, 1500)!!
-    val reason = string("reason", 1, 500)!!
+    val reason = string("reason", 1, Int.MAX_VALUE)!!
     val name = string("worktree_name", 0, 32, optional = true)
     if (name != null) require(Regex("^[a-z]+(?:-[a-z0-9]+){0,3}$").matches(name)) { "Use 1–4 short English words in lowercase kebab-case, at most 32 characters" }
     val evidence = string("intent_evidence", 1, 700, trim = true, optional = true, nullable = true)
-    val acknowledgement = string("acknowledgement", 1, Int.MAX_VALUE, trim = true, optional = true, nullable = true)?.let(checkedImText)
+    val acknowledgement = string("acknowledgement", 1, Int.MAX_VALUE, trim = true, optional = true, nullable = true)
     require(decision != "accept" || !directionAllowed(direction) || rules.none { it.matched } || !name.isNullOrEmpty()) {
         "Accepted work requires a short English worktree_name"
     }
@@ -321,14 +316,13 @@ class MasterAssessor(private val host: MasterAssessorHost) : Assessor, AutoClose
         }, host.control)
     }
     fun decide(triggerId: String, result: JSONObject, signal: CancelSignal? = null): CompletionStage<JSONObject> =
-        attempt { decide(triggerId, parseAssessment(result, host::checkedImText), signal) }
+        attempt { decide(triggerId, parseAssessment(result), signal) }
     fun decide(triggerId: String, result: Assessment, signal: CancelSignal? = null): CompletionStage<JSONObject> = attempt {
         val (candidate, _) = evalFor(triggerId)
         signal?.ensureActive()
         val converted = assessmentOutcome(result, host.settings(), candidate.strength)
         val outcome = when (converted) {
-            is Outcome.Accept -> converted.copy(evalId = candidate.evalId,
-                acknowledgement = converted.acknowledgement?.takeIf { it.isNotEmpty() }?.let(host::checkedImText))
+            is Outcome.Accept -> converted.copy(evalId = candidate.evalId)
             is Outcome.Ignore -> converted.copy(evalId = candidate.evalId)
             is Outcome.Unavailable -> converted.copy(evalId = candidate.evalId)
             is Outcome.Stop -> error("Assessment cannot stop a ticket")

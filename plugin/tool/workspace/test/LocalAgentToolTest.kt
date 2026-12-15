@@ -80,7 +80,7 @@ exit ${exit}
                 grant.workspace.permitsTool("shell") && grant.workspace.permitsTool("local_agent"), listed)
             if(revoke) active=false
             val args=JSONObject().put("agent",agent.name.lowercase()).put("task","make one change")
-            if(inject) args.put("directory",temp.root.path)
+            if(inject) args.remove("task")
             val answer = try { catalog.invokeWithOutcome("local_agent",args) } catch (_: ToolProblem) { null }
             val review = answer?.status==ToolExecution.Status.SUCCEEDED
             assertEquals(listed && !revoke && !inject && login && exit==0,review)

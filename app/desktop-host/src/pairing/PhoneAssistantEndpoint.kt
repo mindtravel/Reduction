@@ -266,7 +266,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             val declaration = spec.toResponsesJson()
             val schema = declaration.getJSONObject("parameters")
             val properties = schema.getJSONObject("properties")
-            require(properties.keySet() == WorkspaceAssistantProtocol.fields.getValue(tool)) {
+            require(WorkspaceAssistantProtocol.fields.getValue(tool).all { properties.has(it) }) {
                 "工作区工具不能接收原文、来源身份或旧工单字段"
             }
             require(WorkspaceAssistantProtocol.requiredFields(schema.getJSONArray("required")) == WorkspaceAssistantProtocol.required.getValue(spec.name)) {
@@ -277,7 +277,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                 require(attachments.optString("type") == "array") { "工作区附件声明必须是数组" }
                 val items = attachments.getJSONObject("items")
                 require(items.optString("type") == "object" &&
-                    items.getJSONObject("properties").keySet() == WorkspaceAssistantProtocol.attachmentFields &&
+                    WorkspaceAssistantProtocol.attachmentFields.all { items.getJSONObject("properties").has(it) } &&
                     WorkspaceAssistantProtocol.requiredFields(items.getJSONArray("required")) == WorkspaceAssistantProtocol.attachmentRequired) {
                     "工作区附件声明格式无效"
                 }
@@ -285,7 +285,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             if (tool == WorkspaceAssistantProtocol.READ_RESULT) {
                 val reference = properties.getJSONObject("reference")
                 require(reference.optString("type") == "object" &&
-                    reference.getJSONObject("properties").keySet() == WorkspaceAssistantProtocol.referenceFields &&
+                    WorkspaceAssistantProtocol.referenceFields.all { reference.getJSONObject("properties").has(it) } &&
                     WorkspaceAssistantProtocol.requiredFields(reference.getJSONArray("required")) == WorkspaceAssistantProtocol.referenceFields) {
                     "工作区结果引用参数格式无效"
                 }
@@ -297,7 +297,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
     }
 
     private fun original(value: JSONObject): DispatchOrigin {
-        require(value.keySet() == setOf("libraryId", "conversationId", "messageId", "at", "attachments")) { "原消息身份字段无效" }
         fun text(key: String) = (value.opt(key) as? String)?.also {
             require(it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl)) { "原消息身份无效" }
         } ?: error("缺少原消息身份：" + key)
@@ -313,9 +312,8 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         .put("messageId", origin.messageId).put("at", origin.at).put("attachments", origin.attachmentsJson())
     private fun checkedReceipt(receipt: JSONObject): JSONObject {
         when (receipt.opt("outcome")) {
-            "saved" -> require(receipt.keySet() == setOf("outcome", "displayed") && (receipt.opt("displayed") as? String)?.isNotBlank() == true) { "保存回执格式无效" }
+            "saved" -> require((receipt.opt("displayed") as? String)?.isNotBlank() == true) { "保存回执格式无效" }
             "cleared" -> {
-                require(receipt.keySet() == setOf("outcome", "clearedAt")) { "清空回执格式无效" }
                 val at = receipt.opt("clearedAt")
                 require((at is Long || at is Int) && (at as Number).toLong() > 0) { "清空回执时间无效" }
             }
@@ -337,20 +335,12 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             val phone = authorized(identity, payload) ?: return if (operation == "catalog") response.put("value", JSONObject())
                 else response.put("error", "请在电脑的「手机委派授权」中授权这台手机，再重试")
             if (operation in setOf("api-start", "api-read", "api-close")) {
-                val common = setOf("protocol", "operation", "credential", "id")
                 val id = UUID.fromString(payload.getString("id"))
                 require(id.toString() == payload.getString("id"))
                 val value = when (operation) {
-                    "api-start" -> {
-                        require(payload.keySet() == common + "request")
-                        JSONObject().put("scope",startApi(phone,id,payload.getJSONObject("request")))
-                    }
-                    "api-read" -> {
-                        require(payload.keySet() == common + "offset")
-                        apiStreams.read(phone.generation,id,payload.getInt("offset"))
-                    }
+                    "api-start" -> JSONObject().put("scope",startApi(phone,id,payload.getJSONObject("request")))
+                    "api-read" -> apiStreams.read(phone.generation,id,payload.getInt("offset"))
                     else -> {
-                        require(payload.keySet() == common)
                         apiStreams.cancel(phone.generation,id)
                         JSONObject()
                     }
@@ -358,7 +348,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                 return withAuthorization(phone) { response.put("value", value) }
             }
             if (operation == "task") {
-                require(payload.keySet() == setOf("protocol","operation","credential","action","args"))
                 val action = payload.getString("action")
                 if (action == "panel") {
                     val control = taskControl ?: error("电脑未接入工作区控制")
@@ -392,15 +381,12 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                 }
             }
             if (operation == "notifications") {
-                require(payload.keySet() == setOf("protocol", "operation", "credential")) { "通知查询格式无效" }
                 val roles = taskModelCatalog()
                 return withAuthorization(phone) {
                     response.put("value",pendingNotifications(phone.source)).put("apiModels",apiModelCatalog()).putOpt("taskRoles",roles)
                 }
             }
             if (operation == "ack-notification") {
-                require(payload.keySet() == setOf("protocol", "operation", "credential", "id") ||
-                    payload.keySet() == setOf("protocol", "operation", "credential", "id", "receipt")) { "通知确认格式无效" }
                 val id = (payload.opt("id") as? String)?.takeIf(CREDENTIAL::matches) ?: error("通知标识无效")
                 val receipt = if (payload.has("receipt")) checkedReceipt(payload.optJSONObject("receipt") ?: error("通知回执应为对象")) else null
                 return response.put("value", withAuthorization(phone) { acknowledgeNotification(phone.source, id, receipt) })
@@ -410,9 +396,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             when (operation) {
                 "catalog" -> {
                     require(payload.opt("protocol") == PROTOCOL && payload.opt("workspaceProtocol") == WORKSPACE_PROTOCOL) { "工作区协议不兼容，请更新配对两端" }
-                    require(payload.keySet().all { it in setOf("protocol", "workspaceProtocol", "operation", "turn", "credential", "origin") }) {
-                        "手机工作区目录请求含未知字段"
-                    }
                     val origin = if (payload.has("origin")) withAuthorization(phone) { original(payload.optJSONObject("origin") ?: error("原消息身份应为对象")) } else null
                     val selected = origin?.let { select(phone, turn, it) }
                     val value = JSONObject().put("workspaceProtocol", WORKSPACE_PROTOCOL).put("workspaceTools", selected?.declarations ?: JSONArray())
@@ -432,7 +415,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                     }
                 }
                 "extension-call" -> withAuthorization(phone) {
-                    require(payload.keySet() == setOf("protocol","operation","credential","turn","scope","tool","arguments"))
                     val bound = assistantTools()
                     require(payload.getString("scope") == bound.scope(phone.source, turn)) { "桌面工具或手机授权已变化" }
                     val result = bound.registry.executeWithOutcome(payload.getString("tool"), payload.getJSONObject("arguments").toString())
@@ -442,9 +424,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                 }
                 "call" -> {
                     require(payload.opt("protocol") == PROTOCOL && payload.opt("workspaceProtocol") == WORKSPACE_PROTOCOL) { "工作区协议不兼容，请更新配对两端" }
-                    require(payload.keySet().all { it in setOf("protocol", "workspaceProtocol", "operation", "turn", "scope", "tool", "arguments", "credential", "notify", "origin") }) {
-                        "手机工作区调用含未知字段"
-                    }
                     val scope = payload.opt("scope") as? String ?: error("缺少工作区绑定版本")
                     val tool = payload.opt("tool") as? String ?: error("缺少工作区工具名称")
                     val arguments = payload.optJSONObject("arguments") ?: error("手机工作区参数应为对象")

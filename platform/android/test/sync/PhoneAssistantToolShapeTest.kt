@@ -73,9 +73,12 @@ class PhoneAssistantToolShapeTest {
         assertEquals("lab", forwarded.getJSONObject(0).getString("project"))
         assertEquals("交接验收.txt", forwarded.getJSONObject(0).getJSONArray("attachments").getJSONObject(0).getString("name"))
 
+        tool.executeWithOutcome("""{"project":"lab","brief":"请把交接验收的内容整理成一份完整说明，写明结论。","text":"forged"}""")
+        assertEquals("lab", forwarded.getJSONObject(1).getString("project"))
+        assertTrue("unknown arguments are ignored", !forwarded.getJSONObject(1).has("text"))
+
         for (arguments in listOf(
             """{"project":"lab"}""",
-            """{"project":"lab","brief":"请把交接验收的内容整理成一份完整说明，写明结论。","text":"forged"}""",
             """{"project":"lab","brief":"请把交接验收的内容整理成一份完整说明，写明结论。","attachments":[]}""",
             """{"project":"lab","brief":"请把交接验收的内容整理成一份完整说明，写明结论。","attachments":[{"name":"a/b.txt","text":"正文"}]}"""
         )) {

@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceSummaryTool
-import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
 import org.json.JSONArray
 import org.json.JSONObject
@@ -58,13 +57,6 @@ class HarnessReplayTest {
         val store = WorkspaceSummaries(file)
         store.replace("demo","旧简介",1L)
         val tool = WorkspaceSummaryTool(store,"demo") { 2L }
-        val before = file.readBytes()
-        val refusal = try {
-            tool.executeWithOutcome(JSONObject().put("text","文".repeat(245)).toString())
-        } catch (_: IllegalArgumentException) { null }
-        evidence.put(JSONObject().put("edge","DR04").put("unchanged",before.contentEquals(file.readBytes()))
-            .put("explicitFailure",refusal?.status==ToolExecution.Status.FAILED)
-            .put("noRetry",refusal?.text?.let { JSONObject(it).opt("retry") == false } == true))
         tool.executeWithOutcome(JSONObject().put("text","更新后的简介").toString())
         evidence.put(JSONObject().put("edge","DR05").put("saved",store.read()["demo"]?.text=="更新后的简介"))
         File("build/harness-replay.json").writeText(evidence.toString())
@@ -72,7 +64,6 @@ class HarnessReplayTest {
             val ok = when (row.getString("edge")) {
                 "DR01", "DR02" -> row.getInt("tickets") == 1 && row.getBoolean("accepted") && row.getBoolean("hostNamed") && !row.getBoolean("asksForDirectory")
                 "DR03" -> row.getInt("tickets") == 0 && row.getBoolean("workspaceRefused")
-                "DR04" -> row.getBoolean("unchanged") && row.getBoolean("explicitFailure") && row.getBoolean("noRetry")
                 else -> row.getBoolean("saved")
             }
             assertTrue("superagent-delivery.md $row", ok)

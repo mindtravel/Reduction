@@ -263,8 +263,7 @@ class SuperAgentRuntimeServicesTest {
         override fun environment(ticket: Ticket) = emptyMap<String, String>()
         override fun sourceLink(trigger: Trigger) = done(emptyMap<String, String>())
         override fun readRepository(path: String, directory: Boolean, signal: CancelSignal): CompletionStage<String> = error("No repository request")
-        override fun checkedImText(text: String) = text
-        override fun terminalMessages(ticket: Ticket, request: String) = emptyList<OutboundMessage>()
+            override fun terminalMessages(ticket: Ticket, request: String) = emptyList<OutboundMessage>()
         override fun observe(type: String, data: JSONObject) {}
         override fun close() { authorized = true; modelGate?.complete(Unit); runtime.close() }
         companion object { fun <T> done(value: T): CompletionStage<T> = CompletableFuture.completedFuture(value) }

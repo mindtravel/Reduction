@@ -203,7 +203,6 @@ class DesktopSuperAgentWorkspaceHost(
         CompletableFuture.completedFuture(emptyMap())
     override fun readRepository(path: String, directory: Boolean, signal: CancelSignal) =
         access.readRepository(path, directory, signal)
-    override fun checkedImText(text:String)=sessions.validateImText(text)
     override fun terminalMessages(ticket:Ticket,request:String)=emptyList<OutboundMessage>()
     override fun observe(type:String,data:JSONObject) {
         if(type=="ticket.ended") {

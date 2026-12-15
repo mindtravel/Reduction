@@ -47,10 +47,10 @@ class SettingsEdit private constructor(val proposed: AppSettings, val original: 
 
         fun read(raw: String): SettingsEdit {
             val input = JSONObject(raw)
-            require(input.keys().asSequence().toSet() == setOf("original","settings"))
+            require(input.has("original") && input.has("settings"))
             val context = input.getJSONObject("original").getJSONObject("settingsContext")
-            require(context.keySet() == setOf("libraryId", "roleRevisions"))
-            require(context.getJSONObject("roleRevisions").keySet() == setOf("assistant", "orchestrator", "worker"))
+            require(context.has("libraryId") && context.has("roleRevisions"))
+            require(listOf("assistant", "orchestrator", "worker").all { context.getJSONObject("roleRevisions").has(it) })
             return SettingsEdit(readForm(input.getJSONObject("settings")), readForm(input.getJSONObject("original")), context)
         }
     }

@@ -65,8 +65,7 @@ data class SourceKind(
 class SourceRegistry(
     private val settings: () -> SuperAgentSettings,
     private val board: HealthBoard = HealthBoard(),
-    private val registered: (SourceKind) -> AutoCloseable = { AutoCloseable {} },
-    private val checkOutgoing: (OutboundMessage) -> Unit = {}
+    private val registered: (SourceKind) -> AutoCloseable = { AutoCloseable {} }
 ) : SourceScope, ChannelDelivery {
     private val monitor = Any()
     private val kinds = linkedMapOf<String,SourceKind>()
@@ -139,7 +138,6 @@ class SourceRegistry(
         val kind = kind(message.channel.source) ?: return CompletableFuture.completedFuture(SendResult.waiting)
         return kind.channel?.send(message) ?: CompletableFuture.completedFuture(SendResult.gone)
     }
-    override fun validateOutgoing(message: OutboundMessage) = checkOutgoing(message)
     fun link(channel: ChannelRef, links: Map<String,String>): ChannelLink =
         kind(channel.source)?.channel?.link(channel.address,links) ?: ChannelLink("",Localized(channel.source,channel.source))
     fun find(query: String): SourceSearch {

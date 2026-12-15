@@ -56,24 +56,6 @@ import java.util.concurrent.*
 /** Actual Runtime/Engine/SQLite/queues/sessions. External resources, segmentation and management ports are explicit fixtures. */
 class SuperAgentOrchestrationToolsTest {
     @get:org.junit.Rule val folder = TemporaryFolder()
-    /** Port of tools.spec.ts:211; inspect the declaration sent to the model, not only validation. */
-    @Test fun registeredRouteFieldsExplainEveryPinnedLimitToTheModel() = fixture().use { h ->
-        val declaration = h.main.declarations().single { it.name == "orchestrator_route" }.toJson()
-        val fields = declaration.getJSONObject("function").getJSONObject("parameters").getJSONObject("properties")
-            .getJSONObject("decisions").getJSONObject("items").getJSONObject("properties")
-        val required = linkedMapOf(
-            "title" to listOf("200 characters"),
-            "worktree_name" to listOf("kebab-case", "32 characters"),
-            "acknowledgement" to listOf("100 words"),
-            "note" to listOf("30 words", "Never add implementation instructions"),
-            "reason" to listOf("500 characters")
-        )
-        val missing = required.flatMap { (name, phrases) ->
-            val description = fields.getJSONObject(name).optString("description", "")
-            phrases.filterNot(description::contains).map { name + ": " + it }
-        }
-        assertEquals("The actual model-visible schema must teach every pinned routing limit", emptyList<String>(), missing)
-    }
     @Test fun toolsExposeThePinnedRoleCatalogAndRejectRoleOrSessionImpersonation() = fixture().use { h ->
         assertEquals(14, h.main.declarations().size)
         assertEquals(setOf("orchestrator_read", "orchestrator_route", "orchestrator_ticket_retry", "orchestrator_ticket_request_status", "orchestrator_ticket_note",
@@ -115,18 +97,6 @@ class SuperAgentOrchestrationToolsTest {
         h.trigger("ignore"); h.evaluate()
         val ignore = JSONObject().put("kind", "ignore").put("trigger_id", "ignore").put("reason", "No work").put("title", "x".repeat(201)).put("worktree_name", "非法")
         assertEquals("ignore", h.ok(h.main, "orchestrator_route", JSONObject().put("decisions", JSONArray().put(ignore))).getJSONArray("results").getJSONObject(0).getString("decision"))
-    }
-    @Test fun wordLimitsUseTheRequiredSegmenterAndUnknownFieldsRejectBeforeCommands() = fixture().use { h ->
-        h.trigger("one"); h.trigger("two"); h.evaluate()
-        val thirty = "自然语言处理 ".repeat(10).trim()
-        val thirtyThree = "自然语言处理 ".repeat(11).trim()
-        val result = h.ok(h.main, "orchestrator_route", JSONObject().put("decisions", JSONArray()
-            .put(h.acceptItem("one").put("note", thirty)).put(h.acceptItem("two").put("note", thirtyThree)))).getJSONArray("results")
-        assertEquals("accept", result.getJSONObject(0).getString("decision")); assertTrue(result.getJSONObject(1).has("refused"))
-        assertTrue(h.segmented.contains(thirty)); assertTrue(h.segmented.contains(thirtyThree))
-        val before = h.tickets().size
-        val invalid = h.call(h.main, "orchestrator_route", JSONObject().put("decisions", JSONArray().put(h.acceptItem("two").put("actor", "person"))))
-        assertFalse(invalid.succeeded); assertEquals(before, h.tickets().size)
     }
     @Test fun workerReadsOnlyItsActualResourcesAndMainReadsTheRealTicketSnapshot() = fixture().use { h ->
         val one = h.accept("one"); val two = h.accept("two"); val worker = h.worker(one)
@@ -236,7 +206,6 @@ class SuperAgentOrchestrationToolsTest {
         fun result(caption: String) = JSONObject().put("purpose","result").put("ticket_id",ticket.id).put("text",caption)
         h.ok(h.main,"orchestrator_reply",result("Part one"))
         h.ok(h.main,"orchestrator_reply",result("Part two").put("trigger_id",ticket.origin.triggerId))
-        h.ok(h.main,"orchestrator_reply",result("report ".repeat(101)).put("full_report",false))
         val pinned = h.command { h.runtime.store.receipts.waiting().map { it.message }.filter { it.kind == "reply" }.single() }
         val attachment = requireNotNull(h.command { h.runtime.deliveredReport(pinned) })
         assertEquals(text,attachment.getString("text"))
@@ -368,20 +337,12 @@ class SuperAgentOrchestrationToolsTest {
         var resourceGate: CompletableFuture<Any?>? = null
         var pullGate: CompletableFuture<Any>? = null
         val readEntered = CountDownLatch(1); val pullEntered = CountDownLatch(1)
-        val segmented = mutableListOf<String>()
         var savedSourceOrder = emptyList<String>()
         val previews = linkedMapOf<String, String>()
         var promptSaves = 0
         val services = object : OrchestrationServices {
             override val githubLogin = "fixture-owner"
             override fun checkSession(scope: OrchestrationScope) { check(authorized) { "Session grant revoked" } }
-            override fun wordCount(text: String): Int {
-                segmented.add(text)
-                // Explicit external segmenter fixtures: Node Intl.Segmenter zh splits 自然/语言/处理.
-                return when (text) { "Accepted", "Proceed" -> 1; "Original ack", "Use result" -> 2
-                    "自然语言处理 ".repeat(10).trim() -> 30; "自然语言处理 ".repeat(11).trim() -> 33
-                    else -> error("No external segmentation fixture for: " + text) }
-            }
             override fun readResource(scope: OrchestrationScope, resource: String, offset: Long, limit: Int?, signal: CancelSignal): CompletionStage<Any?> {
                 resourceCalls++; lastOffset = offset; readEntered.countDown(); resourceGate?.let { return it }
                 return done(when { resource == "tickets" -> JSONObject().put("items", JSONArray(runtime.store.tickets.list().let { rows ->
@@ -477,8 +438,7 @@ class SuperAgentOrchestrationToolsTest {
         override fun environment(ticket: Ticket) = emptyMap<String, String>()
         override fun sourceLink(trigger: Trigger) = done(emptyMap<String, String>())
         override fun readRepository(path: String, directory: Boolean, signal: CancelSignal): CompletionStage<String> = error("No external repository fixture")
-        override fun checkedImText(text: String) = text
-        override fun terminalMessages(ticket: Ticket, request: String) = emptyList<OutboundMessage>()
+            override fun terminalMessages(ticket: Ticket, request: String) = emptyList<OutboundMessage>()
         override fun observe(type: String, data: JSONObject) {}
         override fun close() { runtime.close() }
         companion object { fun <T> done(value: T): CompletionStage<T> = CompletableFuture.completedFuture(value) }

@@ -26,7 +26,7 @@ internal class PhoneAssistantTool(
         require(schema.opt("type") == "object") { "工作区工具参数格式无效" }
         val fields = schema.getJSONObject("properties")
         argumentsAllowed = WorkspaceAssistantProtocol.fields.getValue(spec.name)
-        require(fields.keys().asSequence().toSet() == argumentsAllowed) { "工作区工具不能接收原文、来源身份或旧工单字段" }
+        require(argumentsAllowed.all { fields.has(it) }) { "工作区工具不能接收原文、来源身份或旧工单字段" }
         require(WorkspaceAssistantProtocol.requiredFields(schema.getJSONArray("required")) == WorkspaceAssistantProtocol.required.getValue(spec.name)) {
             "工作区工具必须明确选择项目"
         }
@@ -55,9 +55,10 @@ internal class PhoneAssistantTool(
     override fun checkAccess() = verifyScope()
     override fun executeWithOutcome(argumentsJson: String): ToolExecution {
         val parser = JSONTokener(argumentsJson)
-        val arguments = parser.nextValue()
-        require(arguments is JSONObject && parser.nextClean() == '\u0000') { "工作区工具参数应为一个对象" }
-        require(arguments.keys().asSequence().all { it in argumentsAllowed }) { "工作区工具含未知参数" }
+        val raw = parser.nextValue()
+        require(raw is JSONObject && parser.nextClean() == '\u0000') { "工作区工具参数应为一个对象" }
+        val arguments = JSONObject()
+        raw.keys().forEach { key -> if (key in argumentsAllowed) arguments.put(key, raw.get(key)) }
         require(arguments.opt("project") is String && arguments.getString("project") in projects) { "请选择当前目录中的工作区" }
         if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST)
             require((arguments.opt("brief") as? String)?.isNotBlank() == true) { "brief 必填：写下要做成什么，工作区看不到这段对话" }

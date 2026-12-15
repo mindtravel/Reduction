@@ -33,9 +33,8 @@ internal class BetaConversationHost(
 ) {
     val relay = BetaConversationRelay(conversation)
 
-    fun engine(turnTimeoutMs: Long = BetaConversationEngine.DEFAULT_TURN_TIMEOUT_MS,
-               open: () -> BetaConversationRuntime) =
-        BetaConversationEngine(relay = relay, turnTimeoutMs = turnTimeoutMs, diagnostics = diagnostics, open = open)
+    fun engine(open: () -> BetaConversationRuntime) =
+        BetaConversationEngine(relay = relay, diagnostics = diagnostics, open = open)
 }
 
 /** The beta master's own draft prompt; it names only the six tools the shelf leaves visible. */

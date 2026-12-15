@@ -21,13 +21,9 @@ data class WorkspaceResultRef(val harnessId: String, val workspace: WorkspaceRef
     companion object {
         val wireFields: Set<String> = setOf("harnessId", "workspaceId", "workspaceIdentity", "resource")
 
-        fun fromJson(value: JSONObject): WorkspaceResultRef {
-            require(value.keySet() == wireFields) {
-                "Invalid workspace result reference fields"
-            }
-            return WorkspaceResultRef(value.getString("harnessId"),
+        fun fromJson(value: JSONObject): WorkspaceResultRef =
+            WorkspaceResultRef(value.getString("harnessId"),
                 WorkspaceRef(value.getString("workspaceId"), value.getString("workspaceIdentity")), value.getString("resource"))
-        }
     }
 }
 

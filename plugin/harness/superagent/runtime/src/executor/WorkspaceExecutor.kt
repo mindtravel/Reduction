@@ -331,34 +331,22 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
             host.engine.turnEnded(ticket.id,idle.id);handOff(ticket.id,sessionId);return@thenComposeAsync completedExecutor(Unit)
         }
         settling[ticket.id]?.cancel()
-        val look=CancelSignal();val limit=CancelSignal();val linked=CancelSignal()
-        val hooks=listOf(host.lifetime.onCancel(linked::cancel),look.onCancel(linked::cancel),limit.onCancel(linked::cancel))
+        val look=CancelSignal();val linked=CancelSignal()
+        val hooks=listOf(host.lifetime.onCancel(linked::cancel),look.onCancel(linked::cancel))
         settling[ticket.id]=look
-        val timer=host.control.schedule(limit::cancel,timing.backgroundLimitMs,TimeUnit.MILLISECONDS)
         val except=left[ticket.id]?.jobs.orEmpty()
         host.background.untilQuiet(sessionId,linked,except).whenCompleteAsync({_,_->
-            timer.cancel(false);hooks.forEach {it.close()};if(settling[ticket.id]===look)settling.remove(ticket.id)
+            hooks.forEach {it.close()};if(settling[ticket.id]===look)settling.remove(ticket.id)
         },host.control).thenApplyAsync({quiet->
             val current=live()
-            if(host.closing()||look.isCancelled||(!quiet&&!limit.isCancelled)||current==null||resuming.contains(idle.id))return@thenApplyAsync Unit
-            if(quiet)host.engine.turnEnded(ticket.id,idle.id)
-            var stopped=""
-            if(!quiet){
-                val minutes=timing.backgroundLimitMs/60000
-                val jobs=host.background.runningJobs(sessionId,except).map {it.name}
-                if(jobs.isNotEmpty()){
-                    background(host.background.killJobs(sessionId,"The job ran past its limit",except))
-                    background(host.sessions.prompt(sessionId,"killed:${jobs.joinToString(",")}","Your background jobs ran $minutes minutes after your turn ended and were killed: ${jobs.joinToString(", ")}.",DeliveryMode.Inject("Background jobs killed")))
-                }
-                stopped=if(jobs.isNotEmpty())"Background jobs ran $minutes minutes after the worker's turn ended and were killed: ${jobs.joinToString(", ")}." else "Subagents still ran $minutes minutes after the worker's turn ended."
-            }
+            if(host.closing()||look.isCancelled||!quiet||current==null||resuming.contains(idle.id))return@thenApplyAsync Unit
+            host.engine.turnEnded(ticket.id,idle.id)
             if(handedOff(current))return@thenApplyAsync Unit
             val text=host.sessions.lastAssistantText(sessionId).trim()
-            val said=listOf(text,stopped).filter {it.isNotEmpty()}.joinToString("\n\n")
             host.store.atomic {
                 val previous=latestReport(current)?.summary.orEmpty()
-                val updated=host.engine.report(ticket.id,WorkerReport("waiting",said.ifEmpty {previous}))
-                if(said.isNotEmpty())host.relay(host.resultRelay(updated,"waiting",said))
+                val updated=host.engine.report(ticket.id,WorkerReport("waiting",text.ifEmpty {previous}))
+                if(text.isNotEmpty())host.relay(host.resultRelay(updated,"waiting",text))
                 else if(previous.isBlank())host.relay(host.resultRelay(updated,"waiting","Worker ended without a status report. Use orchestrator_ticket_request_status to request one."))
             };Unit
         },host.control)

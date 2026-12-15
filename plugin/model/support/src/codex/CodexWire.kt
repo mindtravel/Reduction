@@ -184,7 +184,6 @@ class CodexWire(private val input: BufferedReader, private val output: BufferedW
     }
 
     private fun decode(request:ModelInput, answer:JSONObject):List<ChatStreamEvent> {
-        check(answer.keySet()==setOf("text","tool","arguments"))
         val text=answer.getString("text")
         val tool=answer.getString("tool")
         val args=JSONObject(answer.getString("arguments"))

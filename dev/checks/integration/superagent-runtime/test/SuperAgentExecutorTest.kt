@@ -205,59 +205,6 @@ class SuperAgentExecutorTest {
         assertNull(h.ticket(id).assignments.single().report)
         h.control {h.sessions.idle(session,true)};h.barrier();assertNull(h.ticket(id).assignments.single().idleAt)
     }
-    /** runtime-concurrency.spec.ts:475. Advance the timer scheduled by the actual executor defaults. */
-    @Test fun defaultBackgroundLimitKillsJobsAtThirtyMinutesAndLeavesChildrenRunning() {
-        val timers = LongTimers()
-        Fixture(File(folder.root, "default-background-limit"), loop = timers, timing = ExecutorTiming()).use { h ->
-            val ticket = h.accept()
-            h.idle()
-            val session = workerSessionId(ticket)
-            val job = WorkerJob("job", session, "running", "pnpm test\n  --watch=false")
-            val jobEnd = h.hold<String>()
-            val childEnd = h.hold<Boolean>()
-            val killed = mutableListOf<String>()
-            val jobs = object : WorkerJobs {
-                override fun list(caller: String) = if (jobEnd.isDone) emptyList() else listOf(job)
-                override fun wait(id: String, timeoutMs: Long, caller: String, signal: CancelSignal?) = jobEnd
-                override fun kill(id: String, caller: String, reason: String) {
-                    assertEquals(session, caller)
-                    killed += id
-                    jobEnd.complete("killed")
-                }
-                override fun subscribe(owner: String, listener: (String) -> Unit) = AutoCloseable {}
-            }
-            val children = object : WorkerChildren {
-                override fun waitForChildren(parentSessionId: String) = childEnd
-                override fun liveChildren(parentSessionId: String) = CompletableFuture.completedFuture(listOf("child"))
-                override fun drainChildren(parentSessionId: String, childIds: List<String>): CompletionStage<Unit> {
-                    error("The idle limit must not drain a child")
-                }
-            }
-            h.background.delegate = NativeWorkerBackground(h.sessions, jobs, children, h.loop)
-            h.control {
-                h.sessions.last[session] = "The tests run in the background."
-                h.sessions.idle(session)
-            }
-            h.barrier()
-            h.control { timers.advance(29) }
-            h.barrier()
-            assertTrue(killed.isEmpty())
-            assertNull(h.ticket(ticket).assignments.single().report)
-            assertEquals(1, h.executor.activeCount())
-            h.control { timers.advance(1) }
-            h.barrier()
-            assertEquals(listOf("job"), killed)
-            assertFalse(childEnd.isDone)
-            assertEquals(0, h.background.childrenStops)
-            val report = h.ticket(ticket).assignments.single().report!!
-            assertEquals("waiting", report.state)
-            assertEquals("The tests run in the background.\n\nBackground jobs ran 30 minutes after the worker's turn ended and were killed: job (pnpm test).", report.summary)
-            val notice = h.sessions.prompts.last()
-            assertTrue(notice.mode is DeliveryMode.Inject)
-            assertEquals("Your background jobs ran 30 minutes after your turn ended and were killed: job (pnpm test).", notice.text)
-            assertEquals(report.summary, h.relays.last().text)
-        }
-    }
     @Test fun hostRestartRequeuesInterruptedAssignmentAfterStoppingItsPreviousResources() {
         val root=File(folder.root,"restart");var id="";var old=""
         Fixture(root).use {h->id=h.accept();h.idle();old=h.ticket(id).assignments.single().id}
@@ -441,7 +388,7 @@ class SuperAgentExecutorTest {
     private class Fixture(val root:File,max:Int=3,autoStart:Boolean=true,shutdownTimeout:Long=10_000,
                           val loop:ScheduledExecutorService=Executors.newSingleThreadScheduledExecutor(),
                           timing:ExecutorTiming=ExecutorTiming(transientBackoffMs=30,slotWaitMs=10,
-                              backgroundLimitMs=2000,shutdownStopMs=shutdownTimeout)):AutoCloseable {
+                              shutdownStopMs=shutdownTimeout)):AutoCloseable {
         val clock=AtomicLong(Instant.parse("2026-12-01T00:00:00Z").toEpochMilli())
         val store=Store(JdbcSqliteDatabase(File(root,"core.sqlite")))
         val board=HealthBoard();val effects=Effects(store,board,clock::get,loop)

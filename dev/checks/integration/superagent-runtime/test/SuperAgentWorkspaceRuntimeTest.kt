@@ -352,7 +352,6 @@ private class RuntimeFixture(private val root:File,private val workspaceId:Strin
     override fun sourceLink(trigger:Trigger)=CompletableFuture.completedFuture(emptyMap<String,String>())
     override fun readRepository(path:String,directory:Boolean,signal:CancelSignal):CompletionStage<String> =
         CompletableFuture<String>().also{it.completeExceptionally(IllegalArgumentException("No repository resource in this fixture"))}
-    override fun checkedImText(text:String)=text
     override fun terminalMessages(ticket:Ticket,request:String)=emptyList<OutboundMessage>()
     override fun observe(type:String,data:JSONObject){}
     override fun background(runtime:WorkspaceRuntime):WorkerBackground {

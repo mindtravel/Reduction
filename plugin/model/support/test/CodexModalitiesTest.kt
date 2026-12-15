@@ -44,9 +44,9 @@ class CodexModalitiesTest {
             val config=JSONObject().put("features",JSONObject(CodexWire.disabled.associateWith { false }))
                 .put("web_search","disabled").put("model_provider","openai").put("chatgpt_base_url","https://chatgpt.com/backend-api/")
                 .put("notify",JSONArray()).put("mcp_servers",JSONObject()).put("plugins",JSONObject())
-            val result=JSONObject().put("text",if(outcome=="IO07") "" else "看到了")
+            val result=JSONObject().put("text",if(outcome in setOf("IO07","IO08")) "" else "看到了")
                 .put("tool",if(outcome=="IO07") "inspect" else "").put("arguments","{}")
-            if(outcome=="IO08" && input.requirement!=ToolRequirement.REQUIRED)result.put("unknownOutput","not text")
+            if(outcome=="IO06")result.put("unknownOutput","ignored")
             val auth=if(outcome=="IO02") "apiKey" else "chatgpt"
             val actual=if(outcome=="IO05") "changed" else "sample"
             val media=if(outcome=="IO04") """["text"]""" else """["text","image","audio"]"""

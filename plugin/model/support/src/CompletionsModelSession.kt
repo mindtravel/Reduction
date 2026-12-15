@@ -99,12 +99,11 @@ class CompletionsModelSession(
         requireBinding(value)
         val next = try {
             val data = JSONObject(value.payload)
-            require(data.keySet() == setOf("version", "calls") && data.getInt("version") == 1)
+            require(data.getInt("version") == 1)
             val calls = data.getJSONArray("calls")
             linkedMapOf<String, Reasoning>().apply {
                 for (i in 0 until calls.length()) {
                     val row = calls.getJSONObject(i)
-                    require(row.keySet() == setOf("call", "state"))
                     val call = row.getJSONObject("call")
                     require(call.getString("type") == "function")
                     val fn = call.getJSONObject("function")

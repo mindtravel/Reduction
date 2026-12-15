@@ -111,7 +111,6 @@ internal fun obj(value:Any?,label:String):Map<String,Any?> {
     require(normalized is Map<*,*>){"$label must be an object"}
     @Suppress("UNCHECKED_CAST") return normalized as Map<String,Any?>
 }
-internal fun Map<String,Any?>.strict(vararg fields:String){require(keys.all{it in fields}){"Unknown fields: "+(keys-fields.toSet()).joinToString()}}
 internal fun string(value:Any?,label:String,trim:Boolean=false,min:Int=0,max:Int=Int.MAX_VALUE):String {
     require(value is String){"$label must be a string"};val text=if(trim)jsTrim(value)else value
     require(text.length in min..max){"$label length must be $min..$max"};return text

@@ -51,8 +51,6 @@ class WorkspaceHostSessions(
     val onOpen: (WorkspaceRuntime) -> Unit,
     /** Builds a session's system prompt; a pure read. */
     val prompt: (WorkspaceRuntime, SessionInfo) -> String,
-    /** Validates conversation text before it is sent; pure, throws on invalid text. */
-    val validateImText: (String) -> String,
 )
 
 /** Persisted stores and card tools a workspace reads and writes through. */

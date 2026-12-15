@@ -19,7 +19,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.core.runningAssignment
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.mandateInstructions
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.tools.OrchestrationPromptPreview
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.tools.OrchestrationScope
@@ -156,7 +155,6 @@ class RuntimeServices(private val runtime: WorkspaceRuntime, private val host: R
     private fun services(cancellation: CancelSignal) = object : OrchestrationServices {
         override val githubLogin get() = host.githubLogin
         override fun checkSession(scope: OrchestrationScope) = check(scope, cancellation)
-        override fun wordCount(text: String) = TextLimits.wordCount(text)
         override fun readResource(scope: OrchestrationScope, resource: String, offset: Long, limit: Int?, signal: CancelSignal): CompletionStage<Any?> {
             check(scope, signal); return resources.read(resource, offset, limit, scope.ticketId, signal)
         }

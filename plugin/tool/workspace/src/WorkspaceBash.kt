@@ -39,7 +39,6 @@ internal class WorkspaceBash(
     private val onUnconfirmedStop: (() -> Unit)? = null,
     private val stateDirectory: File? = null,
     private val shellDefaultTimeoutSeconds: Int = 35,
-    private val shellMaximumTimeoutSeconds: Int = 300,
 ) : WorkspaceShellTool {
     override val metadata = CapabilityMetadata(provider = CapabilityProvider.WORKSPACE,
         resources = setOf(CapabilityResource.PATHS, CapabilityResource.PROCESS))
@@ -57,7 +56,6 @@ internal class WorkspaceBash(
     private fun environment(access: WorkspaceShellInputs.Access?, input: Path?, work: Path?): JSONObject =
         realEnvironment(access, input, work)
             .put("network", true).put("defaultTimeoutSeconds", shellDefaultTimeoutSeconds)
-            .put("maximumTimeoutSeconds", shellMaximumTimeoutSeconds)
 
     private fun realEnvironment(access: WorkspaceShellInputs.Access?, input: Path?, work: Path?): JSONObject {
         val root = access?.root?.toString() ?: workingDirectory.canonicalPath
@@ -78,8 +76,6 @@ internal class WorkspaceBash(
 
     override fun executeWithOutcome(argumentsJson: String): ToolExecution {
         val args = JSONObject(argumentsJson)
-        val known = setOf("command","summary","timeoutSeconds","workspaceWritable","run_in_background")
-        require(args.keySet().all { it in known }) { "shell 不接受参数 " + (args.keySet() - known).joinToString("、") }
         if (args.has("run_in_background")) {
             require(args.get("run_in_background") is Boolean) { "run_in_background 必须为布尔值" }
             if (args.getBoolean("run_in_background")) throw ToolProblem("permission", "此执行入口没有授权后台作业")
@@ -96,7 +92,7 @@ internal class WorkspaceBash(
         val command = args.optString("command")
         require(command.isNotBlank()) { "command 不能为空" }
         val timeout = if (processStarted != null) 300 else args.opt("timeoutSeconds") ?: 35
-        require(timeout is Int && timeout in 1..300) { "timeoutSeconds 必须为 1 至 300 的整数" }
+        require(timeout is Int && timeout >= 1) { "timeoutSeconds 必须为正整数" }
         val variables=executionEnvironment()
         val access = originals.access {
             checkAccess()

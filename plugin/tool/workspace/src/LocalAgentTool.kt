@@ -32,7 +32,7 @@ internal class LocalAgentTool private constructor(
         val name = args.opt("agent") as? String
         val task = args.opt("task") as? String
         val runner = runners[name]
-        if (runner == null || task == null || args.keySet() != setOf("agent","task"))
+        if (runner == null || task == null)
             throw ToolProblem("invalid_arguments", "请指定本机助手和任务")
         val receipt = runner.run(task, signal, 300, checkInstallation = true) { started?.invoke() }
         signal.ensureActive()

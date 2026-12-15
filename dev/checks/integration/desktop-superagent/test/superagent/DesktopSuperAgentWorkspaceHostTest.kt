@@ -201,7 +201,6 @@ class DesktopSuperAgentWorkspaceHostTest {
                     attachments = WorkspaceChatAttachments(source),
                     onOpen = {},
                     prompt = { runtime, info -> rolePrompt(runtime, info) },
-                    validateImText = { text -> require(text.length <= 1000); text },
                 ),
                 storage = WorkspaceHostStorage(
                     originals = source,
@@ -708,14 +707,12 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertTrue(nested.any{it.getJSONObject("result").optString("errorCode")=="permission"})
         }
     }
-    @Test fun mainShellRefusesSleepAndLongOrDefaultWaitsBeforeLaunching() {
+    @Test fun mainShellRefusesSleepBeforeLaunching() {
         Fixture().use { h->
             val runtime=h.open();val tools=h.host().modelHost(runtime).tools(h.main(runtime),CancelSignal())
             val shell=tools.declarations().single{it.name=="shell"}
             assertFalse(shell.parameters.single{it.name=="timeoutSeconds"}.required)
-            val cases=listOf(JSONObject().put("command","printf forbidden > /work/default.txt"),
-                JSONObject().put("command","printf forbidden > /work/long.txt").put("timeoutSeconds",31),
-                JSONObject().put("command","sleep 1; printf forbidden > /work/sleep.txt").put("timeoutSeconds",30),
+            val cases=listOf(JSONObject().put("command","sleep 1; printf forbidden > /work/sleep.txt").put("timeoutSeconds",30),
                 JSONObject().put("command","if true; then /usr/bin/sleep 1; fi").put("timeoutSeconds",30))
             for((index,args) in cases.withIndex()) {
                 val result=tools.execute(ToolCall("refuse-$index","shell",args.toString()),"main-refuse-$index","request")
@@ -729,40 +726,28 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertRoleToolDeclarations(tools.declarations(), worker.declarations())
         }
     }
-    /** The shell declaration the model reads must be the same bound the host accepts, for every session kind. */
-    @Test fun shellDeclarationMaximumEqualsTheAcceptedMaximumForEachSessionKind() {
+    /** Every session kind shares one default wait and accepts a longer requested wait. */
+    @Test fun shellDeclarationUsesOneDefaultAndAcceptsLongWaits() {
         Fixture().use { h->
-            h.enableJobs=true;h.enableSubagents=true
+            h.enableJobs=true
             val runtime=h.open();val modelHost=h.openedHost.modelHost(runtime)
-            fun check(info:SessionInfo,expectedDefault:Int,expectedMaximum:Int) {
+            fun check(info:SessionInfo) {
                 val tools=modelHost.tools(info,CancelSignal())
                 val probe=tools.execute(ToolCall("declared-${info.id}","shell",
                     JSONObject().put("command","printf ok").toString()),"declared-${info.id}","request")
                 assertTrue(probe.text,probe.succeeded)
                 val declared=JSONObject(probe.text)
-                assertEquals("${info.id} declared maximum",expectedMaximum,declared.getInt("maximumTimeoutSeconds"))
-                assertEquals("${info.id} declared default",expectedDefault,declared.getInt("defaultTimeoutSeconds"))
-                val atMaximum=tools.execute(ToolCall("at-maximum-${info.id}","shell",
-                    JSONObject().put("command","printf ok").put("timeoutSeconds",expectedMaximum).toString()),
-                    "at-maximum-${info.id}","request")
-                assertTrue("${info.id} must accept its declared maximum: ${atMaximum.text}",atMaximum.succeeded)
-                val beyond=tools.execute(ToolCall("beyond-${info.id}","shell",
-                    JSONObject().put("command","printf ok").put("timeoutSeconds",expectedMaximum+1).toString()),
-                    "beyond-${info.id}","request")
-                assertFalse("${info.id} must refuse one second beyond its declaration: ${beyond.text}",beyond.succeeded)
+                assertFalse(declared.has("maximumTimeoutSeconds"))
+                assertEquals(35,declared.getInt("defaultTimeoutSeconds"))
+                for (seconds in listOf(61, 4000)) {
+                    val longer=tools.execute(ToolCall("longer-$seconds-${info.id}","shell",
+                        JSONObject().put("command","printf ok").put("timeoutSeconds",seconds).toString()),
+                        "longer-$seconds-${info.id}","request")
+                    assertTrue("${info.id} must accept a $seconds second wait: ${longer.text}",longer.succeeded)
+                }
             }
-            check(h.main(runtime),expectedDefault=5,expectedMaximum=30)
-            val worker=h.worker(runtime)
-            check(worker,expectedDefault=5,expectedMaximum=30)
-            val release=CountDownLatch(1);h.modelRelease=release
-            try {
-                val launched=modelHost.tools(worker,CancelSignal()).execute(
-                    ToolCall("launch-child","subagent",JSONObject().put("task","check shell limits").toString()),
-                    "launch-child","request")
-                assertTrue(launched.text,launched.succeeded)
-                val child=SessionInfo(JSONObject(launched.text).getString("agent_id"),worker.directory,"child",SessionRole.worker)
-                check(child,expectedDefault=60,expectedMaximum=60)
-            } finally { release.countDown() }
+            check(h.main(runtime))
+            check(h.worker(runtime))
         }
     }
     @Test fun roleModelValidationIsPureAndNeverBorrowsAnotherRolesCredentials() {
@@ -924,9 +909,11 @@ class DesktopSuperAgentWorkspaceHostTest {
                 assertEquals("invalid_arguments",result.errorCode)
                 for(word in words)assertTrue(result.text,word in result.text)
             }
-            refused("slow",JSONObject().put("command","true").put("timeoutSeconds",4000),"timeoutSeconds")
-            refused("unknown",JSONObject().put("command","true").put("cwd","/tmp"),"cwd")
             refused("blank",JSONObject().put("command","  "),"command")
+            val longWait=tools.execute(ToolCall("slow","shell",JSONObject().put("command","printf ok").put("timeoutSeconds",4000).toString()),"slow-execution","request")
+            assertTrue(longWait.text,longWait.succeeded)
+            val unknown=tools.execute(ToolCall("unknown","shell",JSONObject().put("command","printf ok").put("cwd","/tmp").toString()),"unknown-execution","request")
+            assertTrue(unknown.text,unknown.succeeded)
             // A whole report written in one command is ordinary work: its length is not a reason to refuse.
             val body="长".repeat(40000)
             val long=tools.execute(ToolCall("long","shell",JSONObject().put("command","cat > big.txt <<'EOF'\n$body\nEOF").toString()),"long-execution","request")

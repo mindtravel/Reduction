@@ -327,7 +327,6 @@ private class ManagementApiFixture(private val directory:File,private val name:S
     override fun environment(ticket:Ticket)=emptyMap<String,String>()
     override fun sourceLink(trigger:Trigger)=CompletableFuture.completedFuture(emptyMap<String,String>())
     override fun readRepository(path:String,directory:Boolean,signal:CancelSignal):CompletionStage<String> = unavailable()
-    override fun checkedImText(text:String)=text
     override fun terminalMessages(ticket:Ticket,request:String)=emptyList<OutboundMessage>()
     override fun observe(type:String,data:JSONObject){}
     override fun close() {
