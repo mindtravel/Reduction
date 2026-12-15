@@ -197,23 +197,51 @@ bash dev/release/release.sh stage python-tests --frozen
 
 ## 本机构建互斥
 
-发布门禁里的中继排空测试和浏览器旅程对时间敏感。同一台机器上另起一个 Gradle 构建会挤占 CPU 和端口，让这些检查在无关的改动上失败。因此仓库提供一把机器级构建锁：所有耗时的本机构建，包括 Agent 代跑的构建，都先取得它再开始；发布阶段自己也会持有它。
+发布门禁里的中继排空测试和浏览器旅程对时间敏感。同一台机器上另起一个 Gradle 构建会挤占 CPU 和端口，让这些检查在无关的改动上失败。所以全机器只有一把构建队列，由 `dev/build/build-lock.sh` 统一管理；任务分支里的普通构建和 `early-checks` 的模块门禁只占一个共享位，默认两个共享位可同时工作；发版和完整门禁要独占。独占方到达并等待时，新来的任务构建排在它后面，不会一直续共享锁让独占方等不到；独占运行期间任务构建等待。等锁期间输出占用者的 PID 和命令，谁占着不用猜。`early-checks` 里的 Windows 检查仍占用原来的验收互斥锁。
 
 日常把原构建命令交给包装器即可：
 
 ```bash
+bash dev/build/build-lock.sh with_build_slot ~/reduction-tasks/.bin/gradlew-polite ./gradlew :platform:windows:installDist
 bash dev/build/build-lock.sh with_build_lock ~/reduction-tasks/.bin/gradlew-serial ./gradlew :platform:windows:installDist
 ```
 
-`bash dev/build/build-lock.sh path` 打印锁文件位置，默认是 `${XDG_STATE_HOME:-$HOME/.local/state}/reduction/build.lock`。锁被别人持有时，包装器先输出一行 `build-lock: waiting for another build to release ...`，然后排队等待；对方结束后原命令继续。`check`、`internal`、`prepare` 和整条 `ship` 自动持有这把锁，`ship` 内部的阶段复用同一把锁，不会自己等自己。
+`bash dev/build/build-lock.sh path` 打印独占锁文件位置，默认是 `${XDG_STATE_HOME:-$HOME/.local/state}/reduction/build.lock`；共享位是同一目录下的 `task-build.N.lock`。锁被别人持有时，包装器先输出 `build-lock: waiting for another build to release ...` 和占用者 PID、命令，然后按确定事件阻塞等待；对方结束后原命令继续。`check`、`internal`、`prepare` 和整条 `ship` 自动独占持有这把锁，`ship` 内部的阶段复用同一把锁，不会自己等自己；`early-checks` 不再独占，只走共享位。
 
 ```mermaid
 flowchart LR
-  Build[任意耗时本机构建] --> Lock{构建锁空闲?}
-  Lock -- 是 --> Run[执行构建]
-  Lock -- 否 --> Wait[打印等待行并排队] --> Run
-  Release[check / internal / prepare / ship] ==> Lock
+  Idle["空闲"]
+  Task["任务构建<br/>占 1 个共享位"]
+  ExclusiveWait["独占等待<br/>build.lock 有等待标记"]
+  Exclusive["独占运行<br/>共享位已排空"]
+  NewTask["新任务构建等待<br/>输出占用者 PID 和命令"]
+  Idle ==>|BL01 取到共享位| Task
+  Task ==>|BL02 释放共享位| Idle
+  Idle ==>|BL03 独占方取得 build.lock 并等待共享位| ExclusiveWait
+  ExclusiveWait ==>|BL04 仍有共享位被占| ExclusiveWait
+  ExclusiveWait ==>|BL05 共享位排空| Exclusive
+  Exclusive ==>|BL06 独占结束并清除标记| Idle
+  ExclusiveWait -.->|BL07 等待期间新任务到达| NewTask
+  Exclusive -.->|BL08 独占运行期间新任务到达| NewTask
+  NewTask -.->|BL09 独占结束| Task
+  style Task fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
+  style Exclusive fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
+  style ExclusiveWait fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
+  style NewTask fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
+  style Idle fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
 ```
+
+| 边 | 从 → 到 | 判断依据（实际证据） |
+| --- | --- | --- |
+| BL01 | 空闲 → 任务构建占位 | `task-build.N.lock` 的 flock 成功，锁文件写入 `slot <pid> <command>` |
+| BL02 | 任务构建占位 → 空闲 | 命令退出，关闭共享位 flock，清空该位记录 |
+| BL03 | 空闲或共享中 → 独占等待 | 独占方在 `build.lock` 写入 `exclusive-waiting <pid> <command>`，取得独占锁后逐个等待共享位 |
+| BL04 | 独占等待 → 独占等待 | 仍有共享位被占；stderr 打印 `build-lock: waiting for a task build slot ...` 和该位占用者 PID、命令，独占命令尚未开始 |
+| BL05 | 独占等待 → 独占运行 | 独占方取得全部共享位；`build.lock` 内容为 `exclusive <pid> <command>` |
+| BL06 | 独占运行 → 空闲 | 命令退出，释放共享位和 `build.lock` 独占锁，清空 `build.lock` 后等待中的任务得以进入 |
+| BL07 | 独占等待 → 新任务等待 | 新任务在 `build.lock` 读到活的 `exclusive*` 标记；stderr 打印占用者 PID、命令，阻塞到独占释放，没有产生开始标记 |
+| BL08 | 独占运行 → 新任务等待 | 新任务取得共享锁失败；stderr 打印占用者 PID、命令，阻塞到独占释放，没有产生开始标记 |
+| BL09 | 新任务等待 → 任务构建占位 | 独占释放后等待中的新任务重新检查并取得共享位；独占命令已在它之前完成 |
 
 ## 发版前验证
 
