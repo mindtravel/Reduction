@@ -58,6 +58,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val diagnostics: WorkspaceHostDiagnostics,
     private val execution: WorkspaceHostExecution,
     private val tools: WorkspaceHostTools,
+    private val releaseTask: (CancelSignal) -> Unit = {},
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, storage.originals, storage.repository, authority.checkCurrent, execution.io)
     private val root get() = access.root
@@ -75,6 +76,7 @@ class DesktopSuperAgentWorkspaceHost(
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, tools.orchestration, diagnostics.span,
         storage.cardId, storage.cardLibrary, authority.ticketGrant, ticketWorkspaces = authority.ticketWorkspaces,
         deliveryLayout = { names, draft -> ticketDeliveryLayout(names, settings(), platform::localPath, draft) },
+        releaseTask = releaseTask,
     )
     private val platform get() = execution.platform
     private val io get() = execution.io

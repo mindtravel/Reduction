@@ -55,6 +55,9 @@ internal class MasterToolShelf(
         else -> wrapped.execute(call, executionId, requestId)
     }
 
+    override fun repeatable(call: ToolCall): Boolean = call.name != SubmitReplyTool.NAME && wrapped.repeatable(call)
+    override fun release() = wrapped.release()
+
     private fun submit(call: ToolCall): HarnessToolResult = try {
         val outcome = reply.executeWithOutcome(call.arguments)
         HarnessToolResult(outcome.text, outcome.status == ToolExecution.Status.SUCCEEDED,

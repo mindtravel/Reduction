@@ -53,16 +53,16 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     fun assistantTools(exposure: AssistantToolExposure): AssistantToolBinding {
         val installed = packages.installed().filter { it.kind == "tool" }
         val entries = if (exposure == AssistantToolExposure.PAIRED_PHONE) installed.sortedBy { it.id } else installed
+        val signal = CancelSignal()
         val tools = buildList {
             addAll(packages.tools(entries))
             if (exposure == AssistantToolExposure.LOCAL) {
-                val signal = CancelSignal()
                 addAll(nativeTools())
                 addAll(mcpTools(signal,true).filter { permits(it.spec.name) })
                 if (search?.enabled() == true && permits("web_search")) add(search.binding(signal).tool)
             }
         }
-        return AssistantToolBinding(tools, entries.map { it.id to it.epoch })
+        return AssistantToolBinding(tools, entries.map { it.id to it.epoch }) { mcp?.closeTask(signal) }
     }
 
     fun bindLibrary(settings: com.mindtravel.reduction.plugin.standard.settings.LibrarySettings) {
@@ -173,14 +173,15 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     private fun mcpTools(signal: CancelSignal, interactive: Boolean): List<ChatTool> =
         mcp?.tools(signal, interactive, ::guard, ::permits) ?: emptyList()
 
-    override fun mcpReadGroups(): Set<String> = mcp?.readGroups() ?: emptySet()
+    override fun mcpGroups(): Set<String> = mcp?.groups() ?: emptySet()
+    override fun closeTask(signal: CancelSignal) { mcp?.closeTask(signal) }
 
     override fun registerNativeTools(catalog: CompanyToolCatalog) = registerNativeTools(catalog, CancelSignal())
 
     override fun registerNativeTools(catalog: CompanyToolCatalog, signal: CancelSignal) {
         for (tool in mcpTools(signal,catalog.interactive)) {
             val name = tool.spec.name
-            catalog.registerHostedTool(tool, owner.getValue(name).removePrefix("mcp-"), true) { permits(name) }
+            catalog.registerHostedTool(tool, owner.getValue(name).removePrefix("mcp-"), tool.metadata.idempotent) { permits(name) }
         }
         for (tool in nativeTools()) {
             val name = tool.spec.name

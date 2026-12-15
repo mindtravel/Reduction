@@ -128,9 +128,9 @@ val verifySlideAi by tasks.registering(Exec::class) {
     commandLine("node", rootProject.file("dev/checks/plugin/standard/cards/slide-ai.mjs"), rewriteTrace.get().asFile.absolutePath)
 }
 val verifyMcpTraces by tasks.registering {
-    group = "verification"; dependsOn(tasks.test)
+    group = "verification"; dependsOn(tasks.test, ":dev:checks:integration:superagent-runtime:test")
     doLast {
-        for (script in listOf("voice.mjs", "auth.mjs", "key.mjs")) project.exec {
+        for (script in listOf("voice.mjs", "auth.mjs", "key.mjs", "capabilities.mjs")) project.exec {
             workingDir(rootProject.projectDir); commandLine("node", rootProject.file("dev/checks/plugin/tool/mcp/$script"))
         }
     }

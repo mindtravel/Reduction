@@ -60,10 +60,12 @@ internal fun desktopRealtimeVoice(
                 call.name !in binding.registry) return@withContext GptRealtimeSession.ToolResult(GptRealtimeSession.ToolStatus.DENIED,emptyMap())
             val trace = diagnostics.span(call.turnId,"voice.realtime",JSONObject().put("turnId",call.turnId))
             ensureActive()
-            val result = binding.registry.executeWithOutcome(call.name, JSONObject(call.arguments).toString(),call.callId,
-                parentDiagnostic=trace, modelRequestId=call.responseId)
-            GptRealtimeSession.ToolResult(if (result.status == ToolExecution.Status.SUCCEEDED)
-                GptRealtimeSession.ToolStatus.SUCCESS else GptRealtimeSession.ToolStatus.FAILED, mapOf("text" to result.text))
+            try {
+                val result = binding.registry.executeWithOutcome(call.name, JSONObject(call.arguments).toString(),call.callId,
+                    parentDiagnostic=trace, modelRequestId=call.responseId)
+                GptRealtimeSession.ToolResult(if (result.status == ToolExecution.Status.SUCCEEDED)
+                    GptRealtimeSession.ToolStatus.SUCCESS else GptRealtimeSession.ToolStatus.FAILED, mapOf("text" to result.text))
+            } finally { binding.release() }
         }
     }
     val provider = OpenAiRealtimeVoice(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build(),executor,input,output,output,callbacks,

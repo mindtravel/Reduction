@@ -183,6 +183,7 @@ class NativeSessions(
         var failure:Throwable?=null;var result:String?=null
         var owned:ModelSession?=null
         var cleanupFailure:Throwable?=null
+        var turnTools:HarnessTools?=null
         try {
             signal.ensureActive();host.checkActive(binding.info)
             host.openModel(binding.info).also{owned=it}.let { model ->
@@ -191,7 +192,7 @@ class NativeSessions(
                     val owner=ModelBinding(saved.getString("provider"),saved.getString("model"),saved.getString("configuration"))
                     if(owner==model.binding)model.importContinuation(ModelContinuation(owner,saved.getString("payload")))
                 }
-                val tools=host.tools(binding.info,signal)
+                val tools=host.tools(binding.info,signal).also{turnTools=it}
                 val progress=if(binding.info.role==SessionRole.worker) WorkerProgress() else null
                 binding.progress=progress
                 val durableTools=object:HarnessTools {
@@ -228,7 +229,7 @@ class NativeSessions(
                         signal.ensureActive();host.checkActive(binding.info)
                         val read:List<SessionMessage>;val history:List<Pair<SessionMessage,ChatMessage>>
                         synchronized(binding.lock) {
-                            val storedBefore = if(newTurn) repairInterruptedCalls(binding, inbox.messages(binding.info.id,SessionBox.history)) else null
+                            val storedBefore = if(newTurn) repairInterruptedCalls(binding, inbox.messages(binding.info.id,SessionBox.history), tools, signal) else null
                             read=inbox.beginStep(binding.info.id,newTurn);newTurn=false
                             val rows = if(storedBefore != null) storedBefore + read
                                 else inbox.messages(binding.info.id,SessionBox.history)
@@ -298,6 +299,11 @@ class NativeSessions(
                     .run(ModelInput(emptyList(),emptyList(),requirement=policy.requirement,cancellation=signal))
             }
         } catch(error:Throwable) { failure=unwrap(error) }
+        finally {
+            turnTools?.let { tools -> runCatching { tools.release() }.onFailure { error ->
+                if(failure==null && cleanupFailure==null) cleanupFailure=unwrap(error)
+            } }
+        }
         owned?.let { model->try{model.close()}catch(error:Throwable){cleanupFailure=unwrap(error)} }
         try { control.execute {
             val closingFailure=cleanupFailure
@@ -407,7 +413,7 @@ class NativeSessions(
     private fun persist(binding:Binding,message:ChatMessage,kind:String,id:String,callId:String?=null,requestId:String?=null):Boolean =
         persistMessage(binding,message,kind,id,callId,requestId)!=null
     /** No automatic retry of a previously emitted tool call without its durable result. */
-    private fun repairInterruptedCalls(binding:Binding, committed:List<SessionMessage>):List<SessionMessage> {
+    private fun repairInterruptedCalls(binding:Binding, committed:List<SessionMessage>, tools:HarnessTools, signal:CancelSignal):List<SessionMessage> {
         var rows=committed
         val pending=linkedMapOf<String,ToolCall>()
         for(stored in rows) {
@@ -430,8 +436,26 @@ class NativeSessions(
                 host.observe(binding.info,"tool.recovered",JSONObject().put("executionId",intent!!.executionId).put("call",call.toJson()))
                 continue
             }
+            if(tools.repeatable(call)) {
+                val retryIntent=intent ?: SessionToolIntent("retry-${call.id}","recovery-${call.id}",call)
+                val answer=runCatching {
+                    signal.ensureActive();host.checkActive(binding.info)
+                    tools.execute(call,retryIntent.executionId,retryIntent.requestId)
+                }.getOrNull()
+                if(answer!=null) {
+                    inbox.atomic {
+                        persist(binding,ChatMessage(Role.TOOL,answer.text,toolCallId=call.id,images=answer.pictures),
+                            "tool_result",retryIntent.executionId,call.id,retryIntent.requestId)
+                        val state=(raw?.let{JSONObject(it.toString())} ?: JSONObject()).put("phase","retried").put("succeeded",answer.succeeded)
+                        inbox.saveState(binding.info.id,"tool-intent:${call.id}",state.toString())
+                    }
+                    wrote=true
+                    host.observe(binding.info,"tool.retried",JSONObject().put("executionId",retryIntent.executionId).put("call",call.toJson()))
+                    continue
+                }
+            }
             if(persist(binding,ChatMessage(Role.TOOL,
-                "Previous execution was interrupted before a durable result was confirmed. The outcome is unknown. Inspect actual state and receipts before deciding whether any further action is needed; do not automatically repeat this call.",toolCallId=call.id),
+                "Previous execution was interrupted before a durable result was confirmed. The outcome is unknown. Inspect actual state and receipts (read back actual state) before deciding whether to retry; do not automatically repeat this call.",toolCallId=call.id),
                 "tool_interrupted",call.id,call.id)) wrote=true
             host.observe(binding.info,"tool.unconfirmed",JSONObject().put("call",call.toJson()))
         }

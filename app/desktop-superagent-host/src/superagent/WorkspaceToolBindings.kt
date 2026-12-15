@@ -88,6 +88,7 @@ internal class WorkspaceToolBindings(
         TicketWorkspaceLayout(com.mindtravel.reduction.runtime.api.workflow.ShellWorkspace(
             draft.toPath(), WorkspacePermission.WRITE), emptyList())
     },
+    private val releaseTask: (CancelSignal) -> Unit = {},
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -349,6 +350,9 @@ internal class WorkspaceToolBindings(
                 return if(listing.extra.any{it.name==call.name}) ToolPresentation(call.name)
                     else listing.owner(call.name).presentation(call)
             }
+            override fun repeatable(call: ToolCall): Boolean =
+                runCatching { native().effect(call) }.getOrNull()?.let { !it.needsReconciliation } ?: false
+            override fun release() { releaseTask(cancel) }
             /**
              * What the model wrote in a call is checked like any argument: a value a tool refuses comes
              * back as a failed call that says why, so the model corrects it and the work goes on.

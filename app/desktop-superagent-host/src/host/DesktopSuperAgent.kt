@@ -422,6 +422,7 @@ internal class DesktopSuperAgent(
                 enableShellJobs = true,
                 enableSubagents = true,
             ),
+            releaseTask = tools.closeTask,
             tools = WorkspaceHostTools(
                 orchestration = { runtime, info, signal, onReady -> contexts.getValue(runtime).services.tools(info, signal, onReady) },
                 wrap = { runtime, info, offered ->
@@ -456,7 +457,7 @@ internal class DesktopSuperAgent(
             val snapshot = settings()
             val search = if (snapshot.webSearchEnabled)
                 setOf(TicketGrant.SEARCH_READ) else emptySet()
-            return TicketGrant(workspace = cardGrant(binding.project, snapshot), groups = tools.mcpReadGroups() + search).readOnly()
+            return TicketGrant(workspace = cardGrant(binding.project, snapshot), groups = tools.mcpGroups() + search).readOnly()
         }
         return ticketGrants.ensure(ticket.id) {
             // A ticket created before this build has no grant; derive it once with the old gate.
@@ -471,7 +472,7 @@ internal class DesktopSuperAgent(
     /** Newly accepted tickets get the executor's groups; members come from the providers. */
     private fun deriveTicketGrant(project: String): TicketGrant {
         val snapshot = settings()
-        return TicketGrant(workspace = cardGrant(project, snapshot), groups = TicketGrant.WORKER_GROUPS + tools.mcpReadGroups())
+        return TicketGrant(workspace = cardGrant(project, snapshot), groups = TicketGrant.WORKER_GROUPS + tools.mcpGroups())
     }
 
     /** Old tickets had no capability list, so this keeps the old workspace/tool gate exactly. */
