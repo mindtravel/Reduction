@@ -32,6 +32,8 @@ class SessionMessage(val id: String, message: JSONObject, source: JSONObject) {
         }
     }
     internal fun encoded() = jsonText(JSONObject().put("id", id).put("message", message()).put("source", source()))
+    internal data class ContentKey(val id: String, val message: String, val source: String)
+    internal fun contentKey() = ContentKey(id, encodedMessage, encodedSource)
     companion object {
         internal fun decode(value: String) = JSONObject(value).let {
             SessionMessage(it.getString("id"), it.getJSONObject("message"), it.getJSONObject("source"))
@@ -62,6 +64,7 @@ class SessionInbox(private val database: SqliteDatabase) : AutoCloseable {
                     "delivery_id TEXT, box TEXT NOT NULL, history_order INTEGER, value TEXT NOT NULL, UNIQUE(session,delivery_id))")
                 sql.execute("CREATE INDEX IF NOT EXISTS session_message_box ON session_message(session,box,seq)")
                 sql.execute("CREATE INDEX IF NOT EXISTS session_message_delivery ON session_message(session,delivery_id)")
+                sql.execute("CREATE INDEX IF NOT EXISTS session_message_history ON session_message(session,history_order)")
                 sql.execute("CREATE TABLE IF NOT EXISTS session_event (session TEXT NOT NULL,event_key TEXT NOT NULL,message_seq INTEGER NOT NULL,PRIMARY KEY(session,event_key))")
                 sql.execute("CREATE TABLE IF NOT EXISTS session_state (session TEXT NOT NULL,name TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(session,name))")
             }
@@ -116,6 +119,7 @@ class SessionInbox(private val database: SqliteDatabase) : AutoCloseable {
         require(session(sessionId) != null) { "Session not found: $sessionId" }
         val boxes = if (newTurn) "box IN ('nextTurn','nextStep')" else "box='nextStep'"
         val rows = sql.query("SELECT seq,value FROM session_message WHERE session=? AND $boxes ORDER BY seq", sessionId)
+        if (rows.isEmpty()) return@transaction emptyList()
         var order = sql.query("SELECT COALESCE(MAX(history_order),0) FROM session_message WHERE session=?", sessionId).single().long(0)
         for (row in rows) sql.execute("UPDATE session_message SET box='history',history_order=? WHERE seq=?", ++order, row.long(0))
         rows.map { SessionMessage.decode(it.text(1)) }

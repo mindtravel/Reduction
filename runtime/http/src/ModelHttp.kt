@@ -110,16 +110,17 @@ class ModelHttp(
         diagnostic: DiagnosticSpan? = null,
         onLine: (String) -> Unit
     ) {
+        val payload = body.toString().toByteArray(Charsets.UTF_8)
         val request = request(path, apiKey)
             .header("Content-Type", JSON_CONTENT_TYPE)
-            .post(body.toString().toRequestBody(JSON_CONTENT_TYPE.toMediaType()))
+            .post(payload.toRequestBody(JSON_CONTENT_TYPE.toMediaType()))
             .build()
         val call = httpClient.newCall(request)
         val started = java.time.Instant.now()
         val startedNs = System.nanoTime()
         diagnostic?.registerSecrets(apiKey)
         diagnostic?.event("model.wire.request", JSONObject().put("boundary", "http.send").put("method", "POST")
-            .put("url", request.url.toString()).put("serializedBytes", body.toString().toByteArray(Charsets.UTF_8).size)
+            .put("url", request.url.toString()).put("serializedBytes", payload.size)
             .put("representation", "json_with_binary_evidence_and_hidden_reasoning_excluded")
             .put("body", DiagnosticModelData.visible(diagnostic, body)))
         var lineNumber = 0
