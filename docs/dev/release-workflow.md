@@ -11,7 +11,7 @@ bash dev/release/release.sh early-checks
 bash dev/release/release.sh early-checks --base beta
 ```
 
-约定：改动落在哪个 Gradle 模块，就运行该模块在 `:verifyRelease` 任务图里的全部验证任务（由 Gradle 模型现场导出，不另抄门禁清单）；改到前端资源时运行 `dev/release/stages.json` 里的快速界面和安装包 HTTP 两个门禁任务；改到文档时运行布局、文档与发布流程检查。Windows 包检查里不依赖完整安装包的六项（CARD01、GESTURE01、CAPTURE01、INSTALL01、WORKSPACEHOST01、REPLY01）在本机编译桌宠和辅助程序，用隔离目录和本地分发目录实际运行，并占用现有验收互斥锁；SHELL01 仍需要完整包里的 Python 与 Git 运行时，留在打包阶段。反射调用（例如回复框的 `ShowReply`）和文档状态图都由真实检查执行，不靠按名称或正则比对签名。
+约定：改动落在哪个 Gradle 模块，就运行该模块在 `:verifyRelease` 任务图里的全部验证任务（由 Gradle 模型现场导出，不另抄门禁清单）；这些模块门禁走普通任务构建的共享位，不独占全机构建。改到前端资源时运行 `dev/release/stages.json` 里的快速界面和安装包 HTTP 两个门禁任务；改到文档时运行布局、文档与发布流程检查。Windows 包检查里不依赖完整安装包的六项（CARD01、GESTURE01、CAPTURE01、INSTALL01、WORKSPACEHOST01、REPLY01）在本机编译桌宠和辅助程序，用隔离目录和本地分发目录实际运行，并占用现有验收互斥锁；SHELL01 仍需要完整包里的 Python 与 Git 运行时，留在打包阶段。反射调用（例如回复框的 `ShowReply`）和文档状态图都由真实检查执行，不靠按名称或正则比对签名。
 
 日常调用统一使用仓库现有入口 `bash dev/release/release.sh`；底层脚本继续负责冻结、签名、封存和本机安装事务。执行者不再编写串联这些步骤的包装脚本。
 
@@ -202,7 +202,7 @@ bash dev/release/release.sh stage python-tests --frozen
 日常把原构建命令交给包装器即可：
 
 ```bash
-bash dev/build/build-lock.sh with_build_slot ~/reduction-tasks/.bin/gradlew-polite ./gradlew :platform:windows:installDist
+bash dev/build/build-lock.sh with_build_slot ./gradlew :platform:windows:installDist
 bash dev/build/build-lock.sh with_build_lock ~/reduction-tasks/.bin/gradlew-serial ./gradlew :platform:windows:installDist
 ```
 
