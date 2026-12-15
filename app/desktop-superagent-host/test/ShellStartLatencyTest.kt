@@ -154,6 +154,9 @@ class ShellStartLatencyTest {
                 assertTrue("$stage called ${maxCount(stage)} times in one short shell call", maxCount(stage) <= 8)
             }
             assertTrue("entry.load called ${maxCount("entry.load")} times in one short shell call", maxCount("entry.load") <= 14)
+            for (stage in listOf("shell.access", "shell.mounts", "shell.inputs", "shell.supervisor", "shell.firstOutput")) {
+                assertEquals("$stage runs once for one short command", 1, maxCount(stage))
+            }
             val maxResolve = maxCount("resolveBinding")
             println("BENCH_ASSERT maxResolveBinding=$maxResolve maxCheckWorkspace=${maxCount("checkWorkspace")} " +
                 "maxTicket=${maxCount("ticket")} maxGrantEnsure=${maxCount("grant.ensure")} maxEntryLoad=${maxCount("entry.load")}")
