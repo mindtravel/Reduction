@@ -1,1 +1,0 @@
-The main session requires timeoutSeconds between 1 and {maximum}; end the turn instead of waiting

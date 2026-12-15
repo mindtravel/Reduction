@@ -3,9 +3,9 @@
   "entries": [
     {
       "id": "harness/superagent-beta/master",
-      "version": 5,
+      "version": 6,
       "file": "harness/superagent-beta/master.txt",
-      "sha256": "ad6a6aefc9fd4593ca2522a343de1a31ea314c570eb637d059177150a6142eb0",
+      "sha256": "a1d70688f279df007aac879eaa3ff45f1e1610daf3c96012b3421ffa7ceb18e4",
       "status": "referenced"
     },
     {
@@ -16,24 +16,10 @@
       "status": "referenced"
     },
     {
-      "id": "harness/superagent-beta/tool/refusal/job_wait",
-      "version": 1,
-      "file": "harness/superagent-beta/tool/refusal/job_wait.txt",
-      "sha256": "5637d13c90509925f03df0450a4eb088be6e268e775391c9400a9e3d83a205a4",
-      "status": "referenced"
-    },
-    {
       "id": "harness/superagent-beta/tool/refusal/sleep",
       "version": 1,
       "file": "harness/superagent-beta/tool/refusal/sleep.txt",
       "sha256": "65c781227c247a25bc402e66a88c1b6ff8fc528de73c60766467ddaafdc11ba6",
-      "status": "referenced"
-    },
-    {
-      "id": "harness/superagent-beta/tool/refusal/timeout",
-      "version": 1,
-      "file": "harness/superagent-beta/tool/refusal/timeout.txt",
-      "sha256": "3e6955ac2bdac16a14886e443489b7309e57cb5032deea39f30688b063faa49e",
       "status": "referenced"
     },
     {
@@ -164,9 +150,9 @@
     },
     {
       "id": "tool/arxiv_pdf/param/deliverable",
-      "version": 1,
+      "version": 2,
       "file": "tool/arxiv_pdf/param/deliverable.txt",
-      "sha256": "e324e0e924c000f9a5c0ec3473e96d84165883111039cf9e00cf051fdcda9248",
+      "sha256": "ec8618455359f4d72a2bd79b96b7a652a7a08af8bd8cb15c3d919117fcb7667f",
       "status": "referenced"
     },
     {
@@ -269,9 +255,9 @@
     },
     {
       "id": "tool/job_list/description",
-      "version": 1,
+      "version": 2,
       "file": "tool/job_list/description.txt",
-      "sha256": "28d12969ac2624d53601cad4846aca6b31090e62e34495ef444c59770acf3069",
+      "sha256": "a943543a28f9f216809d716e4a07837f1384e97cca81add03091ce8352040725",
       "status": "referenced"
     },
     {
@@ -290,9 +276,9 @@
     },
     {
       "id": "tool/job_output/param/timeout_ms",
-      "version": 1,
+      "version": 2,
       "file": "tool/job_output/param/timeout_ms.txt",
-      "sha256": "0eef483a4c1e65120ab2c020b5d839bc553f3e9925e3ad1f4da2c2b6421bf18b",
+      "sha256": "78d7127855d11999272da0bf0c699029a29dd1723cab02f6f723fed53e8f0d04",
       "status": "referenced"
     },
     {
@@ -325,9 +311,9 @@
     },
     {
       "id": "tool/organize_cards/param/deliverable",
-      "version": 1,
+      "version": 2,
       "file": "tool/organize_cards/param/deliverable.txt",
-      "sha256": "e324e0e924c000f9a5c0ec3473e96d84165883111039cf9e00cf051fdcda9248",
+      "sha256": "ec8618455359f4d72a2bd79b96b7a652a7a08af8bd8cb15c3d919117fcb7667f",
       "status": "referenced"
     },
     {
@@ -612,9 +598,9 @@
     },
     {
       "id": "tool/local_agent/description",
-      "version": 1,
+      "version": 2,
       "file": "tool/local_agent/description.txt",
-      "sha256": "1ae48f8fc97a012dc9a67611d1e947ac4a62760fbbfa7f85d564660c6beb8b18",
+      "sha256": "75ee3e28f9f21679ee92f005df9560d1c43fec18fc78e1e16de3718bf3fc1ee2",
       "status": "referenced"
     },
     {
@@ -633,23 +619,16 @@
     },
     {
       "id": "tool/workspace_summary/description",
-      "version": 2,
+      "version": 3,
       "file": "tool/workspace_summary/description.txt",
-      "sha256": "3806c54d1bb6e4326a3c021b9e0949d45ab466b16caca99996b4e36ad3e5dea9",
+      "sha256": "1d624a12cc1cbc9cb48b4730e681405a1d9ef038392b866e6835c871d2f8706a",
       "status": "referenced"
     },
     {
       "id": "tool/workspace_summary/param/text",
-      "version": 1,
+      "version": 2,
       "file": "tool/workspace_summary/param/text.txt",
-      "sha256": "88689727c94fd589ab41269a0402647181986d2e4affdba333bced8d99cb5693",
-      "status": "referenced"
-    },
-    {
-      "id": "tool/workspace_summary/too_long",
-      "version": 1,
-      "file": "tool/workspace_summary/too_long.txt",
-      "sha256": "8eb371fd43e34cc05d886167e4c5f38a1ab61ac6b75bff5634f2b570a709c362",
+      "sha256": "f0cd77235ef9b4d43126953b472d225e220683cf4df811291a4c56f526cc7cd4",
       "status": "referenced"
     },
     {
