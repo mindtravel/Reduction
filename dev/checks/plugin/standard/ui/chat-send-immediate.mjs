@@ -12,6 +12,18 @@ const sendLabels = {
   S02: '宿主接受回执',
   S03: '宿主拒绝，撤回气泡并恢复草稿'
 };
+const voiceLabels = {
+  VM01: '定稿立即画出本人消息，不等保存或上一轮结束',
+  VM02: '宿主保存成功，同一气泡绑定消息身份',
+  VM03: '宿主拒绝，撤回这条气泡',
+  VM04: '重试同一段录音',
+  VM05: '宿主确认并入当前轮',
+  VM06: '本轮回复出现，仍只有这一条',
+  VM07: '回复出现后并入标记保留',
+  VM08: '重连快照复用同一条消息',
+  VM09: '重连保留尚未保存的本机气泡',
+  VM10: '再次重连或刷新不重复'
+};
 const input = '#textInput';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAE0lEQVR4nGMM7bjLAANMcBZeDgBW0AHC4KytUgAAAABJRU5ErkJggg==';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -34,8 +46,17 @@ function installHost({settings, autoBegin, blockMs, seedHistory}) {
     queue: [],
     seq: 0,
     frame: null,
-    begin(id, text) { window.Native.onReplyBegin(id, text); },
-    flush() { for (const item of this.queue.splice(0)) window.Native.onReplyBegin(item.id, item.text); },
+    saved: [],
+    waiters: {},
+    accepted: {},
+    voiceEchoes: 0,
+    emit(fn, args, extra = {}) {
+      const event = {fn, args, ...extra};
+      if (window.ReductionChatStream?.applyEvent) window.ReductionChatStream.applyEvent(event);
+      else window.Native[fn](...args);
+    },
+    begin(id, text, origin = '') { host.emit('onReplyBegin', [id, text], {originMessageId: origin}); },
+    flush() { for (const item of host.queue.splice(0)) host.begin(item.id, item.text, item.origin); },
     finish(id) { window.Native.onChatDone(id, '收到'); },
     // Observe the first frame after an action: proof the new bubble reached the screen.
     observeFrame(started) {
@@ -59,18 +80,60 @@ function installHost({settings, autoBegin, blockMs, seedHistory}) {
           hit
         };
       });
+    },
+    waitSaved(id) {
+      const found = host.saved.find(row => row.id === id);
+      if (found) return Promise.resolve(found);
+      return new Promise(resolve => { (host.waiters[id] ||= []).push(resolve); });
+    },
+    petFinalize(submission, text, {delayMs = 0, accepted = true, duplicate = false} = {}) {
+      host.voiceEchoes++;
+      host.emit('onUserMessageEcho', [submission, text]);
+      return new Promise(resolve => {
+        const complete = () => {
+          if (!accepted) {
+            host.emit('onError', [submission, '保存对话失败，请重试']);
+            resolve({accepted: false, saveAt: performance.now()});
+            return;
+          }
+          if (duplicate && host.accepted[submission]) {
+            host.emit('onUserMessageAccepted', [submission, host.accepted[submission]]);
+            resolve({accepted: true, saveAt: performance.now(), lineId: host.accepted[submission]});
+            return;
+          }
+          const row = save(text, text, {kind: 'pet', id: submission, text});
+          host.accepted[submission] = row.lineId;
+          host.emit('onUserMessageAccepted', [submission, row.lineId]);
+          resolve({accepted: true, saveAt: performance.now(), lineId: row.lineId, replyId: row.replyId});
+        };
+        if (delayMs > 0) setTimeout(complete, delayMs); else complete();
+      });
+    },
+    hostPageFinalize(captureId, submission, text) {
+      host.emit('onCaptureText', [captureId, submission, text]);
     }
   };
   document.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.shiftKey) host.observeFrame(performance.now());
   }, true);
-  function save(text, shown) {
+  function persist(text, shown, meta = {}) {
     const lines = JSON.parse(localStorage.getItem(ledger));
-    const id = 'turn-' + (++host.seq);
-    lines.push({id, at: lines.length + 1, role: 'user', content: shown});
+    const seq = ++host.seq;
+    const lineId = 'line-' + seq;
+    const replyId = 'turn-' + seq;
+    lines.push({id: lineId, at: lines.length + 1, role: 'user', content: shown});
     localStorage.setItem(ledger, JSON.stringify(lines));
-    if (host.autoBegin) host.begin(id, shown); else host.queue.push({id, text: shown});
-    return id;
+    const row = {kind: meta.kind, id: meta.id, lineId, replyId, text, shown, at: performance.now()};
+    host.saved.push(row);
+    for (const resolve of host.waiters[meta.id] || []) resolve(row);
+    if (meta.id) delete host.waiters[meta.id];
+    return {lineId, replyId};
+  }
+  function save(text, shown, meta = {}) {
+    const row = persist(text, shown, meta);
+    if (host.autoBegin) host.begin(row.replyId, shown, row.lineId);
+    else host.queue.push({id: row.replyId, text: shown, origin: row.lineId});
+    return row;
   }
   function answer(record, work) {
     return new Promise(resolve => setTimeout(() => {
@@ -90,17 +153,15 @@ function installHost({settings, autoBegin, blockMs, seedHistory}) {
     hasMicPermission: () => true,
     submitText(text) {
       return answer(() => host.submissions.push({kind: 'text', text}),
-        () => { save(text, text); return true; });
+        () => { save(text, text, {kind: 'text', id: 'text:' + text, text}); return true; });
     },
     submitVoice(id, text, payload) {
       return answer(() => host.submissions.push({kind: 'voice', id, text}), () => {
-        if (payload !== '[]') {
-          const files = JSON.parse(payload);
-          const labels = files.map(file => '［附件：' + file.name + '］').join('\n');
-          save(text, [text.trim(), labels].filter(Boolean).join('\n'));
-        } else {
-          save(text, text);
-        }
+        const row = payload !== '[]'
+          ? save(text, [text.trim(), JSON.parse(payload).map(file => '［附件：' + file.name + '］').join('\n')].filter(Boolean).join('\n'), {kind: 'voice', id, text})
+          : save(text, text, {kind: 'voice', id, text});
+        host.accepted[id] = row.lineId;
+        host.emit('onUserMessageAccepted', [id, row.lineId]);
         return true;
       });
     },
@@ -108,7 +169,7 @@ function installHost({settings, autoBegin, blockMs, seedHistory}) {
       const files = JSON.parse(payload);
       return answer(() => host.submissions.push({kind: 'pictures', text, files}), () => {
         const labels = files.map(file => '［附件：' + file.name + '］').join('\n');
-        save(text, [text.trim(), labels].filter(Boolean).join('\n'));
+        save(text, [text.trim(), labels].filter(Boolean).join('\n'), {kind: 'pictures', text});
         return true;
       });
     }
@@ -120,8 +181,24 @@ assert(process.argv.length <= 3, 'Usage: node chat-send-immediate.mjs [evidence-
 const dir = destination ? path.resolve(destination) : await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-send-immediate-'));
 await fs.mkdir(dir, {recursive: true});
 const report = {status: 'running', negativeControl: null, spec: 'docs/plugin/standard/chat/chat-composer.md', section: '发送状态图', scenarios: [], covered: []};
-let preview, page, scene, pending, machine, trace;
+let preview, page, scene, pending, machine, trace, voiceDiagram, voiceTrace = [];
 const traces = [];
+const voiceTraces = [];
+
+function voiceObserve(event, state) {
+  voiceTrace.push({event, state});
+  voiceDiagram.machine.verifyTrace(voiceTrace);
+  scene.steps.push({step: 'voice ' + event, state, location: voiceDiagram.location(event)});
+}
+function finishVoiceTrace() {
+  if (voiceTrace.length) voiceTraces.push([...voiceTrace]);
+  voiceTrace = [];
+}
+function stats(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = p => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))];
+  return {n: sorted.length, p50: at(0.5), p95: at(0.95), max: sorted.at(-1)};
+}
 
 async function scenario(id, options) {
   if (trace?.length) traces.push([...trace]);
@@ -210,6 +287,7 @@ try {
     CH01: '这一轮处理中再发一句', CH02: '宿主确认并入当前轮', CH03: '未并入，正常排队',
     CH04: '这一轮的回复出现', CH05: '刷新对话记录'
   }});
+  voiceDiagram = await readDocumentedMachine(spec, {section: '语音本人消息的独立回显', labels: voiceLabels});
   preview = await openPreview();
   report.browser = await preview.browser.version();
 
@@ -402,11 +480,317 @@ try {
   assertPainted(voiceFrame, '口述的一句话');
   observe('S01', 'Sending');
   await waitSubmissions(1);
+  await page.waitForSelector('.msg-row.user [data-received]');
   assert.deepEqual(await submissions(), [{kind: 'voice', id: 'submission-1', text: '口述的一句话'}]);
   await assertOne('口述的一句话');
   await page.evaluate(() => window.sendFixture.flush());
   await page.waitForSelector('.msg-row.assistant');
   observe('S02', 'Accepted');
+
+  await scenario('voice-pet-shows-before-save-while-previous-reply-runs', {autoBegin: false, blockMs: 0});
+  await send('上一轮还在回答');
+  await waitSubmissions(1);
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForSelector('.msg-row.assistant');
+  await page.evaluate(() => window.sendFixture.emit('onChatToken', ['turn-1', '正在回答']));
+  assert.equal(await busy(), true);
+  const petSubmission = 'pet-submission-1';
+  const petText = '桌宠听写的一句话';
+  const petBeforeSave = await page.evaluate(({submission, text}) => new Promise(resolve => {
+    const host = window.sendFixture;
+    host.autoBegin = false;
+    host.frame = null;
+    const started = performance.now();
+    host.observeFrame(started);
+    window.__voicePending = host.petFinalize(submission, text, {delayMs: 250});
+    const poll = () => {
+      if (host.frame?.started === started) resolve({
+        frame: {...host.frame},
+        saved: host.saved.some(row => row.id === submission),
+        submits: host.submissions.length,
+        busy: document.querySelectorAll('.msg-row.assistant .bubble.streaming').length > 0
+      });
+      else requestAnimationFrame(poll);
+    };
+    requestAnimationFrame(poll);
+  }), {submission: petSubmission, text: petText});
+  assert.ok(petBeforeSave.frame.delta < 100, 'pet voice bubble must paint within 100 ms: ' + JSON.stringify(petBeforeSave));
+  assert.equal(petBeforeSave.frame.hit, true, 'pet voice bubble hit the visible viewport');
+  assert.equal(petBeforeSave.saved, false, 'the own bubble must not wait for host save');
+  assert.equal(petBeforeSave.submits, 1, 'the host-submitted pet voice must not be submitted again by the page');
+  assert.deepEqual(petBeforeSave.frame.rows, ['上一轮还在回答', petText]);
+  assert.equal(petBeforeSave.busy, true);
+  voiceObserve('VM01', 'Echoed');
+  const reconnectPending = await page.evaluate(submission => {
+    const host = window.sendFixture;
+    const history = JSON.parse(localStorage.getItem('fixture.sendHistory'));
+    window.ReductionChatStream.applySnapshot({signal: 'chatSnapshot', epoch: 'fixture', sequence: 1,
+      history, active: {id: 'turn-1', originMessageId: 'line-1', content: '正在回答', phase: 'text', status: '回复中…', tools: []},
+      speaking: false, playingId: null});
+    return {
+      rows: [...document.querySelectorAll('.msg-row.user .bubble')].map(node => node.textContent),
+      pending: host.saved.some(row => row.id === submission),
+      submits: host.submissions.length
+    };
+  }, petSubmission);
+  assert.deepEqual(reconnectPending.rows, ['上一轮还在回答', petText]);
+  assert.equal(reconnectPending.pending, false);
+  assert.equal(reconnectPending.submits, 1);
+  voiceObserve('VM09', 'Echoed');
+  const petReceipt = await page.evaluate(() => window.__voicePending);
+  assert.equal(petReceipt.accepted, true);
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.user').length === 2 &&
+    document.querySelectorAll('.msg-row.user')[1].querySelector('[data-received]') !== null);
+  assert.equal(await page.evaluate(({id, text}) => {
+    const messages = [...document.querySelectorAll('.msg-row.user .bubble')];
+    const last = messages.at(-1);
+    return last.textContent === text && window.sendFixture.accepted[id] !== undefined &&
+      window.sendFixture.saved.filter(row => row.id === id && row.text === text).length === 1;
+  }, {id: petSubmission, text: petText}), true);
+  voiceObserve('VM02', 'Accepted');
+  const acceptedReconnect = await page.evaluate(() => {
+    const history = JSON.parse(localStorage.getItem('fixture.sendHistory'));
+    window.ReductionChatStream.applySnapshot({signal: 'chatSnapshot', epoch: 'fixture', sequence: 2,
+      history, active: {id: 'turn-1', originMessageId: 'line-1', content: '正在回答', phase: 'text', status: '回复中…', tools: []},
+      speaking: false, playingId: null});
+    return [...document.querySelectorAll('.msg-row.user .bubble')].map(node => node.textContent);
+  });
+  assert.deepEqual(acceptedReconnect, ['上一轮还在回答', petText]);
+  voiceObserve('VM08', 'Accepted');
+  await page.evaluate(() => window.sendFixture.finish('turn-1'));
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForSelector('.msg-row.assistant');
+  await page.evaluate(() => window.sendFixture.finish('turn-2'));
+  assert.deepEqual(await rows(), ['上一轮还在回答', petText]);
+  voiceObserve('VM06', 'Replied');
+  const afterReconnect = await page.evaluate(() => {
+    const history = JSON.parse(localStorage.getItem('fixture.sendHistory'));
+    window.ReductionChatStream.applySnapshot({signal: 'chatSnapshot', epoch: 'fixture', sequence: 2,
+      history, active: null, speaking: false, playingId: null});
+    return [...document.querySelectorAll('.msg-row.user .bubble')].map(node => node.textContent);
+  });
+  assert.deepEqual(afterReconnect, ['上一轮还在回答', petText]);
+  voiceObserve('VM10', 'Replied');
+  finishVoiceTrace();
+  assert.deepEqual(page.previewErrors, []);
+
+  await scenario('voice-page-mic-fails-then-retries-same-submission', {autoBegin: false, blockMs: 120});
+  const retrySubmission = 'page-retry-submission';
+  const retryText = '重试的一句话';
+  await page.evaluate(({capture, submission}) => {
+    const state = document.querySelector('#textInput');
+    window.__retryCapture = capture;
+    return import('/js/core/state.js').then(module => { module.state.recId = capture; });
+  }, {capture: 'capture-retry', submission: retrySubmission});
+  const failedFrame = await page.evaluate(({capture, submission, text}) => new Promise(resolve => {
+    const host = window.sendFixture;
+    host.reject = true;
+    host.frame = null;
+    const started = performance.now();
+    host.observeFrame(started);
+    host.hostPageFinalize(capture, submission, text);
+    const poll = () => host.frame?.started === started ? resolve({...host.frame}) : requestAnimationFrame(poll);
+    requestAnimationFrame(poll);
+  }), {capture: 'capture-retry', submission: retrySubmission, text: retryText});
+  assertPainted(failedFrame, retryText);
+  voiceObserve('VM01', 'Echoed');
+  await waitSubmissions(1);
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.user').length === 0);
+  await page.evaluate(id => window.Native.onError(id, '保存对话失败，请重试'), retrySubmission);
+  await page.waitForFunction(() => !document.getElementById('toast').classList.contains('hidden'));
+  assert.deepEqual(await rows(), []);
+  voiceObserve('VM03', 'Refused');
+  await page.evaluate(() => { window.sendFixture.reject = false; });
+  const retried = await page.evaluate(({capture, submission, text}) => new Promise(resolve => {
+    const host = window.sendFixture;
+    host.frame = null;
+    const started = performance.now();
+    host.observeFrame(started);
+    host.hostPageFinalize(capture, submission, text);
+    const poll = () => host.frame?.started === started ? resolve({...host.frame}) : requestAnimationFrame(poll);
+    requestAnimationFrame(poll);
+  }), {capture: 'capture-retry', submission: retrySubmission, text: retryText});
+  assertPainted(retried, retryText);
+  voiceObserve('VM04', 'Echoed');
+  await waitSubmissions(2);
+  await page.waitForSelector('.msg-row.user [data-received]');
+  assert.deepEqual(await rows(), [retryText]);
+  const retryHistory = await page.evaluate(() => JSON.parse(localStorage.getItem('fixture.sendHistory')));
+  assert.deepEqual(retryHistory.map(row => row.content), [retryText]);
+  assert.equal(await page.evaluate(() => window.sendFixture.submissions.filter(row => row.id === 'page-retry-submission').length), 2);
+  voiceObserve('VM02', 'Accepted');
+  finishVoiceTrace();
+  assert.deepEqual(page.previewErrors, []);
+
+  await scenario('voice-pet-merges-into-running-turn', {autoBegin: true, blockMs: 0});
+  await send('第一句');
+  await waitSubmissions(1);
+  await page.waitForSelector('.msg-row.assistant');
+  await page.evaluate(() => window.sendFixture.emit('onChatToken', ['turn-1', '正在回答']));
+  const mergeSubmission = 'pet-merge-1';
+  const mergeText = '并入这一轮';
+  const mergeFrame = await page.evaluate(({submission, text}) => new Promise(resolve => {
+    const host = window.sendFixture;
+    host.autoBegin = false;
+    host.frame = null;
+    const started = performance.now();
+    host.observeFrame(started);
+    window.__mergePending = host.petFinalize(submission, text, {delayMs: 40});
+    const poll = () => host.frame?.started === started ? resolve({...host.frame}) : requestAnimationFrame(poll);
+    requestAnimationFrame(poll);
+  }), {submission: mergeSubmission, text: mergeText});
+  assertPainted(mergeFrame, mergeText);
+  voiceObserve('VM01', 'Echoed');
+  const mergedReceipt = await page.evaluate(() => window.__mergePending);
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.user').length === 2);
+  voiceObserve('VM02', 'Accepted');
+  await page.evaluate(({lineId, text}) => {
+    const host = window.sendFixture;
+    host.queue.length = 0;
+    const lines = JSON.parse(localStorage.getItem('fixture.sendHistory'));
+    const row = lines.find(item => item.id === lineId);
+    row.merged = true;
+    localStorage.setItem('fixture.sendHistory', JSON.stringify(lines));
+    host.emit('onMessageMerged', [lineId, text]);
+  }, {lineId: mergedReceipt.lineId, text: mergeText});
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.user')[1]?.querySelector('[data-merged]')?.textContent === '已并入正在处理的这一轮');
+  assert.equal(await page.$$eval('.msg-row.assistant', nodes => nodes.length), 1);
+  voiceObserve('VM05', 'Merged');
+  await page.evaluate(() => window.sendFixture.finish('turn-1'));
+  assert.equal(await page.$$eval('.msg-row.user', nodes =>
+    nodes[1].querySelector('[data-merged]')?.textContent ?? null), '已并入正在处理的这一轮');
+  voiceObserve('VM07', 'Replied');
+  const mergedReload = await page.evaluate(() => {
+    const history = JSON.parse(localStorage.getItem('fixture.sendHistory'));
+    window.ReductionChatStream.applySnapshot({signal: 'chatSnapshot', epoch: 'fixture', sequence: 3,
+      history, active: null, speaking: false, playingId: null});
+    return [...document.querySelectorAll('.msg-row.user')].map(row =>
+      row.querySelector('[data-merged]')?.textContent ?? null);
+  });
+  assert.deepEqual(mergedReload, [null, '已并入正在处理的这一轮']);
+  voiceObserve('VM10', 'Replied');
+  finishVoiceTrace();
+  assert.deepEqual(page.previewErrors, []);
+
+  await scenario('voice-page-mic-two-identical-phrases-and-late-receipt', {autoBegin: false, blockMs: 120});
+  const phrase = '同一句话';
+  for (let index = 0; index < 2; index++) {
+    const submission = 'page-same-' + index;
+    const capture = 'capture-same-' + index;
+    await page.evaluate(async ({capture}) => {
+      const {state} = await import('/js/core/state.js');
+      state.recId = capture;
+    }, {capture});
+    await page.evaluate(({capture, submission}) => { window.sendFixture.frame = null; void capture; void submission; }, {capture, submission});
+    const injected = await page.evaluate(({capture, submission, text}) => new Promise(resolve => {
+      const host = window.sendFixture;
+      host.frame = null;
+      const started = performance.now();
+      host.observeFrame(started);
+      host.hostPageFinalize(capture, submission, text);
+      const poll = () => host.frame?.started === started ? resolve({...host.frame}) : requestAnimationFrame(poll);
+      requestAnimationFrame(poll);
+    }), {capture, submission, text: phrase});
+    assertPainted(injected, phrase);
+    voiceObserve('VM01', 'Echoed');
+    await page.waitForFunction(count => window.sendFixture.submissions.length >= count, {timeout: 15000}, index + 1);
+    await page.waitForFunction(count => document.querySelectorAll('.msg-row.user [data-received]').length === count, {timeout: 15000}, index + 1);
+    assert.deepEqual(await rows(), Array(index + 1).fill(phrase));
+    voiceObserve('VM02', 'Accepted');
+    finishVoiceTrace();
+  }
+  const identicalMessages = await page.evaluate(async () => {
+    const {state} = await import('/js/core/state.js');
+    return {
+      ids: state.messages.filter(message => message.role === 'user').map(message => message.id),
+      submissions: window.sendFixture.submissions.map(row => [row.id, row.text]),
+      history: JSON.parse(localStorage.getItem('fixture.sendHistory')).map(row => [row.id, row.content])
+    };
+  });
+  assert.equal(identicalMessages.ids.length, 2);
+  assert.equal(new Set(identicalMessages.ids).size, 2);
+  assert.equal(identicalMessages.history.length, 2);
+  assert.equal(new Set(identicalMessages.history.map(row => row[0])).size, 2);
+  assert.deepEqual(identicalMessages.history.map(row => row[1]), [phrase, phrase]);
+  assert.deepEqual(identicalMessages.submissions, [['page-same-0', phrase], ['page-same-1', phrase]]);
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.assistant').length >= 1);
+  assert.deepEqual(await rows(), [phrase, phrase]);
+  assert.deepEqual(page.previewErrors, []);
+
+  await scenario('voice-finalization-latency-samples', {autoBegin: false, blockMs: 0});
+  const voicePerformance = await page.evaluate(async () => {
+    const host = window.sendFixture;
+    const {state} = await import('/js/core/state.js');
+    host.autoBegin = false;
+    const samples = {pet: [], page: []};
+    async function frameOf(inject) {
+      return new Promise(resolve => {
+        host.frame = null;
+        const started = performance.now();
+        host.observeFrame(started);
+        const saving = inject(started);
+        const poll = () => host.frame?.started === started ? resolve({started, frame: {...host.frame}, saving}) : requestAnimationFrame(poll);
+        requestAnimationFrame(poll);
+      });
+    }
+    for (let index = 0; index < 20; index++) {
+      const submission = 'perf-pet-' + index;
+      const text = '桌宠性能样本 ' + index;
+      const observed = await frameOf(() => host.petFinalize(submission, text, {delayMs: 0}));
+      const receipt = await observed.saving;
+      samples.pet.push({firstFrame: observed.frame.delta, saveMs: receipt.saveAt - observed.started,
+        hit: observed.frame.hit, text});
+    }
+    for (let index = 0; index < 20; index++) {
+      const submission = 'perf-page-' + index;
+      const capture = 'capture-' + submission;
+      const text = '对话页性能样本 ' + index;
+      state.recId = capture;
+      const observed = await frameOf(() => { host.hostPageFinalize(capture, submission, text); return host.waitSaved(submission); });
+      const saved = await observed.saving;
+      samples.page.push({firstFrame: observed.frame.delta, saveMs: saved.at - observed.started,
+        hit: observed.frame.hit, text});
+    }
+    const keyboard = [];
+    const input = document.getElementById('textInput');
+    if (!input.checkVisibility()) document.getElementById('micBtn').click();
+    for (let index = 0; index < 20; index++) {
+      const text = '键盘性能样本 ' + index;
+      input.value = text;
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      host.frame = null;
+      input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}));
+      const frame = await new Promise(resolve => {
+        const poll = () => host.frame ? resolve(host.frame) : requestAnimationFrame(poll);
+        requestAnimationFrame(poll);
+      });
+      const saved = await host.waitSaved('text:' + text);
+      keyboard.push({firstFrame: frame.delta, saveMs: saved.at - frame.started,
+        hit: frame.hit, text});
+    }
+    samples.keyboard = keyboard;
+    return samples;
+  });
+  const summarize = rows => {
+    const frame = stats(rows.map(row => row.firstFrame));
+    const save = stats(rows.map(row => row.saveMs));
+    for (const row of rows) {
+      assert.ok(row.firstFrame < 100, 'finalization to own message frame must be under 100 ms: ' + JSON.stringify(row));
+      assert.equal(row.hit, true, 'own message is visibly on screen: ' + JSON.stringify(row));
+      assert.ok(Number.isFinite(row.saveMs) && row.saveMs >= 0, 'host save time recorded: ' + JSON.stringify(row));
+    }
+    return {samples: rows, firstFrameMs: frame, saveMs: save};
+  };
+  report.voiceLatency = {
+    pet: summarize(voicePerformance.pet),
+    page: summarize(voicePerformance.page),
+    keyboard: summarize(voicePerformance.keyboard)
+  };
+  scene.steps.push({step: 'voice finalization latency samples', pet: report.voiceLatency.pet.firstFrameMs,
+    page: report.voiceLatency.page.firstFrameMs, keyboard: report.voiceLatency.keyboard.firstFrameMs});
+  assert.deepEqual(page.previewErrors, []);
 
   await scenario('empty-text-and-attachments', {autoBegin: false, blockMs: 2000});
   const beforeEmpty = await page.evaluate(() => window.sendFixture.submissions.length);
@@ -521,6 +905,11 @@ try {
 
   if (trace.length) traces.push([...trace]);
   report.covered = machine.verifyCoverage(traces);
+  finishVoiceTrace();
+  report.voiceCovered = voiceDiagram.machine.verifyCoverage(voiceTraces).sort();
+  assert.throws(() => voiceDiagram.machine.verifyTrace([{event: 'VM01', state: 'Accepted'}]),
+    error => /VM01/.test(error.message));
+  report.voiceNegativeControl = 'VM01 with wrong observed state is rejected';
   report.status = 'passed';
 } catch (error) {
   report.status = 'failed';
