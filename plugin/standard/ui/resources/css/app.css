@@ -428,6 +428,19 @@
     color: #000;
   }
 
+  .msg-row.user .send-retry {
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--muted);
+    font: inherit;
+    font-size: .78em;
+    cursor: pointer;
+  }
+  .msg-row.user .send-retry:hover { color: var(--text); }
+  .msg-row.user .send-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
   .assistant-speech { margin: 0; }
   .assistant-speech > :first-child { margin-top: 0; }
   .assistant-speech > :last-child { margin-bottom: 0; }

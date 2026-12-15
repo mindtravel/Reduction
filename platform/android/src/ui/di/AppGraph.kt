@@ -45,7 +45,7 @@ class AppGraph(
         onTaskRead = core::taskRead,
         settings = SettingsBridge(core.settingsRepository, core.conversation, core.personalLog, core.appearance, core::pairedModelAvailability),
         voice = voiceBridge,
-        chat = ChatBridge(core.conversation),
+        chat = ChatBridge(core.conversation, core::voiceTraceFor),
         cards = CardBridge(core.cardRepository, core.cardOverlay, { activity.askToAllowOverlay() }, { name, format ->
             scope.launch(Dispatchers.IO) {
                 val result = runCatching { com.mindtravel.reduction.platform.android.web.CardExport(activity,core.cardRepository,core.articles::publicSource).save(name,format) }
@@ -57,7 +57,6 @@ class AppGraph(
         readPcLibraryState = core.phoneSync::libraryState,
         readPcLibraryStatus = core.phoneSync::libraryStatusJson,
         cardJobs = core.cardJobs,
-        conflictReview = core::reviewCardConflict,
         update = UpdateBridge(updateController),
         system = SystemBridge(activity, core.settingsRepository, voiceBridge),
         memos = core.memoStore,

@@ -91,6 +91,7 @@ assertEquals(ModelText.text("tool/workspace_summary/description"), tool.spec.des
 用户确认后已改，对应条目的 `version` 已加一：
 
 - `harness/superagent-beta/master.txt:4`：「对用户只说已经交给工单《标题》」改为「对用户只说这件事已经并到正在做的《标题》里」。原句直接教模型对用户说「工单」，真实用例 05、08、09、10、11、13、15 都因此不过。2026-12-15 的改名把同一文件第 2、3 行向模型讲机制的「工单」也改成了「任务」。
+- `harness/superagent-beta/master.txt`（2026-12-16，用户同意）：第 2、4、6 行的「执行者」改成「任务」/「它」，并加第 7 行「对用户只说这件事在做了、做完了、结果是什么，不提任务是怎么分配和流转的。」原因：真实用例 04、05、11 等 8 条因回复里出现「执行者」「已接单」措辞不过，挡正式版。
 - `tool/submit_reply/param/summary.txt:1`：删去「可以带卡片链接、」。卡片链接由软件按回复记录附在回复下方，不需要模型在摘要里写。
 - `plugin/skill/prompts/workflow/personal-card.txt:1`：删去「用可打开的卡片链接交付」，理由同上。
 

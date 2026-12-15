@@ -75,6 +75,7 @@ class CaptureCoordinator(
         var reservationExpired = false
     }
     private val owners = linkedMapOf<String,Owner>()
+    private val submissionTraces = linkedMapOf<String,String>()
     private var occupied: Capture? = null
     private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it,"capture-lease").apply { isDaemon=true } }
     init { timer.scheduleWithFixedDelay({ runCatching { expire() } },250,250,TimeUnit.MILLISECONDS) }
@@ -199,22 +200,26 @@ class CaptureCoordinator(
                     requireUndecided(current)
                     if (current.state != CaptureState.Released || !current.resourceConfirmed) throw CaptureFailure("ResourceReleaseUnconfirmed")
                     val submission = UUID.randomUUID().toString()
+                    val diagnostic = current.diagnostic?.child("capture.submission",JSONObject().put("submissionId",submission))
+                    val traceId = current.diagnostic?.traceId
+                    diagnostic?.event("capture.bound",JSONObject().put("captureId",current.id).put("submissionId",submission))
+                    diagnostic?.event("capture.submitted",JSONObject().put("captureId",current.id).put("submissionId",submission))
+                    if (traceId != null) {
+                        submissionTraces[submission] = traceId
+                        while (submissionTraces.size > 512) submissionTraces.remove(submissionTraces.keys.first())
+                    }
                     if (current.streaming) {
                         // The provider already holds the audio stream; the WAV is not uploaded or validated.
                         current.decision = CaptureDecision.Submitted(submission)
                         current.audio = null
-                        val diagnostic = current.diagnostic?.child("capture.submission",JSONObject().put("submissionId",submission))
-                        diagnostic?.event("capture.submitted",JSONObject().put("captureId",current.id).put("submissionId",submission))
                         val id = current.id
-                        worker.execute { streaming?.finish(id) }
+                        worker.execute { streaming?.finish(id, submission, traceId) }
                     } else {
                         val audio = current.audio ?: throw CaptureFailure("AudioNotReady")
                         validateWav(audio)
                         if (current.purpose == CapturePurpose.Realtime) requireNotNull(realtime).finish(owner.id,current.id)
                         current.decision = CaptureDecision.Submitted(submission)
                         current.audio = null
-                        val diagnostic = current.diagnostic?.child("capture.submission",JSONObject().put("submissionId",submission))
-                        diagnostic?.event("capture.submitted",JSONObject().put("captureId",current.id).put("submissionId",submission))
                         if (current.purpose != CapturePurpose.Realtime)
                             worker.execute { submit(CaptureSubmission(submission,current.id,owner.kind,current.purpose,audio,diagnostic)) }
                     }
@@ -243,6 +248,8 @@ class CaptureCoordinator(
             JSONObject().put("captureId",capture.id).put("evidence",trace.blob(bytes,"audio/wav","capture.wav"))) }
         return snapshot(capture)
     }
+
+    @Synchronized fun submissionTrace(submissionId: String): String? = submissionTraces[submissionId]
 
     @Synchronized fun isRecording(kind: CaptureOwner): Boolean = occupied?.let { it.owner.kind == kind && it.state == CaptureState.Recording } == true
 

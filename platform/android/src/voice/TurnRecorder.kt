@@ -1,11 +1,12 @@
 package com.mindtravel.reduction.platform.android.voice
 
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import com.mindtravel.reduction.data.files.media.WavEncoder
+import com.mindtravel.reduction.platform.android.audio.PcmBuffer
 import com.mindtravel.reduction.platform.android.model.voice.VoiceDetector
 import com.mindtravel.reduction.platform.android.model.wake.KeywordSpotterModel
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -20,8 +21,21 @@ import java.util.concurrent.TimeUnit
 class TurnRecorder(
     private val capture: PcmInput,
     private val voice: VoiceDetector,
-    private val endWordSpotter: KeywordSpotterModel
+    private val endWordSpotter: KeywordSpotterModel,
+    private val onCaptureBound: (String, String) -> Unit = { _, _ -> },
+    private val diagnosticLog: () -> DiagnosticLog? = { DiagnosticLog.current }
 ) {
+    class Stopped internal constructor(
+        val wav: ByteArray?,
+        val speech: Boolean,
+        private val diagnostics: VoiceDiagnostics?,
+        private val released: Boolean
+    ) {
+        fun persistEvidence() {
+            if (wav != null) diagnostics?.audio(wav)
+            diagnostics?.released(released, "pcm.stop_returned_and_resource_owner_released")
+        }
+    }
     private class Turn(
         val onSpeechStart: () -> Unit,
         val onAlive: () -> Unit,
@@ -34,7 +48,7 @@ class TurnRecorder(
         var over = false
     }
 
-    private val pcm = ByteArrayOutputStream()
+    private val pcm = PcmBuffer()
     private val endpointer = TurnEndpointer()
 
     /** The turn being recorded. Null while warming up: frames are discarded. */
@@ -57,7 +71,7 @@ class TurnRecorder(
     @Synchronized
     fun warmUp(useCommunicationSource: Boolean): Boolean {
         if (capture.isRunning()) return true
-        val observed = VoiceDiagnostics("android.turn-recorder").also { diagnostics=it }
+        val observed = VoiceDiagnostics("android.turn-recorder", diagnosticLog()).also { diagnostics=it }
         turn = null
         voice.reset()
         spotting = try {
@@ -112,6 +126,7 @@ class TurnRecorder(
         }
         speechStarted = false
         diagnostics?.bind(session)
+        if (session.isNotBlank()) diagnostics?.traceId?.takeIf(String::isNotBlank)?.let { onCaptureBound(session, it) }
         loudest = 0
         synchronized(pcm) { pcm.reset() }
         endpointer.reset(System.currentTimeMillis())
@@ -129,26 +144,27 @@ class TurnRecorder(
      */
     fun snapshotWav(): ByteArray? {
         if (!speechStarted) return null
-        val data = synchronized(pcm) {
-            val all = pcm.toByteArray()
-            if (all.size <= CAPTION_TAIL_BYTES) all else all.copyOfRange(all.size - CAPTION_TAIL_BYTES, all.size)
+        return synchronized(pcm) {
+            val until = pcm.size()
+            if (until == 0) return null
+            val from = maxOf(0, until - CAPTION_TAIL_BYTES)
+            pcm.encodeRange(WavEncoder.SAMPLE_RATE, 1, from, until)
         }
-        if (data.isEmpty()) return null
-        return WavEncoder.pcm16ToWav(data)
     }
 
-    /** Stops and returns the recording, or null when nobody spoke. */
-    fun stop(): ByteArray? {
+    /** Stops capture and returns its recording and evidence input; evidence persistence stays explicit. */
+    fun stop(): Stopped {
         turn = null
         capture.stop()
         endWordSpotter.close()
-        val data = synchronized(pcm) { pcm.toByteArray() }
-        if (data.isNotEmpty()) diagnostics?.audio(WavEncoder.pcm16ToWav(data))
-        diagnostics?.released(capture.resourceReleased() == true,"pcm.stop_returned_and_resource_owner_released")
-        val hadSpeech = speechStarted
+        val wav = synchronized(pcm) {
+            val bytes = pcm.size()
+            if (bytes == 0) null else pcm.encodeRange(WavEncoder.SAMPLE_RATE, 1, 0, bytes)
+        }
+        val released = capture.resourceReleased() == true
+        val speech = speechStarted
         speechStarted = false
-        if (!hadSpeech || data.isEmpty()) return null
-        return WavEncoder.pcm16ToWav(data)
+        return Stopped(wav, speech, diagnostics, released)
     }
 
     fun cancel() {
@@ -156,8 +172,11 @@ class TurnRecorder(
         turn = null
         capture.cancel()
         endWordSpotter.close()
-        val data = synchronized(pcm) { pcm.toByteArray() }
-        if (data.isNotEmpty()) diagnostics?.audio(WavEncoder.pcm16ToWav(data))
+        val wav = synchronized(pcm) {
+            val bytes = pcm.size()
+            if (bytes == 0) null else pcm.encodeRange(WavEncoder.SAMPLE_RATE, 1, 0, bytes)
+        }
+        if (wav != null) diagnostics?.audio(wav)
         diagnostics?.released(capture.resourceReleased() == true,"pcm.cancel_returned_and_resource_owner_released")
         synchronized(pcm) { pcm.reset() }
         speechStarted = false

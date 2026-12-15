@@ -828,6 +828,18 @@
     "class": "B"
   },
   {
+    "glob": "dev/checks/plugin/standard/ui/accessibility-contract.mjs",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "HTTP path shared with deployed desktop/phone clients.",
+    "class": "B"
+  },
+  {
+    "glob": "dev/checks/plugin/standard/ui/resize-panes-performance.mjs",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "HTTP path shared with deployed desktop/phone clients.",
+    "class": "B"
+  },
+  {
     "glob": "plugin/standard/settings/ui/voice-service-settings.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",

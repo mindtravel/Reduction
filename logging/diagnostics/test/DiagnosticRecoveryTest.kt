@@ -312,7 +312,12 @@ class DiagnosticRecoveryTest {
         log(root).use { recorder ->
             val context=recorder.context("capture-origin","capture",JSONObject().put("captureId","capture-1"))
             context.event("capture.bound",JSONObject().put("captureId","capture-1").put("submissionId","submission-1"))
+            recorder.ioStats.reset()
             assertEquals(listOf("capture-origin"),recorder.findTraces("submissionId","submission-1"))
+            assertEquals(1,recorder.ioStats.findTracesCalls)
+            assertTrue(recorder.ioStats.directoriesListed > 0)
+            assertTrue(recorder.ioStats.filesInspected > 0)
+            assertTrue(recorder.ioStats.findTracesNanos > 0)
             assertEquals(listOf("capture-origin"),recorder.findTraces("captureId","capture-1"))
             assertTrue(recorder.findTraces("submissionId","absent").isEmpty())
             assertTrue(runCatching { recorder.findTraces("apiKey","private") }.isFailure)

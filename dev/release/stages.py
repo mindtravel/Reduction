@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -105,7 +106,7 @@ def _release_commands(text):
         label = line.split(")", 1)[0]
         for part in label.split("|"):
             part = part.strip()
-            if part and part.isidentifier():
+            if part and re.fullmatch(r"[a-z][a-z0-9-]*", part):
                 commands.add(part)
     return commands
 

@@ -33,7 +33,7 @@
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  function readMath(source, block = false) {
+  function parseMath(source, block = false) {
     for (const [open, close, display] of mathDelimiters) {
       if ((block && !display) || !source.startsWith(open)) continue;
       const start = open.length;
@@ -41,22 +41,34 @@
         if (source.startsWith(close, end)) {
           const tex = source.slice(start, end);
           const after = source.slice(end + close.length);
-          if (!tex.trim() || open === '$' && (/^\s|\s$/.test(tex) || /^[$\d]/.test(after))) return;
+          if (!tex.trim() || open === '$' && (/^\s|\s$/.test(tex) || /^[$\d]/.test(after))) return {token: null};
           const trailing = block ? /^[ \t]*(?:\n|$)/.exec(after) : null;
-          if (block && !trailing) return;
+          if (block && !trailing) return {token: null};
           return {
-            type: block ? 'displayFormula' : 'formula',
-            raw: source.slice(0, end + close.length + (trailing ? trailing[0].length : 0)),
-            tex: tex.trim(),
-            display
+            token: {
+              type: block ? 'displayFormula' : 'formula',
+              raw: source.slice(0, end + close.length + (trailing ? trailing[0].length : 0)),
+              tex: tex.trim(),
+              display
+            }
           };
         }
-        if (!display && source[end] === '\n') break;
-        if (open !== close && source.startsWith(open, end)) break;
+        if (!display && source[end] === '\n') return {token: null};
+        if (open !== close && source.startsWith(open, end)) return {token: null};
         if (source[end] === '\\') end++;
       }
-      return;
+      return {token: null, pending: true};
     }
+    return {token: null};
+  }
+
+  function readMath(source, block = false) {
+    return parseMath(source, block).token;
+  }
+
+  function pendingBlockFormula(raw) {
+    const indent = /^(?: {0,3})(?=\S)/.exec(raw)?.[0] || '';
+    return parseMath(raw.slice(indent.length), true).pending === true;
   }
 
   function readSvg(source) {
@@ -244,16 +256,21 @@
   }
 
   // Top-level block boundaries as Marked already sees them: a blank line inside a fence,
-  // a list's continuation lines and an unclosed formula stay inside one token.
+  // a list's continuation lines and an unclosed formula stay inside one token. A block that
+  // starts with a display formula opening but has no closing delimiter yet is marked pending.
   function blocks(source) {
     const text = String(source ?? '');
     if (!text || !root.marked?.Marked) return [];
     try {
       parser ??= createParser();
-      return parser.lexer(text).map(token => String(token.raw ?? ''));
+      return parser.lexer(text).map(token => {
+        const raw = String(token.raw ?? '');
+        const pending = token.type !== 'displayFormula' && raw.trim() !== '' && pendingBlockFormula(raw);
+        return {raw, pending};
+      });
     } catch (error) {
       root.console.warn('Markdown block scan failed', error);
-      return [text];
+      return [{raw: text, pending: false}];
     }
   }
 

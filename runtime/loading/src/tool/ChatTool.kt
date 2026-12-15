@@ -7,7 +7,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 data class CardOperationProof(val record: com.mindtravel.reduction.runtime.api.materials.CardLifecycleReceipt, val sourcePath: String)
 
 data class ToolReceipt(val kind: String, val ref: String, val revision: String = "", val cardAction: CardOperationProof? = null,
-                       val cardTitle: String? = null)
+                       val cardTitle: String? = null, val previousRevision: String? = null)
 
 class ToolProblem(val code: String, message: String) : IllegalStateException(message)
 

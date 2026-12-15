@@ -32,6 +32,7 @@ sealed class ReductionTextField : TextBox {
 // keyboard by appearing — only when clicked.
 class ReplyBox {
   const double ReplyCornerRadius = 12;
+  const double KeyGraceSeconds = 2;
   const double SubtitleHeight = 38;
   const double SubtitleMaxWidthFraction = 0.6;
   const byte SubtitleAlpha = 224;
@@ -65,6 +66,7 @@ class ReplyBox {
   bool asking;
   int version;
   object replyCards = new object[0];
+  object replyUndos = new object[0];
   public Action<string, Action<bool>> SubmitAnswer;
   readonly TextBox answer = new ReductionTextField();
   readonly StackPanel replies = new StackPanel();
@@ -77,13 +79,17 @@ class ReplyBox {
   string detailId;
   public Action<string> OpenExternal;
   readonly ContextMenu actions = new ContextMenu();
-  DateTime until = DateTime.MinValue;
+  DateTime until = DateTime.MinValue, keyAfter = DateTime.MinValue;
   bool kept, setting;
   public Func<Point> Anchor;                                      // the point its bottom edge is centred on
   public Func<Rect> PetBounds;                                    // pet and work area share screen DIP coordinates
   public Func<Rect> WorkArea;
+  public Func<DateTime> Now;
+  public Func<bool> KeyboardFocus;
 
   public ReplyBox(string service, string profile) {
+    Now = delegate { return DateTime.Now; };
+    KeyboardFocus = delegate { return Window.IsActive; };
     cardPage = new Uri(new Uri(service), "/pet-reply.html");
     Window.WindowStyle = WindowStyle.None; Window.Background = Brushes.Black; Window.AllowsTransparency = true;
     Window.Topmost = true; Window.ShowInTaskbar = false; Window.ShowActivated = false; Window.Title = "Reduction Reply";
@@ -448,8 +454,15 @@ class ReplyBox {
   /// Puts what the box holds on the clipboard, and says on the button whether it got there.
   public bool Copy() { return OnClipboard(delegate { Clipboard.SetDataObject(text.Text, true); }); }
 
-  /// Empties the clipboard, so nothing from before can be pasted.
-  public bool ClearClipboard() { return OnClipboard(Clipboard.Clear); }
+  /// Empties the clipboard, so nothing from before can be pasted. Called as the dictation key goes
+  /// down, on the thread that also answers the keyboard hook: one attempt here and no waiting, so a
+  /// clipboard another program is holding cannot make the hook reply late. The retries, if needed,
+  /// run on their own clipboard thread.
+  public void ClearClipboard() {
+    try { Clipboard.Clear(); return; } catch { }
+    var retry = new Thread(delegate() { OnClipboard(Clipboard.Clear); });
+    retry.SetApartmentState(ApartmentState.STA); retry.IsBackground = true; retry.Start();
+  }
 
   // Another program may hold the clipboard for a moment: asked a few times before giving up.
   static bool OnClipboard(Action change) {
@@ -506,7 +519,7 @@ class ReplyBox {
   void SendCard() {
     if (pageState != PageState.Ready || renderState != RenderState.Text) return;
     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-    cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin, previewCards = true, cards = replyCards}));
+    cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin, previewCards = true, cards = replyCards, undos = replyUndos}));
   }
 
   void SendAnswer(string value) {
@@ -525,7 +538,7 @@ class ReplyBox {
   }
 
   void BeginText(bool listening, bool withChoices) {
-    detailId = null; replyCards = new object[0];
+    detailId = null; replyCards = new object[0]; replyUndos = new object[0];
     version++; renderedHeight = 0;
     kept = false; asking = withChoices; speechFinal = false;
     answer.MaxLength = 0;
@@ -549,7 +562,7 @@ class ReplyBox {
   void Speech(string words, bool final, double seconds) {
     if (renderState != RenderState.Speech || speechFinal) BeginText(true, false);
     speechFinal = final;
-    until = DateTime.Now.AddSeconds(seconds);
+    until = Now().AddSeconds(seconds);
     if (text.Text != words) {
       setting = true; text.Text = words; setting = false;
     }
@@ -561,13 +574,14 @@ class ReplyBox {
   public void LimitAnswer() { answer.MaxLength = 2000; }
 
   public void Say(string words, double seconds, System.Collections.IEnumerable choices = null) {
-    ShowReply(words, seconds, choices, null, null);
+    ShowReply(words, seconds, choices, null, null, null);
   }
 
-  public void ShowReply(string words, double seconds, System.Collections.IEnumerable choices, string messageId, object cards) {
+  public void ShowReply(string words, double seconds, System.Collections.IEnumerable choices, string messageId, object cards, object undos = null) {
     BeginText(false, choices != null);
     detailId = messageId;
     replyCards = cards ?? new object[0];
+    replyUndos = undos ?? new object[0];
     ApplyVisibility();
     if (choices != null) foreach (object item in choices) {
       string value = item as string;
@@ -579,7 +593,9 @@ class ReplyBox {
     }
     setting = true; text.Text = words; setting = false;
     text.ScrollToHome();
-    until = DateTime.Now.AddSeconds(seconds);
+    DateTime now = Now();
+    until = now.AddSeconds(seconds);
+    keyAfter = now.AddSeconds(KeyGraceSeconds);
     // Keep the plain-text layer visible until the rendered document reports its size.
     cardView.Height = 1;
     if (!LayoutReply()) return;
@@ -607,7 +623,15 @@ class ReplyBox {
   /// Called now and then: the box goes when its time is up and nobody is at it.
   public void Tick(bool hold) {
     if (!Window.IsVisible || hold || kept || sending || answer.Text.Length > 0 || Window.IsMouseOver || Window.IsActive) return;
-    if (DateTime.Now > until) Hide();
+    if (Now() > until) Hide();
+  }
+
+  /// A real key went down after the reply's short grace: leave at once unless the user is
+  /// typing into the bubble itself. The speech subtitle is not a reply bubble.
+  public void UserKey() {
+    if (!Window.IsVisible || renderState == RenderState.Hidden || renderState == RenderState.Speech) return;
+    if (KeyboardFocus() || Now() < keyAfter) return;
+    Hide();
   }
 
   public void Place() {

@@ -1,30 +1,10 @@
 // Reduction's desktop pet: a small black hole that lives on the desktop, always on top.
-//
-//   it breathes while idle, opens its wings while listening, spins them while thinking, pulses while speaking
-//   the screen behind it is really bent round it, by the graphics card
-//   the keys it answers to are listed in keys.txt beside it, one "action = key" a line, read again whenever
-//       the file is saved; as it comes:
-//   hold Ctrl+Space and speak, let go to send   (anywhere on the computer; its own microphone)
-//   hold Ctrl+Shift+Space and speak: what was said, put in order and stripped of the spoken filler, is
-//       put on the clipboard, to be pasted where it is wanted (dictation; nothing is sent to the conversation,
-//       and nothing is typed anywhere)
-//   Ctrl+Alt+Space opens or closes the panel; Esc puts away whichever of its windows is in front
-//   what it says appears in a box above it that can be edited, copied with one click, and resized
-//   click it to open or close the panel            (cards, history, settings): a card beside the pet, with no
-//       title bar or frame, that goes where the pet goes. The page in it is drawn by WebView2, the web
-//       engine that comes with Windows, inside the pet's own window: no browser is started
-//   drag it anywhere; right-click for the menu
-//
-// It only shows what the service is doing and passes on what is done to it.
-//
-// How the bending works. Windows hands over the picture of the desktop straight from the graphics card
-// (desktop duplication), only when it has changed, and without this window in it. The piece under the pet is
-// laid under the pet as a picture, and a pixel shader — a few lines that run on the graphics card for every
-// pixel — moves each pixel the way a heavy thing bends light.
-//
+// Keys come from keys.txt: hold Ctrl+Space to talk and send, hold Ctrl+Shift+Space to dictate onto the clipboard.
+// Plain Space is always left for typing; F11 and Esc work only on the pet's own windows.
+// Click it for the panel (cards, history, settings), drag it anywhere, right-click for the menu.
+// Windows hands over the desktop picture; a pixel shader bends it round the pet.
 //   ReductionPet.exe --url http://localhost:8780 [--panel 1]
 //   ReductionPet.exe --snapshot <png> --pose <idle|listening|thinking|speaking|asleep> [--at <seconds>] [--skin handwritten_letter|study-rivers] [--river-art <png>]
-//       draws the pet over a made-up background into a picture and leaves: how its looks are checked.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -47,12 +27,9 @@ using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 // ── the keys ──────────────────────────────────────────────────────────────
-// What the pet does at a key, whatever window is in front. Which key does what is the user's to say, in a
-// file of lines "action = key"; an action with nothing after the sign has no key.
-//
-// Two actions are held, not pressed: the key held down is speaking, and letting go sends. A tap of such a key
-// is still the key it was: it is held back for a moment to see which it is, and a tap is passed on as it
-// was. Typing on fast, with the next key down before this one is up, passes it on at once, ahead of that key.
+// keys.txt maps actions to keys. The hook runs on its own message-loop thread: unmatched keys pass through,
+// matched presses and releases are swallowed and queued in order, and a press released before a stalled UI
+// handles it is dropped. Plain Space always passes through.
 sealed class GlobalKeyLease : IDisposable {
   readonly Mutex gate;
   bool held;
@@ -76,105 +53,87 @@ sealed class GlobalKeyLease : IDisposable {
 
 class Keys {
   [StructLayout(LayoutKind.Sequential)] struct Stroke { public uint Key, Scan, Flags, Time; public IntPtr Extra; }
+  [StructLayout(LayoutKind.Sequential)] struct Msg { public IntPtr hwnd; public uint message; public UIntPtr wParam; public IntPtr lParam; public uint time; public int x, y; }
   delegate IntPtr Hook(int code, IntPtr message, IntPtr stroke);
   [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int kind, Hook hook, IntPtr module, uint thread);
   [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
   [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr stroke);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
-  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
-  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint kind);
-
+  [DllImport("user32.dll")] static extern bool PeekMessage(out Msg msg, IntPtr window, uint first, uint last, uint remove);
+  [DllImport("user32.dll")] static extern int GetMessage(out Msg msg, IntPtr window, uint first, uint last);
+  [DllImport("user32.dll")] static extern bool TranslateMessage(ref Msg msg);
+  [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref Msg msg);
+  [DllImport("user32.dll")] static extern bool PostThreadMessage(uint thread, uint message, IntPtr wParam, IntPtr lParam);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   public class Binding { public string Action; public int Key, Mods; public bool Hold; }
-
   const int Ctrl = 1, Alt = 2, Shift = 4, Win = 8;
-  const uint Up = 2, Extended = 1, Injected = 0x10;
-  public const int HoldMs = 350;
-
+  const uint Injected = 0x10;
   /// The actions there are, and whether each is held rather than pressed.
   public static readonly Dictionary<string, bool> Actions = new Dictionary<string, bool> {
-    { "talk", true }, { "dictate", true }, { "panel", false }, { "full", false }, { "close", false }, { "quiet", false }, { "annotate", false }, { "point", false }
+    { "talk", true }, { "dictate", true }, { "full", false }, { "close", false }, { "annotate", false }, { "point", false }
   };
-
   public const string Default =
-@"# Reduction 桌宠的快捷键。一行一条：动作 = 按键。等号后面留空，这个动作就没有快捷键。保存后立即生效。
-# 按键写法：Ctrl、Alt、Shift、Win 加一个键，用 + 连接。例如 Space、Esc、F8、Alt+Q、Ctrl+Shift+Space
+@"# Reduction 桌宠的快捷键。一行一条：动作 = 按键；等号后留空就是没有快捷键，保存后立即生效。
+# 例如 Space、Esc、F8、Alt+Q；修饰键 Ctrl/Alt/Shift/Win 要完全匹配才接管，只按空格永远照常输入。
 #
-# talk     按住说话，松开发送（日常聊天）
-# dictate  按住说话，松开后整理成书面文字，放进剪贴板（AI 输入法）
-# panel    打开或收起面板
-# full     面板在卡片和全屏之间切换。只在面板在最前面时生效
-# close    收起桌宠最前面的那个窗口（面板或回复框）。只在它们在最前面时生效，其余时候这个键照常
-# quiet    让它安静：停下朗读
-# annotate 圈画批注：例如 annotate = Ctrl+Shift+F8，可把手写板按键映射到同一组合
-# point    指着这里问：例如 point = Ctrl+Alt+F8，截取鼠标附近内容，确认后发送
-#
-# talk 和 dictate 是按住才算：轻敲一下，这个键还是它原来的作用。
+# talk 按住说话，松开发送；dictate 按住说话，松开整理后放进剪贴板（AI 输入法）
+# full 面板在卡片和全屏间切换，只在面板最前时生效；close 收起桌宠最前的窗口，只在它最前时生效
+# annotate 圈画批注（如 Ctrl+Shift+F8）；point 指着这里问（如 Ctrl+Alt+F8）；默认都不占键
+# 面板用桌宠点击、右键菜单或托盘打开；让它安静在右键菜单里。
 
 talk = Ctrl+Space
 dictate = Ctrl+Shift+Space
-panel = Ctrl+Alt+Space
 full = F11
 close = Esc
-quiet =
 annotate =
 point =
 ";
-
   public List<Binding> Bindings = new List<Binding>();
-  /// Whether the held keys are listened for at all.
   public bool HoldsEnabled = true;
   public Action<string> Held = delegate { }, Pressed = delegate { };
   public Action LetGo = delegate { };
-  /// Whether a pressed action has anything to do just now; when not, its key is passed on untouched.
+  /// Set by any real non-modifier key press; carries no key identity and never blocks the hook.
+  public Action Activity = delegate { };
+  int activityPending;
+  /// Whether an action has anything to do just now; when not, its key is passed on untouched.
   public Func<string, bool> Applies = delegate { return true; };
-
+  class Press { public string Action; public bool Hold; public volatile bool Released; public bool Started; }
   readonly Hook keep;                    // kept, or the hook would be collected while Windows still calls it
-  IntPtr hook;
-  readonly DispatcherTimer wait = new DispatcherTimer();
-  Binding pending; bool talking; int active, passing, swallowed;
-
-  readonly DispatcherTimer tapWindow = new DispatcherTimer();
-  uint firstTap;
-  public Func<bool> CanInterrupt = delegate { return false; };
-
-  void FlushTap() {
-    if (!tapWindow.IsEnabled) return;
-    tapWindow.Stop();
-    Send(0x20, false); Send(0x20, true);
-  }
-
+  readonly Dispatcher ui = Dispatcher.CurrentDispatcher;
+  readonly object gate = new object();
+  Func<IntPtr> Install;
+  Action<IntPtr> Uninstall;
+  Thread listener; uint listenerThread; IntPtr hook; int activeKey; Press activePress;
   public Keys() {
-    tapWindow.Interval = TimeSpan.FromMilliseconds(HoldMs);
-    tapWindow.Tick += delegate { FlushTap(); };
     keep = Each;
-    wait.Interval = TimeSpan.FromMilliseconds(HoldMs);
-    wait.Tick += delegate {
-      wait.Stop();
-      if (pending == null) return;
-      FlushTap();
-      string action = pending.Action; pending = null;
-      if (action == "interruptOnly") {
-        passing = active; active = 0; Send(passing, false); return;
-      }
-      talking = true;
-      try { Held(action); } catch { }
-    };
+    Install = delegate { return SetWindowsHookEx(13, keep, GetModuleHandle(null), 0); };
+    Uninstall = delegate(IntPtr current) { if (current != IntPtr.Zero) UnhookWindowsHookEx(current); };
   }
-
+  /// Registers the hook once on one dedicated thread with its own message loop.
   public bool Start() {
-    if (hook == IntPtr.Zero) hook = SetWindowsHookEx(13, keep, GetModuleHandle(null), 0);
-    return hook != IntPtr.Zero;
+    Thread started; var ready = new ManualResetEventSlim(false); bool installed = false;
+    lock (gate) {
+      if (listener != null) return true;
+      started = new Thread(delegate() {
+        try {
+          Msg message; PeekMessage(out message, IntPtr.Zero, 0, 0, 0);
+          listenerThread = GetCurrentThreadId(); hook = Install(); installed = hook != IntPtr.Zero; ready.Set();
+          if (!installed) return;
+          try { while (GetMessage(out message, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref message); DispatchMessage(ref message); } }
+          finally { IntPtr current = hook; hook = IntPtr.Zero; listenerThread = 0; if (current != IntPtr.Zero) Uninstall(current); }
+        } catch { ready.Set(); }
+      }) { IsBackground = true, Name = "Reduction hotkeys" };
+      listener = started; started.Start();
+    }
+    if (!ready.Wait(2000) || !installed) { started.Join(2000); lock (gate) { if (Object.ReferenceEquals(listener, started)) listener = null; } return false; }
+    return true;
   }
   public void Stop() {
-    if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
-    hook = IntPtr.Zero; wait.Stop(); FlushTap();
-    if (pending != null && active != 0) { Send(active, false); Send(active, true); }
-    pending = null; talking = false; active = passing = swallowed = 0;
+    Thread current; uint thread;
+    lock (gate) { if (activePress != null) activePress.Released = true; activePress = null; activeKey = 0; current = listener; thread = listenerThread; listener = null; }
+    if (current != null) { if (thread != 0) PostThreadMessage(thread, 0x0012, IntPtr.Zero, IntPtr.Zero); current.Join(2000); }
   }
-
-  // ── the file ──
-
   static int KeyOf(string name) {
     string n = name.ToLowerInvariant();
     switch (n) {
@@ -189,21 +148,18 @@ point =
     if (n.Length >= 2 && n[0] == 'f' && int.TryParse(n.Substring(1), out f) && f >= 1 && f <= 24) return 0x70 + f - 1;
     return 0;
   }
-
-  /// Reads the file's text. What cannot be read is told of in [wrong], a line each, and left out.
   public static List<Binding> Parse(string text, List<string> wrong) {
     List<Binding> made = new List<Binding>(); int number = 0;
     foreach (string raw in text.Split('\n')) {
-      number++;
-      string line = raw.Trim();
+      number++; string line = raw.Trim();
       if (line.Length == 0 || line[0] == '#') continue;
       int sign = line.IndexOf('=');
       string action = sign < 0 ? line : line.Substring(0, sign).Trim().ToLowerInvariant();
+      if (action == "panel" || action == "quiet") continue; // old global bindings are ignored without rewriting the file
       if (sign < 0 || !Actions.ContainsKey(action)) { wrong.Add("第 " + number + " 行：不认识的动作 " + action); continue; }
       string keys = line.Substring(sign + 1).Trim();
       if (keys.Length == 0) continue;
-      Binding binding = new Binding(); binding.Action = action; binding.Hold = Actions[action];
-      bool good = true;
+      Binding binding = new Binding(); binding.Action = action; binding.Hold = Actions[action]; bool good = true;
       foreach (string part in keys.Split('+')) {
         string name = part.Trim().ToLowerInvariant();
         if (name == "ctrl" || name == "control") binding.Mods |= Ctrl;
@@ -214,89 +170,71 @@ point =
         else good = false;
       }
       if (!good || binding.Key == 0) { wrong.Add("第 " + number + " 行：看不懂的按键 " + keys); continue; }
-      foreach (Binding other in made) {
-        if (other.Key == binding.Key && other.Mods == binding.Mods) { wrong.Add("第 " + number + " 行：" + keys + " 已经给了 " + other.Action); good = false; }
-      }
+      foreach (Binding other in made) if (other.Key == binding.Key && other.Mods == binding.Mods) { wrong.Add("第 " + number + " 行：" + keys + " 已经给了 " + other.Action); good = false; }
       if (good) made.Add(binding);
     }
     return made;
   }
-
-  // ── the keyboard ──
-
   static bool IsDown(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
-  static int ModsNow() {
-    return (IsDown(0x11) ? Ctrl : 0) | (IsDown(0x12) ? Alt : 0) | (IsDown(0x10) ? Shift : 0) | (IsDown(0x5B) || IsDown(0x5C) ? Win : 0);
-  }
+  static int ModsNow() { return (IsDown(0x11) ? Ctrl : 0) | (IsDown(0x12) ? Alt : 0) | (IsDown(0x10) ? Shift : 0) | (IsDown(0x5B) || IsDown(0x5C) ? Win : 0); }
   static bool IsModifier(int key) { return key == 0x5B || key == 0x5C || (key >= 0x10 && key <= 0x12) || (key >= 0xA0 && key <= 0xA5); }
-
-  Binding Find(int key, int mods, bool hold) {
-    foreach (Binding binding in Bindings) if (binding.Hold == hold && binding.Key == key && binding.Mods == mods) return binding;
-    return null;
+  Binding Find(int key, int mods, bool hold) { foreach (Binding b in Bindings) if (b.Hold == hold && b.Key == key && b.Mods == mods) return b; return null; }
+  void SignalActivity() {
+    if (Interlocked.Exchange(ref activityPending, 1) != 0) return;
+    try {
+      ui.BeginInvoke(DispatcherPriority.Send, new Action(delegate {
+        Interlocked.Exchange(ref activityPending, 0);
+        try { Activity(); } catch { }
+      }));
+    } catch { Interlocked.Exchange(ref activityPending, 0); }
   }
-
-  static void Send(int key, bool up) { keybd_event((byte)key, (byte)MapVirtualKey((uint)key, 0), up ? Up : 0, UIntPtr.Zero); }
-
+  /// Takes one key event without touching the system hook. Returns whether it was swallowed.
+  public bool Dispatch(bool down, int key, int mods) {
+    if (down && key != 0 && !IsModifier(key)) SignalActivity();
+    lock (gate) {
+      if (down) {
+        if (activeKey != 0) return key == activeKey; // repeats die; another key stays the application's
+        if (IsModifier(key) || (key == 0x20 && mods == 0)) return false;
+        Binding match = HoldsEnabled ? Find(key, mods, true) : null;
+        if (match != null && !Applies(match.Action)) match = null;
+        if (match == null) { match = Find(key, mods, false); if (match != null && !Applies(match.Action)) match = null; }
+        if (match == null) return false;
+        activeKey = key; Press press = activePress = new Press { Action = match.Action, Hold = match.Hold };
+        if (press.Hold) ui.BeginInvoke(new Action(delegate {
+          if (press.Released) return; press.Started = true; if (press.Released) { press.Started = false; return; }
+          try { Held(press.Action); } catch { }
+        }));
+        else ui.BeginInvoke(new Action(delegate { try { Pressed(press.Action); } catch { } }));
+        return true;
+      }
+      if (key == 0 || key != activeKey) return false;
+      Press current = activePress; activeKey = 0; activePress = null; if (current != null) current.Released = true;
+      if (current != null && current.Hold) ui.BeginInvoke(new Action(delegate {
+        if (!current.Started) return; try { LetGo(); } catch { }
+      }));
+      return true;
+    }
+  }
   IntPtr Each(int code, IntPtr message, IntPtr at) {
     if (code < 0) return CallNextHookEx(hook, code, message, at);
     Stroke stroke = (Stroke)Marshal.PtrToStructure(at, typeof(Stroke));
-    if ((stroke.Flags & Injected) != 0) return CallNextHookEx(hook, code, message, at);       // what this very class passed on
-    int kind = message.ToInt32(), key = (int)stroke.Key;
-    bool down = kind == 0x100 || kind == 0x104;
-
-    if (down) {
-      if (key != 0x20) FlushTap();
-      if (pending != null && key != active) {
-        // Typing on: the held-back key goes first, then this one, both as they were pressed.
-        pending = null; wait.Stop(); passing = active; Send(active, false); active = 0;
-        keybd_event((byte)key, (byte)stroke.Scan, (stroke.Flags & 1) != 0 ? Extended : 0, UIntPtr.Zero);
-        return (IntPtr)1;
-      }
-      if (key == swallowed || (key == active && (pending != null || talking))) return (IntPtr)1;   // the key repeating while held
-      if (key == passing || IsModifier(key)) return CallNextHookEx(hook, code, message, at);
-      int mods = ModsNow();
-      Binding hold = HoldsEnabled ? Find(key, mods, true) : null;
-      if (hold != null && !Applies(hold.Action)) hold = null;
-      if (hold == null && key == 0x20 && mods == 0 && CanInterrupt() && Find(key, mods, false) == null)
-        hold = new Binding { Action = "interruptOnly" };
-      if (hold != null) { pending = hold; active = key; wait.Start(); return (IntPtr)1; }
-      Binding press = Find(key, mods, false);
-      if (press != null && Applies(press.Action)) {
-        swallowed = key;
-        string action = press.Action;
-        wait.Dispatcher.BeginInvoke(new Action(delegate { try { Pressed(action); } catch { } }));
-        return (IntPtr)1;
-      }
-      // Passed on now, it is passed on until it is let go: it does not turn into something else half way.
-      passing = key;
-      return CallNextHookEx(hook, code, message, at);
-    }
-
-    if (key == swallowed) { swallowed = 0; return (IntPtr)1; }
-    if (key == passing) { passing = 0; return CallNextHookEx(hook, code, message, at); }
-    if (key == active && pending != null) {
-      // A tap: the key it was, passed on whole.
-      bool plainSpace = key == 0x20 && pending.Mods == 0;
-      pending = null; wait.Stop(); active = 0;
-      if (plainSpace && CanInterrupt()) {
-        if (tapWindow.IsEnabled && unchecked(stroke.Time - firstTap) <= HoldMs) {
-          tapWindow.Stop();
-          wait.Dispatcher.BeginInvoke(new Action(delegate { Pressed("interrupt"); }));
-        } else {
-          FlushTap(); firstTap = stroke.Time; tapWindow.Start();
-        }
-        return (IntPtr)1;
-      }
-      FlushTap();
-      Send(key, false); Send(key, true);
-      return (IntPtr)1;
-    }
-    if (key == active && talking) {
-      talking = false; active = 0;
-      try { LetGo(); } catch { }
-      return (IntPtr)1;
-    }
+    if ((stroke.Flags & Injected) != 0) return CallNextHookEx(hook, code, message, at);
+    int kind = message.ToInt32(); bool down = kind == 0x100 || kind == 0x104, up = kind == 0x101 || kind == 0x105;
+    if (!down && !up) return CallNextHookEx(hook, code, message, at);
+    int key = (int)stroke.Key;
+    if (Dispatch(down, key, down ? ModsNow() : 0)) return (IntPtr)1;
     return CallNextHookEx(hook, code, message, at);
+  }
+}
+
+static class PetDiag {
+  static readonly object gate = new object(); static readonly Stopwatch clock = Stopwatch.StartNew(); static string file;
+  public static void Use(string path) { file = path; }
+  public static void Write(string kind, params string[] fields) {
+    if (String.IsNullOrEmpty(file)) return;
+    var line = new StringBuilder("{\"at\":").Append(clock.ElapsedMilliseconds).Append(",\"kind\":\"").Append(kind).Append('"');
+    for (int i = 0; i + 1 < fields.Length; i += 2) line.Append(",\"").Append(fields[i]).Append("\":\"").Append(fields[i + 1].Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", " ")).Append('"');
+    try { lock (gate) File.AppendAllText(file, line.Append("}\n").ToString(), new UTF8Encoding(false)); } catch { }
   }
 }
 
@@ -308,7 +246,7 @@ partial class Pet {
   long? bubbleLine;
   bool readingLine;
   long petWaitSeen = -1;                                         // newest line the held request has already been given
-  bool waitingForPet; HttpWebRequest petWait; int petWaitGeneration; PetCaptureClient capture;
+  bool waitingForPet, petWaitLong; HttpWebRequest petWait; int petWaitGeneration; PetCaptureClient capture;
   PetAnnotation annotation;
   M6RawPen m6Pen;
   readonly DispatcherTimer m6Poll=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
@@ -324,6 +262,7 @@ partial class Pet {
   readonly Stopwatch idle = Stopwatch.StartNew();
   Point openPosition;
   bool parked, menuOpen, hiddenToTray, recoveredFromTray;
+  volatile bool panelFront, boxFront, petFront, panelOpen, boxShown;
   PetLifetime lifetime = PetLifetime.Running;
 
   void UpdateParking() {
@@ -372,7 +311,7 @@ partial class Pet {
     CancelPetWait();
     if (capture != null) capture.Finish(false);
     if (annotation != null) annotation.Close();
-    UpdateGlobalKeys(false);
+    UnregisterGlobalKeys("hide");
     panel.Hide();
     if (box != null) box.Hide();
     if (desktop != null) desktop.Paused = true;
@@ -384,7 +323,8 @@ partial class Pet {
     lifetime = PetLifetime.Quitting;
     StopM6();
     if (annotation != null) annotation.Close();
-    UpdateGlobalKeys(false);
+    if (capture != null) capture.Finish(false);
+    UnregisterGlobalKeys("quit");
     panel.Close();
     if (capture == null) { FinishQuit(); return; }
     capture.Quit(delegate(bool released) {
@@ -398,7 +338,9 @@ partial class Pet {
     lifetime = PetLifetime.Stopping;
     StopM6();
     CancelPetWait();
-    poll.Stop(); UpdateGlobalKeys(false);
+    poll.Stop();
+    if (capture != null) capture.Finish(false);
+    UnregisterGlobalKeys("shutdown");
     if (globalKeys != null) { globalKeys.Dispose(); globalKeys = null; }
     panel.Close();
     if (box != null) box.Window.Close();
@@ -414,6 +356,7 @@ partial class Pet {
 
   internal void RestoreFromTray() {
     if (lifetime != PetLifetime.Running || window.Dispatcher.HasShutdownStarted) return;
+    bool wasHidden = hiddenToTray;
     hiddenToTray = false;
     StartM6();
     recoveredFromTray = true;
@@ -432,6 +375,7 @@ partial class Pet {
       }));
     }
     if (!paperTheme && desktop != null) desktop.Paused = !Desktop.KeepOut(handle);
+    if (wasHidden) RegisterGlobalKeys("restore");
   }
 
   // ── on the desktop ──────────────────────────────────────────────────────
@@ -449,6 +393,7 @@ partial class Pet {
     if (String.IsNullOrWhiteSpace(home) || !System.IO.Path.IsPathRooted(home) || (keysOption != "0" && keysOption != "1"))
       throw new ArgumentException("Supply --pet-data and --global-keys explicitly.");
     home = System.IO.Path.GetFullPath(home);
+    PetDiag.Use(System.IO.Path.Combine(home, "pet-diagnostics.txt"));
     bool globalKeysEnabled = keysOption == "1";
     Uri apiUri;
     if (globalKeysEnabled && Uri.TryCreate(api, UriKind.Absolute, out apiUri) && apiUri.IsLoopback)
@@ -502,26 +447,18 @@ partial class Pet {
     };
 
     poll.Interval = TimeSpan.FromMilliseconds(350);
-    poll.Tick += delegate {
-      box.Tick(state == "listening" || readingLine); ReadKeys(true); ReadGestures(true);
-      UpdateParking();
-      if (capture != null && capture.Listening) {
-        // While the key is held one request stays open until the host has another line.
-        if (!waitingForPet) StartPetWait();
-      } else {
-        if (waitingForPet) CancelPetWait();
-        if (!waitingForPet) {
-          waitingForPet = true;
-          Ask("/pet", "GET", delegate(Dictionary<string, object> answer) { waitingForPet = false; Heard(answer); });
-        }
-      }
-    };
+    poll.Tick += delegate { PollTick(); };
     poll.Start();
 
     // Speaking: a key held, anywhere. The pet itself is only clicked and dragged.
     box = new ReplyBox(url, panelData);
     box.ApplySkin(replySkin, replyTheme);
     browserLinks = new PetBrowserLinks(box, panel, PetBrowserLinks.Launch);
+    panel.StateChanged = delegate(bool front, bool open) { panelFront = front; panelOpen = open; };
+    Action syncBox = delegate { boxFront = box.IsFront; boxShown = box.Shown; };
+    Action syncPet = delegate { petFront = window.IsActive; };
+    box.Window.Activated += delegate { syncBox(); }; box.Window.Deactivated += delegate { syncBox(); }; box.Window.IsVisibleChanged += delegate { syncBox(); };
+    window.Activated += delegate { syncPet(); }; window.Deactivated += delegate { syncPet(); }; window.IsVisibleChanged += delegate { syncPet(); };
     box.SubmitAnswer = SubmitPetAnswer;
     box.OpenReply = delegate(string id) { OpenPanel(); panel.ReviewReply(id); };
     box.OpenCard = delegate(string name) { OpenPanel(); panel.ReviewCard(name); };
@@ -568,30 +505,26 @@ partial class Pet {
     });
     asked.IsBackground = true; asked.Start();
 
+    keys.Activity = KeyActivity;
     keys.Held = delegate(string action) {
-      if(annotation.PointerActive&&action=="talk")annotation.FirstContact();
+      if (annotation.PointerActive && action == "talk") annotation.FirstContact();
       else if (!annotation.Active) {
+        PetDiag.Write("action", "action", action);
         // Dictation ends on the clipboard. It is emptied the moment the key goes down, so a paste
         // gives either nothing or what was just said, and never what an earlier turn left there.
         if (action == "dictate") box.ClearClipboard();
         OpenPet(); capture.Begin(action == "dictate");
       }
     };
-    keys.LetGo = delegate { if(annotation.PointerActive)annotation.ReleasePointer();else {capture.Finish(true);CancelPetWait();} };
+    keys.LetGo = delegate { if (annotation.PointerActive) annotation.ReleasePointer(); else { capture.Finish(true); CancelPetWait(); } };
     spaceFile = System.IO.Path.Combine(home, "pet-space.txt");
     try { keys.HoldsEnabled = File.ReadAllText(spaceFile).Trim() != "off"; } catch { }
-    keys.CanInterrupt = delegate { return !annotation.Active && (state == "speaking" || state == "thinking"); };
     keys.Pressed = delegate(string action) {
-      if (action == "panel") TogglePanel();
-      else if (action == "annotate") OpenAnnotation(null);
-      else if (action == "point") OpenPointer();
-      else if (action == "full") panel.ToggleFull();
-      else if (action == "interrupt") {
-        if (state == "speaking") Ask("/bridge/stopSpeaking", "POST", null);
-        else if (state == "thinking") Ask("/pet/interrupt", "POST", null);
-      }
-      else if (action == "quiet") Ask("/bridge/stopSpeaking", "POST", null);
+      if (action == "annotate") { PetDiag.Write("action", "action", action); OpenAnnotation(null); }
+      else if (action == "point") { PetDiag.Write("action", "action", action); OpenPointer(); }
+      else if (action == "full") { PetDiag.Write("action", "action", action); panel.ToggleFull(); }
       else if (action == "close") {
+        PetDiag.Write("action", "action", action);
         // From the whole screen, the first press brings it back to a card; the next puts it away.
         if (panel.IsFront && panel.Full) panel.ToggleFull();
         else if (panel.IsFront) panel.Hide(); else if (box.Shown) box.Hide(); else panel.Hide();
@@ -599,9 +532,9 @@ partial class Pet {
     };
     // Closing is for the pet's own windows: anywhere else the key is whatever it is there.
     keys.Applies = delegate(string action) {
-      if (annotation.Active) return annotation.PointerActive&&action=="talk";
-      if (action == "full") return panel.IsFront;
-      return action != "close" || ((panel.IsFront || box.IsFront || window.IsActive) && (panel.Open || box.Shown));
+      if (annotation.Active) return annotation.PointerActive && action == "talk";
+      if (action == "full") return panelFront;
+      return action != "close" || ((panelFront || boxFront || petFront) && (panelOpen || boxShown));
     };
     keysFile = System.IO.Path.Combine(home, "keys.txt");
     try { if (!File.Exists(keysFile)) File.WriteAllText(keysFile, Keys.Default.Replace("\r\n", "\n").Replace("\n", "\r\n"), new UTF8Encoding(true)); } catch { }
@@ -609,6 +542,7 @@ partial class Pet {
     gesturesFile = System.IO.Path.Combine(home, "pet-gestures.txt");
     try { if (!File.Exists(gesturesFile)) File.WriteAllText(gesturesFile, PetGestures.DefaultText); } catch { }
     ReadGestures(false);
+    RegisterGlobalKeys("startup");
 
     pet.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
       if (!HitsPet(pet.PointToScreen(e.GetPosition(pet)))) return;
@@ -720,17 +654,13 @@ partial class Pet {
   string lastReviewId;
   bool hasPetState;
 
-  void UpdateGlobalKeys(bool connected) {
-    connected = connected && lifetime == PetLifetime.Running;
-    if (globalKeys == null) return;
-    if (connected && globalKeys.Acquire()) {
-      if (!keys.Start()) globalKeys.Release();
-    } else if (!connected) {
-      if (capture != null) capture.Finish(false);
-      keys.Stop();
-      globalKeys.Release();
-    }
+  void RegisterGlobalKeys(string reason) {
+    if (globalKeys == null || lifetime != PetLifetime.Running || hiddenToTray) { PetDiag.Write("listener", "reason", reason, "result", globalKeys == null ? "disabled" : "skipped"); return; }
+    bool ok = globalKeys.Acquire() && keys.Start();
+    if (!ok) globalKeys.Release();
+    PetDiag.Write("listener", "reason", reason, "result", ok ? "registered" : "failed");
   }
+  void UnregisterGlobalKeys(string reason) { keys.Stop(); if (globalKeys != null) globalKeys.Release(); PetDiag.Write("listener", "reason", reason, "result", "stopped"); }
 
   void Heard(Dictionary<string, object> now) {
     if (lifetime != PetLifetime.Running) return;
@@ -739,7 +669,6 @@ partial class Pet {
     object reportedState, reportedLine;
     bool connected = now != null && now.TryGetValue("state", out reportedState) && reportedState is string &&
       now.ContainsKey("lineId") && now.TryGetValue("line", out reportedLine) && reportedLine is string;
-    UpdateGlobalKeys(connected && !hiddenToTray);
     object skin, appearance;
     if (connected && now.TryGetValue("skin", out skin)) {
       now.TryGetValue("replyTheme", out appearance);
@@ -813,10 +742,11 @@ partial class Pet {
         box.Say(line, 120, choices as System.Collections.IEnumerable ?? new string[0]);
         if (displayedQuestion != null) box.LimitAnswer();
       } else if (PrepareBubble(line)) {
-        object detail, cards;
+        object detail, cards, undos;
         now.TryGetValue("detailId", out detail);
         now.TryGetValue("cards", out cards);
-        box.ShowReply(line, ReplySeconds(line), null, detail as string, cards);
+        now.TryGetValue("undos", out undos);
+        box.ShowReply(line, ReplySeconds(line), null, detail as string, cards, undos);
         bubbleLine = id;
       }
     }
@@ -842,6 +772,8 @@ partial class Pet {
 
   static double ReplySeconds(string text) { return Math.Min(20, Math.Max(2, text.Length * 0.125)); }
 
+  void KeyActivity() { if (box != null) box.UserKey(); }
+
   bool PrepareBubble(string text) {
     if (lifetime != PetLifetime.Running || string.IsNullOrEmpty(text)) return false;
     OpenPet();
@@ -860,45 +792,41 @@ partial class Pet {
 
   /// A held key waits on one request instead of asking on a timer: the host answers with the next line
   /// (or after about 25 seconds), then the next request starts at once.
-  void StartPetWait() {
-    int generation = ++petWaitGeneration;
-    waitingForPet = true;
-    long after = Math.Max(lineId, petWaitSeen);
+  void PollTick() { box.Tick(state == "listening" || readingLine); ReadKeys(true); ReadGestures(true); UpdateParking(); PollPet(); }
+  void PollPet() {
+    if (capture != null && capture.Listening) { if (!waitingForPet) StartPetWait(); return; }
+    if (waitingForPet && petWaitLong) CancelPetWait();
+    if (!waitingForPet) StartPetQuery(false);
+  }
+  void StartPetWait() { StartPetQuery(true); }
+  void StartPetQuery(bool holdWait) {
+    int generation = ++petWaitGeneration; waitingForPet = true; petWaitLong = holdWait;
+    string path = "/pet";
+    if (holdWait) { long after = Math.Max(lineId, petWaitSeen); path += "?after=" + (after < 0 ? 0 : after); }
     HttpWebRequest request;
-    try {
-      request = (HttpWebRequest)WebRequest.Create(api + "/pet?after=" + (after < 0 ? 0 : after));
-    } catch { waitingForPet = false; return; }
-    request.Proxy = null; request.Method = "GET";
-    request.Timeout = request.ReadWriteTimeout = 30000;
-    petWait = request;
+    try { request = (HttpWebRequest)WebRequest.Create(api + path); }
+    catch { waitingForPet = false; petWaitLong = false; return; }
+    request.Proxy = null; request.Method = "GET"; request.Timeout = request.ReadWriteTimeout = holdWait ? 30000 : 1500; petWait = request;
     ThreadPool.QueueUserWorkItem(delegate {
       Dictionary<string, object> answer = null;
       try {
         using (WebResponse response = request.GetResponse())
-        using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8)) {
+        using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
           answer = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
-        }
       } catch { }
       finally { if (Object.ReferenceEquals(petWait, request)) petWait = null; }
       if (window.Dispatcher.HasShutdownStarted) return;
       window.Dispatcher.BeginInvoke(new Action(delegate {
         if (generation != petWaitGeneration) return;
         object seen;
-        if (answer != null && answer.TryGetValue("lineId", out seen)) {
-          long id = Convert.ToInt64(seen);
-          if (id > petWaitSeen) petWaitSeen = id;
-        }
-        waitingForPet = false;
-        Heard(answer);
-        if (lifetime == PetLifetime.Running && capture != null && capture.Listening) StartPetWait();
+        if (answer != null && answer.TryGetValue("lineId", out seen)) { long id = Convert.ToInt64(seen); if (id > petWaitSeen) petWaitSeen = id; }
+        waitingForPet = false; petWaitLong = false; Heard(answer);
+        if (holdWait && lifetime == PetLifetime.Running && capture != null && capture.Listening) StartPetWait();
       }));
     });
   }
-
-  /// Ends the request that is waiting: letting go, losing the service or quitting leaves no thread behind.
   void CancelPetWait() {
-    petWaitGeneration++;
-    waitingForPet = false;
+    petWaitGeneration++; waitingForPet = false; petWaitLong = false;
     HttpWebRequest request = petWait; petWait = null;
     if (request != null) { try { request.Abort(); } catch { } }
   }

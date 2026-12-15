@@ -120,7 +120,7 @@ class ConversationHistoryTest {
         seed(dir, JSONArray().put(line("source", "整理卡片")))
         val conversation = open(dir, runEngine = { _, _ -> })
         var previewed: List<Pair<String, String>> = emptyList()
-        conversation.onReplyPreview = { _, _, _, cards -> previewed = cards.map { it.title to it.href } }
+        conversation.onReplyPreview = { _, _, _, cards, _ -> previewed = cards.map { it.title to it.href } }
         val cards = listOf(CardLinks.Link("甲", "#card=one"), CardLinks.Link("乙", "#card=two"))
         assertTrue(conversation.acceptStandingReply("cards-preview", "摘要 [甲](#card=one)", "口播", 2,
             "正文 [乙](#card=two) 和 [丙](#card=three)", cards = cards))
@@ -143,6 +143,25 @@ class ConversationHistoryTest {
         assertEquals("正文只写卡片名甲，和甲", plain.getString("content"))
         val reopenedPlain = assistantRow(JSONArray(open(dir).historyJson()), "workspace-result-cards-from-name-only")
         assertFalse(reopenedPlain.has("cards"))
+    }
+
+    @Test fun replyUndoEntriesPersistOnceAndReadBack() {
+        val dir = temp.newFolder()
+        seed(dir, JSONArray().put(line("source", "改短这一段")))
+        val conversation = open(dir, runEngine = { _, _ -> })
+        val revision = "a".repeat(64)
+        val undo = CardLinks.Undo("报告", "#card=card-one", revision)
+        assertTrue(conversation.acceptStandingReply("undo-preview", "摘要", "口播", 2, "正文",
+            undos = listOf(undo, CardLinks.Undo("重复名", "#card=card-one", revision))))
+        val row = JSONArray(conversation.historyJson()).getJSONObject(1)
+        val undos = row.getJSONArray("undos")
+        assertEquals(1, undos.length())
+        assertEquals("报告", undos.getJSONObject(0).getString("title"))
+        assertEquals("#card=card-one", undos.getJSONObject(0).getString("href"))
+        assertEquals(revision, undos.getJSONObject(0).getString("revision"))
+        val reopened = JSONArray(open(dir).historyJson()).getJSONObject(1).getJSONArray("undos")
+        assertEquals(1, reopened.length())
+        assertEquals(revision, reopened.getJSONObject(0).getString("revision"))
     }
 
     @Test fun replyCardsComeFromToolReceiptsWithinOneTurn() {
@@ -980,7 +999,10 @@ class ConversationHistoryTest {
                 .put("messageId", reply.getString("id")).put("pageInstanceId", "page-a")
             assertFalse(conversation.acknowledgeChatRender(JSONObject(identity.toString()).put("contentDigest", "0".repeat(64)).toString()))
             assertFalse(conversation.acknowledgeChatRender(JSONObject(identity.toString()).put("pageInstanceId", "unknown-page").toString()))
-            assertTrue(conversation.acknowledgeChatRender(identity.toString()))
+            assertTrue("docs/logging/diagnostics/README.md RA03: the exact page and message version is accepted",
+                conversation.acknowledgeChatRender(identity.toString()))
+            assertTrue("docs/logging/diagnostics/README.md RA03: retrying the same page and message version returns the stored receipt",
+                conversation.acknowledgeChatRender(identity.toString()))
             val trace = log.readTrace(identity.getString("originMessageId"))
             assertEquals(1, (0 until trace.length()).count { trace.getJSONObject(it).getString("eventType") == "conversation.rendered" })
             assertTrue(conversation.chatPageState(JSONObject().put("pageInstanceId", "page-a").put("visible", false).put("subscribed", true).toString()))

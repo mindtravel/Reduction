@@ -13,11 +13,84 @@ export const pendingLifecycleWrites = () => cardWriteQueue.lifecycle();
 export const runCardWrite = (key,input,expectedScope) => cardWriteQueue.run(key,input,expectedScope);
 export const forgetCardWrite = (key,request) => cardWriteQueue.forget(key,request);
 
-export function readEditorSnapshot(cardId) {
+/** The one browser entry for undo: the open-card button and reply entry both call this. */
+export function undoCardChange(cardId, revision, content) {
+  const request = {cardId, revision, operationId: crypto.randomUUID()};
+  if (content !== undefined) request.content = content;
   try {
-    const value = JSON.parse(callBridge('cardEditorSnapshot', cardId));
+    const raw = callBridge('undoCard', JSON.stringify(request));
+    return raw ? JSON.parse(raw) : {status:'unavailable'};
+  } catch {
+    return {status:'unavailable'};
+  }
+}
+
+const revisionPattern = /^[0-9a-f]{64}$/;
+const snapshots = new Map();
+
+function parseSnapshot(cardId, raw) {
+  try {
+    const value = JSON.parse(raw);
     if (value?.cardId === cardId && typeof value.content === 'string' &&
-        typeof value.path === 'string' && /^[0-9a-f]{64}$/.test(value.scope) && /^[0-9a-f]{64}$/.test(value.revision)) return value;
-  } catch { /* Keep the recorded baseline until the host is available. */ }
+        (value.display === undefined || typeof value.display === 'string') &&
+        typeof value.path === 'string' && revisionPattern.test(value.scope) &&
+        revisionPattern.test(value.revision)) return value;
+  } catch { /* An unavailable or damaged answer is not a card version. */ }
   return null;
+}
+
+/** One stored version with its raw body and optional phone display body. */
+export function cardSnapshot(cardId) {
+  return snapshots.get(cardId) ?? null;
+}
+
+export function rememberCardSnapshot(snapshot) {
+  const entry = {...snapshot, display: typeof snapshot.display === 'string' ? snapshot.display : null, stale: false};
+  snapshots.set(snapshot.cardId, entry);
+  return entry;
+}
+
+function phoneDisplay() {
+  return typeof document !== 'undefined' && !document.documentElement.classList.contains('desktop-client') &&
+    typeof window?.Android?.readCardForPhone === 'function';
+}
+
+export function needsCardDisplay(cardId) {
+  return phoneDisplay() && snapshots.get(cardId)?.display == null;
+}
+
+export function markAllCardsStale() {
+  for (const entry of snapshots.values()) entry.stale = true;
+}
+
+export function forgetCardSnapshot(cardId) {
+  snapshots.delete(cardId);
+}
+
+/** Reads one versioned snapshot from the host, with the phone display body when asked. */
+export function fetchCardSnapshot(cardId, {display = false} = {}) {
+  let value = null;
+  if (display && phoneDisplay()) {
+    try { value = parseSnapshot(cardId, callBridge('readCardForPhone', cardId)); }
+    catch { /* Fall through to the raw snapshot below. */ }
+  }
+  if (!value) {
+    try { value = parseSnapshot(cardId, callBridge('cardEditorSnapshot', cardId)); }
+    catch { value = null; }
+  }
+  if (!value) { const current = snapshots.get(cardId); if (current) current.stale = true; return null; }
+  return rememberCardSnapshot(value);
+}
+
+/** Host notifications: empty string invalidates all cards; otherwise an object of ID to version. */
+export function decodeCardChanges(payload) {
+  if (payload === '') return {all: true, revisions: new Map()};
+  const value = JSON.parse(payload);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid card changes');
+  const revisions = new Map();
+  for (const [id, revision] of Object.entries(value)) {
+    if (typeof revision !== 'string') throw new TypeError('Invalid card revision');
+    revisions.set(id, revision);
+  }
+  return {all: false, revisions};
 }

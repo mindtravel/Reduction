@@ -43,13 +43,15 @@ document.addEventListener('DOMContentLoaded', () => {
   body.append(title,actions,notice,content);page.replaceChildren(header,body);
   const taskStates=[['succeeded','成功','done'],['inProgress','进行中','running'],['waiting','等你','review'],['interrupted','中断','failed']];
   let screen='tasks',space,offset=0,revision=0,timer,last='';
+  let directoryReading=false,directoryAgain=false,directoryWaiters=[];
+  let wakeWaiting=false,wakeTasks=false,deferredDirectory=false,deferredReconnect=false;
   let nativeQuery=null;
   let folderTaskView=false,folderTasksReturnFocus=null;
   let waitingData=null,waitingFocus=null;
   let waitingEntries=new Map();
   const waitingDrafts=new Map(), waitingStatus=new Map(), waitingFull=new Map();
   const { api, workspaceArgs } = createWorkspaceClient(desktop);
-  let folderRows=new Map(), folderRowsRevision=0;
+  let folderRows=new Map();
   let allTasks=null;
   const allTasksRow=desktop?make('div',undefined,'directory-row directory-workspace all-tasks-row'):null;
   if(allTasksRow){
@@ -75,44 +77,92 @@ document.addEventListener('DOMContentLoaded', () => {
     el.append(dot,String(value));
     return el;
   }
+  const metricValue = (counts, key) => folderCount(counts?.[key]) ? counts[key] : 0;
+  function metricElement(counts, allowQuestions, [key, label, color]) {
+    const value = metricValue(counts, key);
+    const count = taskCount(key, label, color, value, 'directory-task-count');
+    if (!(allowQuestions && key === 'waiting' && value > 0)) return count;
+    const entry = make('button', undefined, count.className + ' waiting-entry');
+    entry.type = 'button';
+    entry.dataset.taskCount = key;
+    entry.setAttribute('aria-label', '等你回答 ' + value + ' 个问题');
+    entry.append(...count.childNodes);
+    entry.onclick = event => {
+      event.stopPropagation();
+      openWaitingQuestions();
+    };
+    return entry;
+  }
   function taskMetrics(counts, allowQuestions) {
     const metrics = make('span', undefined, 'directory-task-counts');
-    for (const [key, label, color] of taskStates) {
-      const value = folderCount(counts?.[key]) ? counts[key] : 0;
-      const count = taskCount(key, label, color, value, 'directory-task-count');
+    for (const state of taskStates) metrics.append(metricElement(counts, allowQuestions, state));
+    return metrics;
+  }
+  function setMetricText(element, value) {
+    const text = String(value);
+    const node = [...element.childNodes].find(child => child.nodeType === 3);
+    if (node) { if (node.textContent !== text) node.textContent = text; }
+    else element.append(text);
+  }
+  function metricsShapeMatches(metrics, counts, allowQuestions) {
+    if (!metrics || metrics.children.length !== taskStates.length) return false;
+    return taskStates.every(([key], index) => {
+      const node = metrics.children[index];
+      return node.dataset.taskCount === key &&
+        node.classList.contains('directory-task-count') &&
+        (node.tagName === 'BUTTON') === Boolean(allowQuestions && key === 'waiting' && metricValue(counts, key) > 0);
+    });
+  }
+  function syncTaskMetrics(container, counts, allowQuestions) {
+    const metrics = container.querySelector(':scope > .directory-task-counts');
+    if (!metricsShapeMatches(metrics, counts, allowQuestions)) {
+      const next = taskMetrics(counts, allowQuestions);
+      if (metrics) metrics.replaceWith(next);
+      else container.append(next);
+      return next;
+    }
+    for (const [key] of taskStates) {
+      const value = metricValue(counts, key);
+      const node = metrics.querySelector(':scope > [data-task-count="' + key + '"]');
+      setMetricText(node, value);
       if (allowQuestions && key === 'waiting' && value > 0) {
-        const entry = make('button', undefined, count.className + ' waiting-entry');
-        entry.type = 'button';
-        entry.dataset.taskCount = key;
-        entry.setAttribute('aria-label', '等你回答 ' + value + ' 个问题');
-        entry.append(...count.childNodes);
-        entry.onclick = event => {
-          event.stopPropagation();
-          openWaitingQuestions();
-        };
-        metrics.append(entry);
-      } else {
-        metrics.append(count);
+        const label = '等你回答 ' + value + ' 个问题';
+        if (node.getAttribute('aria-label') !== label) node.setAttribute('aria-label', label);
       }
     }
     return metrics;
+  }
+  function updateFolderBadge(meta, workspace) {
+    const metrics = meta.querySelector(':scope > .directory-task-counts');
+    if (hasFourCounts(workspace.taskCounts)) {
+      if (metrics) { syncTaskMetrics(meta, workspace.taskCounts, false); return; }
+      const next = taskMetrics(workspace.taskCounts, false);
+      const unknown = meta.querySelector(':scope > .directory-unknown');
+      if (unknown) unknown.replaceWith(next);
+      else meta.append(next);
+    } else if (workspace.bound && metrics) {
+      metrics.replaceWith(make('span', '任务数未知', 'directory-unknown'));
+    }
   }
 
   function renderAllTasks(row) {
     allTasks=row || null;
     if(!allTasksRow)return;
     allTasksRow.hidden=!row;
-    allTasksRow.replaceChildren();
-    if(!row)return;
+    if(!row){allTasksRow.replaceChildren();delete allTasksRow.dataset.name;return;}
     const name=row.name || '全部任务';
     allTasksRow.setAttribute('aria-label',name);
+    const meta=allTasksRow.querySelector(':scope > .directory-workspace-meta');
+    if(meta && allTasksRow.dataset.name===name){ syncTaskMetrics(meta,row.taskCounts,true); return; }
+    allTasksRow.replaceChildren();
+    allTasksRow.dataset.name=name;
     allTasksRow.append(make('span',name,'directory-label'));
-    const meta=make('span',undefined,'directory-workspace-meta');
-    meta.append(taskMetrics(row.taskCounts, true));
+    const nextMeta=make('span',undefined,'directory-workspace-meta');
+    nextMeta.append(taskMetrics(row.taskCounts, true));
     const manage=make('button','管理','directory-manage');manage.type='button';
     manage.onclick=event=>{event.stopPropagation();openFolderManagement(row,manage);};
-    meta.append(manage);
-    allTasksRow.append(meta);
+    nextMeta.append(manage);
+    allTasksRow.append(nextMeta);
   }
   // A folder under the single-store harness has permissions only; its 管理 opens those settings,
   // while task management stays behind 全部任务.
@@ -157,37 +207,71 @@ document.addEventListener('DOMContentLoaded', () => {
     decorate:(name,row)=>decorateFolderRow(name,row)
   });
   if(desktop)registerFolderAdder(()=>window.dispatchEvent(new Event('new-workspace')));
+  const workspaceStructure = workspace => JSON.stringify([workspace.id,workspace.project,workspace.name,
+    workspace.bound,workspace.folderOnly,workspace.available,workspace.writable,workspace.access]);
+  function folderRowsStructureChanged(before,after){
+    if(before.size!==after.size)return true;
+    for(const [name,row] of after){
+      const previous=before.get(name);
+      if(!previous || workspaceStructure(previous)!==workspaceStructure(row))return true;
+    }
+    return false;
+  }
+  function updateFolderBadges(){
+    for(const workspace of folderRows.values()){
+      if(workspace.folderOnly)continue;
+      const folder=[...document.querySelectorAll('#cardList .card-folder')]
+        .find(element=>element.dataset.folderWorkspace===workspace.id);
+      const meta=folder?.querySelector('.directory-workspace-meta');
+      if(meta)updateFolderBadge(meta,workspace);
+    }
+  }
   async function refreshFolderRows(){
     if(!desktop)return null;
-    const seq=++folderRowsRevision;
+    if(directoryReading){
+      directoryAgain=true;
+      return new Promise(resolve=>directoryWaiters.push(resolve));
+    }
+    directoryReading=true;
+    let result=null;
     try{
-      const rows=await api('directory');
-      if(seq!==folderRowsRevision)return null;
-      const next=new Map();
-      let nextAllTasks=null;
-      for(const row of Array.isArray(rows)?rows:[]){
-        const project=row.project || row.id;
-        if(!project || project==='personal')continue;
-        if(row.allTasks){
-          nextAllTasks={...row,id:project,project,name:row.name||'全部任务',
-            bound:Boolean(row.scope),
-            taskCounts:row.taskCounts && typeof row.taskCounts==='object'?row.taskCounts:null};
-          continue;
+      do{
+        directoryAgain=false;
+        const rows=await api('directory');
+        const next=new Map();
+        let nextAllTasks=null;
+        for(const row of Array.isArray(rows)?rows:[]){
+          const project=row.project || row.id;
+          if(!project || project==='personal')continue;
+          if(row.allTasks){
+            nextAllTasks={...row,id:project,project,name:row.name||'全部任务',
+              bound:Boolean(row.scope),
+              taskCounts:row.taskCounts && typeof row.taskCounts==='object'?row.taskCounts:null};
+            continue;
+          }
+          if(row.protocol!=='superagent-workspace-v1' && !row.bound)continue;
+          const name=row.name || row.id || project;
+          if(!name || name.includes('/'))continue;
+          next.set(name,{...row,id:project,project,name,
+            bound:row.protocol==='superagent-workspace-v1'?Boolean(row.scope):Boolean(row.bound),
+            folderOnly:row.folderOnly===true,
+            available:row.available!==false,
+            taskCounts:row.taskCounts && typeof row.taskCounts==='object'?row.taskCounts:null});
         }
-        if(row.protocol!=='superagent-workspace-v1' && !row.bound)continue;
-        const name=row.name || row.id || project;
-        if(!name || name.includes('/'))continue;
-        next.set(name,{...row,id:project,project,name,
-          bound:row.protocol==='superagent-workspace-v1'?Boolean(row.scope):Boolean(row.bound),
-          folderOnly:row.folderOnly===true,
-          available:row.available!==false,
-          taskCounts:row.taskCounts && typeof row.taskCounts==='object'?row.taskCounts:null});
-      }
-      folderRows=next;
-      renderAllTasks(nextAllTasks);
-      notifyFolderRowsChanged();
-      return nextAllTasks;
-    }catch(_){return null;/* keep the rows drawn before when the host cannot answer */}
+        const structural=folderRowsStructureChanged(folderRows,next);
+        folderRows=next;
+        renderAllTasks(nextAllTasks);
+        if(structural)notifyFolderRowsChanged();
+        else updateFolderBadges();
+        result=nextAllTasks;
+      }while(directoryAgain);
+    }catch(_){/* keep the rows drawn before when the host cannot answer */}
+    finally{
+      directoryReading=false;
+      const waiters=directoryWaiters;directoryWaiters=[];
+      for(const resolve of waiters)resolve(result);
+    }
+    return result;
   }
   const display=s=>s.allTasks?(s.name || '全部任务'):(s.id || '历史未归属');
   const showError=e=>notice.textContent=e.message;
@@ -213,6 +297,7 @@ document.addEventListener('DOMContentLoaded', () => {
     panel.classList.add('hidden');
     go('tasks');
     returnFocus?.focus({preventScroll:true});
+    if(desktop)refreshFolderRows();
   }
 
   // The 等你 entry opens the same task panel as a waiting-question list. It is one form per
@@ -297,9 +382,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   async function refreshWaiting() {
     if(screen!=='waiting' || !space)return;
-    if(document.hidden || !panel.getClientRects().length)return;
-    if(fetching==='waiting')return;
-    fetching='waiting';
+    if(document.hidden || !panel.getClientRects().length){wakeWaiting=true;return;}
+    if(fetching==='waiting'){wakeWaiting=true;return;}
+    fetching='waiting';wakeWaiting=false;
     const seq=++revision;
     try {
       // One directory read returns the row's number and this list from the same snapshot.
@@ -327,11 +412,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }catch(e){
       if(seq===revision)showError(e);
     }finally{
-      if(seq===revision)fetching='';
+      if(seq===revision){
+        fetching='';
+        if(wakeWaiting && screen==='waiting' && !document.hidden && panel.getClientRects().length){
+          wakeWaiting=false;queueMicrotask(()=>refreshWaiting());
+        }
+      }
     }
   }
   window.addEventListener('workspace-bindings-saved',()=>{
-    refreshFolderRows();
+    if(document.hidden)deferredDirectory=true;
+    else refreshFolderRows();
   });
   new IntersectionObserver(entries=>{
     clearInterval(timer);
@@ -374,11 +465,11 @@ document.addEventListener('DOMContentLoaded', () => {
   async function refresh(){
     if(screen==='waiting')return refreshWaiting();
     if(screen!=='tasks' || !space)return;
-    if(document.hidden || !panel.getClientRects().length)return;
+    if(document.hidden || !panel.getClientRects().length){wakeTasks=true;return;}
     const binding=space;
     const keyForRequest=JSON.stringify([screen,binding.id,binding.scope,offset,nativeQuery]);
-    if(fetching===keyForRequest)return;
-    fetching=keyForRequest;
+    if(fetching===keyForRequest){wakeTasks=true;return;}
+    fetching=keyForRequest;wakeTasks=false;
     const seq=++revision;
     try {
       const data=await api('tasks',workspaceArgs(binding,{query:nativeQuery,offset}));
@@ -398,20 +489,38 @@ document.addEventListener('DOMContentLoaded', () => {
     }catch(e){
       if(seq===revision)showError(e);
     }finally{
-      if(seq===revision){fetching='';page.removeAttribute('aria-busy');}
+      if(seq===revision){
+        fetching='';page.removeAttribute('aria-busy');
+        if(wakeTasks && screen==='tasks' && !document.hidden && panel.getClientRects().length){
+          wakeTasks=false;queueMicrotask(()=>refresh());
+        }
+      }
     }
   }
-  window.addEventListener('reduction-tasks-changed', () => {
-    if (document.hidden) return;
-    if (screen === 'waiting') { refreshWaiting(); return; }
+  function checkReconnect(){
+    if(document.hidden){deferredReconnect=true;return;}
+    if(screen==='waiting' && folderTaskView){refreshWaiting();return;}
     refreshFolderRows();
-    last='';
-    refresh();
+    if(screen==='tasks' && folderTaskView && panel.getClientRects().length)refresh();
+  }
+  function onShown(){
+    if(deferredReconnect){deferredReconnect=false;deferredDirectory=false;checkReconnect();return;}
+    if(!folderTaskView){deferredDirectory=false;refreshFolderRows();return;}
+    if(screen==='waiting'){deferredDirectory=false;refreshWaiting();return;}
+    if(deferredDirectory){deferredDirectory=false;refreshFolderRows();}
+    if(screen==='tasks')refresh();
+  }
+  window.addEventListener('reduction-tasks-changed', () => {
+    if(document.hidden){deferredDirectory=true;wakeWaiting=true;wakeTasks=true;return;}
+    if(screen==='waiting' && folderTaskView){refreshWaiting();return;}
+    if(screen==='tasks' && folderTaskView && panel.getClientRects().length){refresh();return;}
+    refreshFolderRows();
   });
   if (desktop) window.addEventListener('reduction-task-harness-changed', () => {
     space=undefined;last='';
-    refreshFolderRows();
+    if(document.hidden)deferredDirectory=true;else refreshFolderRows();
   });
+  if (desktop) window.addEventListener('reduction-desktop-reconnected', checkReconnect);
   workspaceMentions(()=>api('directory'),showTextMode);
   if(desktop){
     refreshFolderRows();
@@ -419,6 +528,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if(folderTaskView)closeFolderTasks();else panel.classList.add('hidden');
     });
     document.getElementById('tabStream')?.addEventListener('click',()=>{panel.classList.add('hidden');});
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshFolderRows();});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)onShown();});
   }
 });

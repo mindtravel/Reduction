@@ -16,18 +16,35 @@ const labels = {
   V06: '识别失败，清空暂定文字并提示原因'
 };
 const input = '#textInput';
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function installHost({settings, activity}) {
   const ledger = 'fixture.realtimeHistory';
   if (!localStorage.getItem(ledger)) localStorage.setItem(ledger, '[]');
-  window.realtimeFixture = {submissions: [], seq: 0, bridgeCalls: 0};
-  function append(text) {
+  window.realtimeFixture = {submissions: [], seq: 0, bridgeCalls: 0, holdReplies: false, queued: []};
+  function emit(fn, args, extra = {}) {
+    const event = {fn, args, ...extra};
+    if (window.ReductionChatStream?.applyEvent) window.ReductionChatStream.applyEvent(event);
+    else window.Native[fn](...args);
+  }
+  function replyNow(item) {
+    emit('onReplyBegin', [item.id, item.text], {originMessageId: item.origin});
+    emit('onChatDone', [item.id, '收到']);
+  }
+  window.realtimeFixture.flushReplies = () => {
+    for (const item of window.realtimeFixture.queued.splice(0)) replyNow(item);
+  };
+  function append(submission, text) {
     const lines = JSON.parse(localStorage.getItem(ledger));
-    const id = 'turn-' + (++window.realtimeFixture.seq);
-    lines.push({id, at: lines.length + 1, role: 'user', content: text});
+    const seq = ++window.realtimeFixture.seq;
+    const lineId = 'line-' + seq;
+    const replyId = 'turn-' + seq;
+    lines.push({id: lineId, at: lines.length + 1, role: 'user', content: text});
     localStorage.setItem(ledger, JSON.stringify(lines));
-    window.Native.onReplyBegin(id, text);
-    window.Native.onChatDone(id, '收到');
+    if (submission) emit('onUserMessageAccepted', [submission, lineId]);
+    const item = {id: replyId, text, origin: lineId};
+    if (window.realtimeFixture.holdReplies) window.realtimeFixture.queued.push(item);
+    else replyNow(item);
   }
   const android = {
     loadSettings: () => JSON.stringify(settings),
@@ -42,7 +59,7 @@ function installHost({settings, activity}) {
     getAppInfo: () => '',
     submitVoice(id, text) {
       window.realtimeFixture.submissions.push({id, text});
-      append(text);
+      append(id, text);
       return true;
     }
   };
@@ -343,6 +360,47 @@ try {
   await page.evaluate(({micId}) => window.Native.onCaptureText(micId, 'submission-mic', '按麦克风结束'), {micId});
   await page.waitForFunction(() => window.realtimeFixture.submissions.length === 1, {timeout: 15000});
   assert.deepEqual(await submissions(), [{id: 'submission-mic', text: '按麦克风结束'}], pending + ': the microphone button ends and sends');
+  await scenario('release-clears-tentative-and-shows-own-message-before-reply', {width: 1050, height: 780});
+  await page.evaluate(() => {
+    window.Native.onReplyBegin('previous-reply', '上一轮问题');
+    window.Native.onChatToken('previous-reply', '正在回答');
+    window.realtimeFixture.holdReplies = true;
+  });
+  await start();
+  await partial('我们讨论报销单。', '这一段');
+  observe('V01', await state());
+  await partial('我们讨论报销单。下一句。', '');
+  observe('V03', await state());
+  const releaseId = await draft();
+  await page.evaluate(async () => (await import('/js/features/voice/voice.js')).endRecording());
+  assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});
+  assert.deepEqual(await rows(), ['上一轮问题'], pending + ': tentative words are not sent as the final message');
+  const firstFrame = await page.evaluate(({id}) => new Promise(resolve => {
+    const started = performance.now();
+    window.Native.onCaptureText(id, 'submission-release', '我们讨论报销单。下一句。');
+    requestAnimationFrame(() => resolve(performance.now() - started));
+  }), {id: releaseId});
+  assert.ok(firstFrame < 100, pending + ': own voice message must be on screen within 100 ms: ' + firstFrame);
+  await page.waitForFunction(() => window.realtimeFixture.submissions.length === 1, {timeout: 15000});
+  await page.waitForSelector('.msg-row.user [data-received]');
+  assert.deepEqual(await rows(), ['上一轮问题', '我们讨论报销单。下一句。'], pending + ': own message shows while the previous reply is still running');
+  assert.equal(await page.evaluate(async () => (await import('/js/core/state.js')).state.busy), true,
+    pending + ': previous reply remains active until it finishes');
+  observe('V04', await state());
+  assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});
+  await page.evaluate(() => {
+    window.Native.onChatDone('previous-reply', '上一轮回答');
+    window.realtimeFixture.flushReplies();
+  });
+  await page.waitForFunction(() => window.realtimeFixture.submissions.length === 1);
+  await delay(50);
+  assert.deepEqual(await rows(), ['上一轮问题', '我们讨论报销单。下一句。'], pending + ': queued reply reuses the same own message');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('fixture.realtimeHistory')).filter(row => row.role === 'user').length), 1,
+    pending + ': the final message is saved once');
+  await noRecognisingText('after the released message');
+  assert.deepEqual(page.previewErrors, []);
+  traces.push(scene.trace);
+
   await scenario('narrow-bottom-row-stays-one-line-without-overflow', {width: 390, height: 844});
   const narrowIdle = await frame();
   await start();

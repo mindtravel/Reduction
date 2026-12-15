@@ -85,6 +85,14 @@ window.Native = bindNativeEvents({
     chat.handleMerged(id, text);
   },
 
+  onUserMessageEcho(submissionId, text) {
+    chat.handleUserMessageEcho(submissionId, text);
+  },
+
+  onUserMessageAccepted(submissionId, messageId) {
+    chat.handleUserMessageAccepted(submissionId, messageId);
+  },
+
   onChatToken(id, token) {
     chat.handleToken(id, token);
   },
@@ -134,8 +142,6 @@ window.Native = bindNativeEvents({
     ui.setUpdateState(state, version, progress);
   },
 
-  onCardConflictReview(id,text) { cards.conflictReviewed(id,text); },
-
   onTaskRead(id, payload) {
     window.dispatchEvent(new CustomEvent('reduction-task-read',{detail:{id,payload}}));
   },
@@ -149,6 +155,11 @@ window.Native = bindNativeEvents({
 
   onCardsChanged(name) {
     cards.onChanged(name);
+    if (!state.busy && state.messages.some(message => message.undos?.length)) {
+      state.messages = loadHistory();
+      refreshComposerHistory(state.messages);
+      ui.renderAll();
+    }
   },
 
   onAgentActivity(payload) {
@@ -167,7 +178,7 @@ window.Native = bindNativeEvents({
   onHistoryChanged() {
     composerHistoryChanged = true;
     if (state.busy) return;
-    state.messages = loadHistory();
+    chat.replaceHistory(loadHistory());
     refreshComposerHistory(state.messages);
     ui.renderAll();
   },
@@ -180,7 +191,7 @@ window.Native = bindNativeEvents({
   },
 
   onPcConnection(state) {
-    const connection = pc.refreshLibraryState(state);
+    const connection = pc.refreshAll(state);
     if (document.documentElement.classList.contains('desktop-client') ||
         connection === lastPcWorkspaceConnection ||
         ['connecting', 'checking'].includes(connection)) return;
@@ -219,6 +230,7 @@ window.Native = bindNativeEvents({
       return;
     }
     if (state.recording) voice.cancelRecording();
+    chat.handleSubmissionError(id);
     ui.toast(message || '出错了');
     ui.setStatus('');
   }
@@ -370,27 +382,22 @@ function moveHistory(direction) {
   return true;
 }
 
-function clearTextInput() {
-  textInput.value = '';
-  textInput.style.height = '';
-  textInput.style.overflowY = 'hidden';
-  ui.updateControls();
-}
-
 async function sendFromInput() {
-  const text = textInput.value;
-  const sending = chat.sendText(text);
-  if (!sending) return;
-  // Clear the box as soon as the message is drawn; the host answers later. The saved draft
-  // stays put until the host accepts, so a refusal can put the original words back.
-  clearTextInput();
-  if (await sending) {
-    composerDrafts.accepted();
-    composerHistoryChanged = true;
-    clearTextInput();
-  } else {
-    showInInput(composerDrafts.text);
-  }
+  if (state.loadingAttachments) return;
+  if (!composerDrafts.text.trim() && !state.pictures?.length) return;
+  const draft = composerDrafts.take();
+  showInInput(composerDrafts.text);
+  const sending = chat.sendText(draft.text, '', {
+    onRejected: attachments => {
+      if (!composerDrafts.matches(draft) || state.pictures?.length) return true;
+      composerDrafts.restore(draft);
+      pictures.restore(attachments);
+      showInInput(composerDrafts.text);
+      return false;
+    }
+  });
+  const accepted = await sending;
+  if (accepted) composerHistoryChanged = true;
   // The send button becomes disabled. Keep keyboard input on the next message.
   if (state.textMode && (document.activeElement === document.body || document.activeElement === ui.els.sendBtn)) {
     textInput.focus({preventScroll: true});
@@ -398,6 +405,13 @@ async function sendFromInput() {
 }
 
 ui.els.sendBtn.addEventListener('click', sendFromInput);
+document.addEventListener('click', (event) => {
+  const button = event.target instanceof Element ? event.target.closest('[data-retry-send]') : null;
+  if (!button) return;
+  const row = button.closest('.msg-row');
+  const index = row ? Array.from(ui.els.messages.children).indexOf(row) : -1;
+  if (index >= 0) chat.retryMessage(state.messages[index]);
+});
 
 document.addEventListener('click', (event) => {
   if (event.defaultPrevented || !(event.target instanceof Element)) return;
@@ -548,7 +562,7 @@ function init() {
 
   const pcConnection = callBridge('pcState');
   lastPcWorkspaceConnection = pcConnection;
-  pc.refreshLibraryState(pcConnection);
+  pc.refreshAll(pcConnection);
   ui.setUpdateState(callBridge('updateState'), callBridge('updateVersion'), 0);
 }
 

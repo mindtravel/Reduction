@@ -66,6 +66,14 @@ object ChatStreamRecoveryContract {
         val complete = snapshot(page)
         check(complete.isNull("active") && complete.isNull("playingId"))
         check(complete.getJSONArray("history").getJSONObject(3).getString("content") == content)
+        val followUp = AtomicReference(JSONArray().put(row("u1", "user", "first"))
+            .put(row("a1", "assistant", "done")).put(row("u2", "user", "second")).toString())
+        val followPage = PageLink({ followUp.get() })
+        followPage.onReplyBegin("r2", "second", "u2")
+        followUp.set(JSONArray(followUp.get()).put(row("u3", "user", "queued")).put(row("a2", "assistant", "late")).toString())
+        val during = snapshot(followPage).getJSONArray("history")
+        check(during.length() == 4) { "snapshot kept queued user message and hid active final text: $during" }
+        check(during.getJSONObject(3).getString("id") == "u3")
         for (abort in listOf(false, true)) {
             page.onAgentReplyBegin("retry", "uB")
             page.onChatToken("retry", "partial")

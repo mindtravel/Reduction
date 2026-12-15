@@ -38,14 +38,18 @@ class CardBridge(
     }
 
     /**
-     * The phone reads the same card body, but attachment and workspace assets become placeholders
-     * because their bytes live on the paired computer. Editing keeps using [read] and its raw source.
+     * The phone reads the same card body, and adds a display body where attachment and workspace
+     * assets become placeholders because their bytes live on the paired computer. [content] stays
+     * the raw source for editing and writing.
      */
     fun readForPhone(name: String): String {
         journal?.action("card.read", name)
-        val document = cards.openDocument(name)?.text.orEmpty()
-        if (document.isBlank()) return document
-        return PhoneCardAssets.present(cards.listAttachments(name), document).source
+        val id = runCatching { cards.resolve(name)?.id?.value }.getOrNull() ?: name
+        val raw = cards.cardEditorSnapshot(id)
+        if (raw.isEmpty()) return raw
+        val snapshot = org.json.JSONObject(raw)
+        snapshot.put("display", PhoneCardAssets.present(cards.listAttachments(id), snapshot.getString("content")).source)
+        return snapshot.toString()
     }
 
     /** An explicit tap on one attachment. Reports an unsupported protocol instead of faking a file. */
@@ -66,6 +70,9 @@ class CardBridge(
             "deleted" -> journal?.action("card.delete")
             "restored" -> journal?.action("card.restore")
         }
+    }
+    fun undoCard(request: String): String = cards.undoCard(request).also { result ->
+        if (org.json.JSONObject(result).optString("status") == "saved") journal?.action("card.undo")
     }
     fun resolveCardLink(reference: String): String = cards.resolveLink(reference)
     fun deleteCardFolder(request: String): String = cards.deleteFolderRequest(request)

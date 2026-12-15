@@ -31,7 +31,9 @@ internal static class WorkspaceCommand {
     const uint TokenAll = 0xF01FF;
     const int TokenGroups = 2, TokenDefaultDaclClass = 6, TokenIntegrityLevelClass = 25;
     const uint DisableMaxPrivilege = 0x01, LuaToken = 0x04, WriteRestricted = 0x08, SeGroupIntegrity = 0x20;
-    const uint LabelSecurityInformation = 0x00000010;
+    const uint DaclSecurityInformation = 0x00000004, LabelSecurityInformation = 0x00000010;
+    const uint TreeSecurityInfoSet = 0x00000001;
+    const int ProgressInvokeEveryObject = 2, ProgressEveryObjects = 128;
     const int SeFileObject = 1;
     const int WinWorldSid = 1;
     const uint GenericAll = 0x10000000, ReadControlRight = 0x00020000;
@@ -113,9 +115,11 @@ internal static class WorkspaceCommand {
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref TokenDefaultDacl info, int size);
     [DllImport("advapi32.dll", SetLastError=true, EntryPoint="SetTokenInformation")] static extern bool SetTokenInformationLabel(IntPtr token, int cls, ref SIDAndAttributes info, int size);
     [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern uint GetNamedSecurityInfoW(string name, int type, uint info, out IntPtr owner, out IntPtr group, out IntPtr dacl, out IntPtr sacl, out IntPtr securityDescriptor);
-    [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern uint SetNamedSecurityInfoW(string name, int type, uint info, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
+    delegate void ProgressCallback([MarshalAs(UnmanagedType.LPWStr)] string name, uint status, ref int invokeSetting, IntPtr args, [MarshalAs(UnmanagedType.Bool)] bool securitySet);
+    [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern uint TreeSetNamedSecurityInfoW(string name, int type, uint info, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl, uint action, ProgressCallback progress, int invoke, IntPtr args);
     [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool ConvertSecurityDescriptorToStringSecurityDescriptorW(IntPtr descriptor, uint revision, uint info, out IntPtr text, out uint length);
     [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, out uint length);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetSecurityDescriptorDacl(IntPtr descriptor, out bool present, out IntPtr dacl, out bool defaulted);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetSecurityDescriptorSacl(IntPtr descriptor, out bool present, out IntPtr sacl, out bool defaulted);
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool GetVolumeInformationW(string root, StringBuilder volume, int volumeSize, out uint serial, out uint maxComponent, out uint flags, StringBuilder fileSystem, int fileSystemSize);
     [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool LookupPrivilegeValue(string system, string name, out Luid luid);
@@ -372,6 +376,17 @@ internal static class WorkspaceCommand {
         string flags, sid;
         return LabelAce(path, out flags, out sid) && flags.IndexOf("ID", StringComparison.Ordinal) < 0;
     }
+    static void SetTreeSecurity(string path, uint info, IntPtr dacl, IntPtr sacl, string operation) {
+        int objects = 0;
+        ProgressCallback progress = delegate(string name, uint status, ref int invokeSetting, IntPtr args, bool securitySet) {
+            objects++;
+            if (objects == 1 || objects % ProgressEveryObjects == 0) WriteProgress(path, objects);
+        };
+        uint error = TreeSetNamedSecurityInfoW(path, SeFileObject, info, IntPtr.Zero, IntPtr.Zero, dacl, sacl,
+            TreeSecurityInfoSet, progress, ProgressInvokeEveryObject, IntPtr.Zero);
+        if (error != 0) throw new Win32Exception((int)error, operation);
+        WriteProgress(path, objects);
+    }
     static void SetLabel(string path, string sddl) {
         IntPtr descriptor; uint length;
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out descriptor, out length))
@@ -380,8 +395,7 @@ internal static class WorkspaceCommand {
             bool present; IntPtr sacl; bool defaulted;
             if (!GetSecurityDescriptorSacl(descriptor, out present, out sacl, out defaulted))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "GetSecurityDescriptorSacl");
-            uint error = SetNamedSecurityInfoW(path, SeFileObject, LabelSecurityInformation, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, present ? sacl : IntPtr.Zero);
-            if (error != 0) throw new Win32Exception((int)error, "SetNamedSecurityInfo(label)");
+            SetTreeSecurity(path, LabelSecurityInformation, IntPtr.Zero, present ? sacl : IntPtr.Zero, "TreeSetNamedSecurityInfo(label)");
         } finally { LocalFree(descriptor); }
     }
     static void RequireNtfs(string path) {
@@ -398,16 +412,6 @@ internal static class WorkspaceCommand {
     }
     static string LabelFailure(string path, string detail) {
         return "sandbox_write_denied root=" + path + " sid=" + SidFor(path) + " acl=" + AclEvidence(path, SidFor(path)) + " label=" + detail;
-    }
-    static bool EnsureLowLabel(string path) {
-        if (!Directory.Exists(path)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + path, path);
-        try {
-            if (HasLabel(path, "LW", false)) return false;
-            RequireNtfs(path);
-            SetLabel(path, "S:(ML;OICI;NW;;;LW)");
-            return true;
-        } catch (PrepareException) { throw; }
-        catch (Exception error) { throw new PrepareException("sandbox_write_denied", LabelFailure(path, error.Message), path); }
     }
     static void EnsureMediumLabel(string path) {
         try {
@@ -464,24 +468,51 @@ internal static class WorkspaceCommand {
         foreach (string child in Children(path))
             if (!IsReparse(child)) Revoke(child, sid);
     }
-    // Compare the exact rule the framework will persist. An Allow rule for Modify also
-    // carries Synchronize. Rewriting an unchanged inheritable rule walks the entire tree.
-    static void EnsureRule(string path, string sid, AccessControlType access, bool protect = false) {
-        var security = DirectoryAcl(path);
-        var desired = new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.Modify,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, access);
-        bool detach = protect && !security.AreAccessRulesProtected;
-        if (detach) security.SetAccessRuleProtection(true, true);
+    // Compare the exact rule the framework persists. An Allow rule for Modify also carries
+    // Synchronize. Rewriting an unchanged inheritable rule walks the entire tree.
+    static FileSystemAccessRule WritableRule(string sid) {
+        return new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.Modify,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow);
+    }
+    static bool SameRule(FileSystemAccessRule rule, FileSystemAccessRule desired) {
+        return rule.AccessControlType == desired.AccessControlType && rule.FileSystemRights == desired.FileSystemRights &&
+            rule.InheritanceFlags == desired.InheritanceFlags && rule.PropagationFlags == desired.PropagationFlags;
+    }
+    static bool WritableRootSatisfied(string path, string sid, out DirectorySecurity security) {
+        security = DirectoryAcl(path);
+        var desired = WritableRule(sid);
         var existing = security.GetAccessRules(true, false, typeof(SecurityIdentifier))
             .Cast<FileSystemAccessRule>().Where(rule => rule.IdentityReference.Equals(desired.IdentityReference)).ToList();
-        if (!detach && existing.Count == 1) {
-            var rule = existing[0];
-            if (rule.AccessControlType == desired.AccessControlType && rule.FileSystemRights == desired.FileSystemRights &&
-                rule.InheritanceFlags == desired.InheritanceFlags && rule.PropagationFlags == desired.PropagationFlags) return;
+        bool matched = existing.Count == 1 && SameRule(existing[0], desired);
+        if (!matched) {
+            foreach (var rule in existing) security.RemoveAccessRuleSpecific(rule);
+            security.AddAccessRule(desired);
         }
-        foreach (var rule in existing) security.RemoveAccessRuleSpecific(rule);
-        security.AddAccessRule(desired);
-        SaveDirectoryAcl(path, security);
+        return matched && HasLabel(path, "LW", false);
+    }
+    // One TreeSetNamedSecurityInfo pass sets the inheritable capability SID and Low label on the
+    // whole tree together, reporting per-object progress so a stalled helper can be detected.
+    static bool ApplyWritableRoot(string path, string sid, bool force) {
+        if (!Directory.Exists(path)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + path, path);
+        try {
+            DirectorySecurity security;
+            bool satisfied = WritableRootSatisfied(path, sid, out security);
+            if (satisfied && !force) return false;
+            string combined = security.GetSecurityDescriptorSddlForm(AccessControlSections.Access) + "S:(ML;OICI;NW;;;LW)";
+            IntPtr descriptor; uint length;
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(combined, 1, out descriptor, out length))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "ConvertStringSecurityDescriptorToSecurityDescriptor");
+            try {
+                bool present; IntPtr dacl, sacl; bool defaulted;
+                if (!GetSecurityDescriptorDacl(descriptor, out present, out dacl, out defaulted) || !present)
+                    throw new Win32Exception("The writable root security descriptor has no DACL");
+                if (!GetSecurityDescriptorSacl(descriptor, out present, out sacl, out defaulted))
+                    throw new Win32Exception("The writable root security descriptor has no label");
+                SetTreeSecurity(path, DaclSecurityInformation | LabelSecurityInformation, dacl, sacl, "TreeSetNamedSecurityInfo");
+            } finally { LocalFree(descriptor); }
+            return true;
+        } catch (PrepareException) { throw; }
+        catch (Exception error) { throw new PrepareException("sandbox_write_denied", LabelFailure(path, error.Message), path); }
     }
     static bool SameRights(FileSystemRights left, FileSystemRights right) {
         return (left & ~FileSystemRights.Synchronize) == (right & ~FileSystemRights.Synchronize);
@@ -570,15 +601,12 @@ internal static class WorkspaceCommand {
             SaveFileAcl(path, security);
         }
     }
-    static void ApplyAccess(Dictionary<string,string> accesses, HashSet<string> holes) {
-        // One restricted writable root keeps one inheritable Modify entry; a read-only or
-        // full-permission root keeps none. The root is never downgraded, so files and folders
-        // created below it inherit the SID.
+    static void RevokeReadRoots(Dictionary<string,string> accesses, HashSet<string> holes) {
+        // A read-only or full-permission root keeps no capability SID. Writable roots get their
+        // SID and Low label together in ApplyWritableRoot.
         foreach (var root in accesses.Keys.OrderBy(p => p.Split('\\').Length)) {
-            if (!Directory.Exists(root)) continue;
-            string sid = SidFor(root);
-            if (accesses[root] == "write") EnsureRule(root, sid, AccessControlType.Allow);
-            else Revoke(root, sid);
+            if (!Directory.Exists(root) || accesses[root] == "write") continue;
+            Revoke(root, SidFor(root));
         }
         // The shared protected-root list is the same on both platforms. Mask every application
         // path from the restricted token; a writable root may not be hidden by its own ancestor.
@@ -618,6 +646,7 @@ internal static class WorkspaceCommand {
         public List<Root> roots { get; set; }
         public List<string> privatePaths { get; set; }
         public List<string> verified { get; set; }
+        public List<string> pending { get; set; }
     }
     private sealed class LegacyManifest { public int schema { get; set; } public string workspace { get; set; } public Dictionary<string,int> grants { get; set; } }
     sealed class PrepareException : Exception {
@@ -945,8 +974,20 @@ internal static class WorkspaceCommand {
         } finally { CloseHandle(token); }
     }
 
-    static List<string> WritableSids(Request request, List<string> writable) {
-        Manifest manifest = !String.IsNullOrEmpty(request.stateRoot) ? ReadManifest(FullLocal(request.stateRoot)) : null;
+    static bool PendingPath(List<string> pending, string path) {
+        if (pending == null) return false;
+        foreach (string item in pending)
+            if (!String.IsNullOrEmpty(item) && (Within(path, item) || Within(item, path))) return true;
+        return false;
+    }
+    static void EnsureAuthorizationComplete(Manifest manifest, string cwd, List<string> writable) {
+        if (manifest == null || manifest.pending == null || manifest.pending.Count == 0) return;
+        foreach (string path in writable.Concat(new[] { cwd })) {
+            if (!PendingPath(manifest.pending, path)) continue;
+            throw new PrepareException("sandbox_write_denied", "Workspace authorization is still in progress: " + path, path);
+        }
+    }
+    static List<string> WritableSids(Request request, List<string> writable, Manifest manifest) {
         var sids = new List<string>();
         foreach (string path in writable) {
             string owner = path;
@@ -978,9 +1019,11 @@ internal static class WorkspaceCommand {
             environment = CommandEnvironment(request, scratch);
         } catch (PrepareException) { throw; }
         catch (Exception error) { throw new PrepareException("prepare_failed", error.Message); }
+        Manifest manifest = !String.IsNullOrEmpty(request.stateRoot) ? ReadManifest(FullLocal(request.stateRoot)) : null;
+        EnsureAuthorizationComplete(manifest, cwd, writable);
         IntPtr token = IntPtr.Zero;
         try {
-            if (!request.unrestricted) token = CreateTokenForSids(WritableSids(request, writable));
+            if (!request.unrestricted) token = CreateTokenForSids(WritableSids(request, writable, manifest));
             try {
                 return RunForward(token, cwd, argv, environment, request.timeoutMs);
             } catch (PrepareException) { throw; }
@@ -996,6 +1039,11 @@ internal static class WorkspaceCommand {
         var error = Console.OpenStandardError();
         error.Write(bytes, 0, bytes.Length);
         error.Flush();
+    }
+    static void WriteProgress(string root, int objects) {
+        var row = new Dictionary<string,object> { { "stage", "progress" }, { "objects", objects } };
+        if (!String.IsNullOrEmpty(root)) row["root"] = root;
+        WriteStderr(new JavaScriptSerializer().Serialize(row));
     }
     static int FailPrepare(PrepareException error) {
         var row = new Dictionary<string,object> { { "stage", "prepare" }, { "code", error.code }, { "message", error.Message } };
@@ -1091,6 +1139,13 @@ internal static class WorkspaceCommand {
         if (access == "read" || access == "write" || access == "full") return access;
         throw new PrepareException("invalid_request", "Unsupported workspace permission tier: " + (access ?? ""), path);
     }
+    static bool PreviouslyVerifiedWrite(string path, Manifest previous) {
+        if (previous == null || previous.roots == null || previous.verified == null) return false;
+        bool listed = previous.roots.Any(row => row != null && row.access == "write"
+            && String.Equals(row.path, path, StringComparison.OrdinalIgnoreCase));
+        bool verified = previous.verified.Any(item => String.Equals(item, path, StringComparison.OrdinalIgnoreCase));
+        return listed && verified && !PendingPath(previous.pending, path);
+    }
     static int Reconcile(Request request) {
         if (String.IsNullOrEmpty(request.stateRoot)) throw new PrepareException("invalid_request", "Reconciliation needs a state root");
         string state = FullLocal(request.stateRoot);
@@ -1113,12 +1168,27 @@ internal static class WorkspaceCommand {
         var holes = new HashSet<string>(privatePaths, StringComparer.OrdinalIgnoreCase);
         var previous = ReadManifest(state);
         var previousRoots = previous != null && previous.roots != null ? previous.roots : new List<Root>();
+        var previousPending = previous != null && previous.pending != null ? previous.pending : new List<string>();
+        // Record every root touched by this reconciliation as in progress before changing any
+        // security descriptor. A killed helper leaves the marker; the next reconcile then rewalks
+        // the whole tree instead of trusting the root entry alone.
+        var pending = new HashSet<string>(previousPending.Where(p => !String.IsNullOrEmpty(p)), StringComparer.OrdinalIgnoreCase);
+        foreach (var old in previousRoots) if (old != null && !String.IsNullOrEmpty(old.path)) pending.Add(old.path);
+        foreach (string path in accesses.Keys) pending.Add(path);
+        if (pending.Count > 0) {
+            WriteManifest(state, new Manifest { schema = 9, roots = previousRoots,
+                privatePaths = previous != null && previous.privatePaths != null ? previous.privatePaths : privatePaths,
+                verified = previous != null && previous.verified != null ? previous.verified : new List<string>(),
+                pending = pending.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList() });
+        }
+        var removed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var old in previousRoots)
-            if (old != null && !String.IsNullOrEmpty(old.path) && !accesses.ContainsKey(old.path)) Revoke(old.path, SidFor(old.path));
-        foreach (var old in previousRoots)
-            if (old != null && !String.IsNullOrEmpty(old.path) && !accesses.ContainsKey(old.path)
-                && PreviousHadLabel(old.path, previousRoots)) ClearExplicitLabel(old.path);
-        ApplyAccess(accesses, holes);
+            if (old != null && !String.IsNullOrEmpty(old.path) && !accesses.ContainsKey(old.path)) removed.Add(old.path);
+        foreach (string old in previousPending) if (!String.IsNullOrEmpty(old) && !accesses.ContainsKey(old)) removed.Add(old);
+        foreach (string old in removed) Revoke(old, SidFor(old));
+        foreach (string old in removed)
+            if (PreviousHadLabel(old, previousRoots) || previousPending.Any(p => String.Equals(p, old, StringComparison.OrdinalIgnoreCase)))
+                ClearExplicitLabel(old);
         // Prove each writable root once under the same Low integrity restricted token a command
         // will get. One failing root must not hide the others: verify every root, then report failures.
         var verified = new List<string>();
@@ -1127,14 +1197,16 @@ internal static class WorkspaceCommand {
         foreach (var root in roots.Where(row => row.access == "write")) {
             bool changed = false;
             try {
-                changed = EnsureLowLabel(root.path);
+                bool force = !PreviouslyVerifiedWrite(root.path, previous) || PendingPath(previousPending, root.path);
+                changed = ApplyWritableRoot(root.path, SidFor(root.path), force);
                 VerifyWritableRoot(root.path);
                 verified.Add(root.path);
             } catch (PrepareException failure) {
-                if (changed || PreviousHadLabel(root.path, previousRoots)) applied.Add(root.path);
+                if (changed || PreviousHadLabel(root.path, previousRoots) || PendingPath(previousPending, root.path)) applied.Add(root.path);
                 denied.Add(failure);
             }
         }
+        RevokeReadRoots(accesses, holes);
         if (denied.Count > 0) {
             var failed = new HashSet<string>(denied.Select(failure => failure.path).Where(path => !String.IsNullOrEmpty(path)),
                 StringComparer.OrdinalIgnoreCase);
@@ -1144,7 +1216,6 @@ internal static class WorkspaceCommand {
                 accesses.Remove(path);
             }
             roots.RemoveAll(row => row.access == "write" && failed.Contains(row.path));
-            ApplyAccess(accesses, holes);
         }
         foreach (var root in roots.Where(row => row.access != "write")) {
             if (!Directory.Exists(root.path)) continue;
@@ -1152,8 +1223,8 @@ internal static class WorkspaceCommand {
             else if (PreviousHadLabel(root.path, previousRoots)) ClearExplicitLabel(root.path);
         }
         ApplyGitProtection(roots, previous);
-        var manifest = new Manifest { schema = 8, roots = roots, privatePaths = privatePaths,
-            verified = verified };
+        var manifest = new Manifest { schema = 9, roots = roots, privatePaths = privatePaths,
+            verified = verified, pending = new List<string>() };
         WriteManifest(state, manifest);
         EnsureCardBin(state);
         if (denied.Count > 0) {

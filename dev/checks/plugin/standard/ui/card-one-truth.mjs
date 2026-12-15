@@ -1,0 +1,640 @@
+// One card, one truth: screen text and its revision move together; the library only checks
+// revisions and never merges. State diagram: docs/plugin/standard/cards/card-page-mode.md.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {openPreview} from '../../../support/browser/playwright-fixture.mjs';
+import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
+import {installPreviewCardWrites} from '../../../support/browser/card-write-fixture.mjs';
+import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
+import {installTaskPreviewFixture} from '../tasks/task-preview-fixture.mjs';
+
+const output = process.argv[2] ? path.resolve(process.argv[2]) : null;
+const report = {schema: 1, status: 'running', edges: [], scenarios: [], negativeControl: null};
+const preview = await openPreview();
+const activity = JSON.stringify({total: 0, kinds: [], workflows: [], runs: [],
+  backlog: {counts: {}, open: {}, attempts: 0, unclassifiedLegacyParents: []}});
+const mainInitial = '<!doctype html><html><body><p>段落一 内容</p><p>段落二 内容</p></body></html>';
+
+function baseHost({settings, activity, cards, host}) {
+  window.__cards = cards;
+  window.Android = {
+    loadSettings: () => JSON.stringify(settings),
+    loadHistory: () => '[]',
+    canShareCard: () => true,
+    copyText: () => {},
+    voiceState: () => '{"state":"IDLE"}',
+    requestMicPermission: () => {},
+    submitText: () => true,
+    submitPictures: () => true,
+    agentActivity: () => activity,
+    pcConnected: () => true,
+    pcState: () => 'connected',
+    updateState: () => 'idle',
+    getAppInfo: () => '',
+    ...host,
+  };
+}
+
+try {
+  const page = await preview.newPage();
+  await page.setViewportSize({width: 1120, height: 900});
+  await page.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+    '主卡': {id: 'card-main', purpose: '', text: mainInitial},
+    '别的卡': {id: 'card-other', purpose: '', text: '<!doctype html><html><body><p>别的正文</p></body></html>'},
+  }, host: {}});
+  await page.addInitScript(installPreviewCardWrites);
+  await page.addInitScript(installTaskPreviewFixture);
+  await page.addInitScript(() => {
+    const rawSubmit = window.Android.submitCardWrite;
+    const rawSnapshot = window.Android.cardEditorSnapshot;
+    const rawList = window.Android.listCards;
+    const calls = window.__calls = {snapshot: {}, snapshotFailures: 0, submit: 0, list: 0};
+    window.__directoryUpdatedAt = 1;
+    window.Android.listCards = () => {
+      calls.list++;
+      const rows = JSON.parse(rawList());
+      return JSON.stringify(rows.map(row => row.id === 'card-main' ? {...row, updatedAt: window.__directoryUpdatedAt} : row));
+    };
+    let snapshotCounter = 0;
+    window.__readSnapshot = rawSnapshot;
+    window.Android.cardEditorSnapshot = id => {
+      calls.snapshot[id] = (calls.snapshot[id] || 0) + 1;
+      if (window.__failSnapshots && ++snapshotCounter % 3 === 0) {
+        calls.snapshotFailures++;
+        return snapshotCounter % 2 ? '' : (() => { throw Error('host busy'); })();
+      }
+      return rawSnapshot(id);
+    };
+    const writes = window.__writes = [];
+    const violations = window.__violations = [];
+    const revisions = window.__revisions = [];
+    window.__notify = (id, revision, delay = 0, duplicate = false) => {
+      const fire = () => window.Native.onCardsChanged(JSON.stringify({[id]: revision}));
+      setTimeout(fire, delay);
+      if (duplicate) setTimeout(fire, delay + 5);
+    };
+    window.Android.submitCardWrite = raw => {
+      const request = JSON.parse(raw);
+      const reply = rawSubmit(raw);
+      const receipt = JSON.parse(reply);
+      calls.submit++;
+      const screen = document.getElementById('cardText')?.value;
+      const saved = request.action === 'create' || request.action === 'save';
+      const entry = {
+        action: request.action, content: request.content, revision: request.revision,
+        operationId: request.operationId, status: receipt.status, replyRevision: receipt.revision,
+        cardId: receipt.cardId, at: Math.round(performance.now()),
+        screen: screen === undefined || request.action !== 'save' ? undefined : screen,
+        screenMatches: request.action !== 'save' || screen === request.content,
+      };
+      writes.push(entry);
+      if (request.action === 'save' && entry.status === 'saved' && screen !== request.content)
+        violations.push({kind: 'submitted-content-is-not-screen', ...entry});
+      if (saved && (receipt.status === 'saved' || receipt.status === 'created')) {
+        window.__directoryUpdatedAt++;
+        const id = receipt.cardId, revision = receipt.revision;
+        const delay = [0, 4, 22, 70][writes.length % 4];
+        window.__notify(id, revision, delay, writes.length % 3 === 0);
+        const prior = revisions.find(row => row.id === id && row.revision !== revision);
+        if (prior && writes.length % 5 === 0) window.__notify(id, prior.revision, delay + 35, false);
+        revisions.push({id, revision});
+      }
+      return reply;
+    };
+    window.__assistantEdit = (id, from, to) => {
+      const snapshot = JSON.parse(rawSnapshot(id));
+      const content = snapshot.content.replace(from, to);
+      if (content === snapshot.content) throw Error('assistant edit changed nothing: '+JSON.stringify({from, snapshot:snapshot.content}));
+      const request = {scope: snapshot.scope, operationId: crypto.randomUUID(), action: 'save',
+        cardId: id, revision: snapshot.revision, content};
+      const receipt = JSON.parse(rawSubmit(JSON.stringify(request)));
+      if (receipt.status !== 'saved') throw Error('assistant edit rejected: ' + receipt.status);
+      window.__notify(id, receipt.revision, window.__notifyDelay ?? 0, false);
+      revisions.push({id, revision: receipt.revision});
+      return receipt;
+    };
+  });
+  await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+  await page.waitForSelector('#splash', {state: 'hidden', timeout: 15000});
+  await page.evaluate(() => document.getElementById('tabCards').click());
+  await page.waitForFunction(() => document.querySelectorAll('#cardList .card-row').length === 2);
+  await page.evaluate(async () => {
+    const cards = await import('/js/features/cards/cards.js');
+    cards.openDocument({kind: 'card', name: 'card-main'});
+    cards.editCard();
+  });
+  await page.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
+
+  const main = await page.evaluate(async () => {
+    const text = document.getElementById('cardText');
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const waitFor = async (check, label, timeout = 5000) => {
+      const end = performance.now() + timeout;
+      while (performance.now() < end) {
+        if (check()) return;
+        await sleep(20);
+      }
+      throw Error('timed out: ' + label);
+    };
+    const libText = () => window.__cards['主卡'].text;
+    const status = () => document.getElementById('cardSaveState');
+    const statusButtons = () => [...status().querySelectorAll('button')].map(button => button.textContent);
+    const stateOf = () => {
+      const buttons = statusButtons();
+      if (['看分歧', '用我的', '用卡库里的'].every(label => buttons.includes(label))) return 'Rejected';
+      return text.value === libText() ? 'Clean' : 'Dirty';
+    };
+    const trace = [];
+    const note = event => trace.push({event, state: stateOf()});
+    const type = value => {
+      text.value = value;
+      text.dispatchEvent(new Event('input', {bubbles: true}));
+    };
+    const clickButton = label => {
+      const button = [...status().querySelectorAll('button')].find(item => item.textContent === label);
+      if (!button) throw Error('missing button: ' + label + ' (have ' + statusButtons().join(',') + ')');
+      button.click();
+    };
+    const replaceParagraph = (source, token) =>
+      source.replace(/<p>段落一[^<]*<\/p>/, '<p>' + token + '</p>');
+    const savedWrites = () => window.__writes.filter(row => row.status === 'saved' || row.status === 'created');
+    const results = {};
+
+    // CS01 / CS02: typing creates a draft; the user save receipt updates the baseline.
+    const first = replaceParagraph(libText(), '段落一 用户 1');
+    type(first);
+    note('CS01');
+    await waitFor(() => savedWrites().length === 1 && libText() === first, 'first save');
+    note('CS02');
+    if (stateOf() !== 'Clean' || text.value !== first || libText() !== first)
+      throw Error('first save did not leave screen and library equal');
+
+    // CS03: the host echo of our own save is discarded without reading the body or writing.
+    const echoRevision = savedWrites().at(-1).replyRevision;
+    const readsBeforeEcho = window.__calls.snapshot['card-main'] || 0;
+    const writesBeforeEcho = window.__writes.length;
+    const listsBeforeEcho = window.__calls.list;
+    window.Native.onCardsChanged(JSON.stringify({'card-main': echoRevision}));
+    window.Native.onCardsChanged(JSON.stringify({'card-main': echoRevision}));
+    await sleep(180);
+    if (text.value !== first) throw Error('echo changed the screen');
+    if (libText() !== first || window.__writes.length !== writesBeforeEcho)
+      throw Error('echo triggered a save');
+    if ((window.__calls.snapshot['card-main'] || 0) !== readsBeforeEcho)
+      throw Error('echo read the card body');
+    if (window.__calls.list !== listsBeforeEcho + 1)
+      throw Error('echo batch did not refresh the directory once');
+    const {state} = await import('/js/core/state.js');
+    const row = state.cards.find(card => card.id === 'card-main');
+    if (row?.updatedAt !== window.__directoryUpdatedAt || row?.chars !== first.length)
+      throw Error('directory metadata did not follow the receipt');
+    note('CS03');
+
+    // CS04: an external change while there is no draft replaces text and baseline without saving.
+    window.__notifyDelay = 0;
+    const assistantClean = window.__assistantEdit('card-main', '<p>段落二 内容</p>', '<p>段落二 助手 A</p>');
+    const readsBeforeClean = window.__calls.snapshot['card-main'] || 0;
+    const writesBeforeClean = window.__writes.length;
+    await waitFor(() => text.value === libText() && libText().includes('段落二 助手 A'), 'clean external swap');
+    if ((window.__calls.snapshot['card-main'] || 0) - readsBeforeClean !== 1)
+      throw Error('external clean change must read the body once');
+    if (window.__writes.length !== writesBeforeClean)
+      throw Error('external change saved something');
+    note('CS04');
+    results.assistantClean = assistantClean.revision;
+
+    // CS01 / CS02: continuous typing with the user's pace; the same paragraph returns to an
+    // earlier value twice. Notifications are out of order, late and repeated; snapshots fail
+    // randomly; an unopened card is announced too and must never be read.
+    window.__failSnapshots = true;
+    const tokens = [];
+    for (let i = 2; i <= 25; i++) {
+      const token = i === 10 ? '段落一 用户 4' : i === 18 ? '段落一 用户 9' : '段落一 用户 ' + i;
+      tokens.push(token);
+      const value = replaceParagraph(text.value, token);
+      type(value);
+      note('CS01');
+      const expected = savedWrites().length + 1;
+      await sleep(710);
+      await waitFor(() => savedWrites().length >= expected && libText() === value, 'autosave ' + i);
+      if (text.value !== value) throw Error('screen drifted at edit ' + i + ': ' + text.value);
+      if (libText() !== value) throw Error('library drifted at edit ' + i);
+      note('CS02');
+      if (i % 5 === 0) window.__notify('card-other', 'f'.repeat(64), 8, true);
+    }
+    window.__failSnapshots = false;
+    window.__notifyDelay = 0;
+    await sleep(250);
+    if ((window.__calls.snapshot['card-other'] || 0) !== 0)
+      throw Error('an unopened card body was read');
+    results.afterLoopText = text.value;
+    results.loopWrites = savedWrites().length;
+
+    // CS05 / CS06 / CS07 / CS09: an external change while a draft is unsaved leaves every
+    // character alone and only prompts; the later save is rejected; the draft stays locally and
+    // auto-save stops; "看分歧" only compares; "用我的" writes with the latest library version.
+    const draftA = replaceParagraph(text.value, '段落一 用户草稿 A');
+    type(draftA);
+    note('CS01');
+    const assistantDraft = window.__assistantEdit('card-main', '<p>段落二 助手 A</p>', '<p>段落二 助手 B</p>');
+    await waitFor(() => status().textContent.includes('这张卡在别处被改过'), 'dirty external notice');
+    if (text.value !== draftA) throw Error('external change touched an unsaved draft');
+    note('CS05');
+    await waitFor(() => stateOf() === 'Rejected', 'rejected buttons', 4000);
+    if (text.value !== draftA) throw Error('rejection touched the draft');
+    const storedDraft = JSON.parse(localStorage.getItem('reduction.card.draft.id:card-main') || 'null');
+    if (storedDraft?.text !== draftA) throw Error('rejected draft was not kept on this device');
+    const writesAfterReject = window.__writes.length;
+    await sleep(900);
+    if (window.__writes.length !== writesAfterReject) throw Error('auto-save did not stop after rejection');
+    note('CS06');
+    clickButton('看分歧');
+    await waitFor(() => document.querySelector('dialog[open]'), 'compare dialog');
+    const compareText = document.querySelector('dialog[open]').textContent;
+    if (!compareText.includes('用户草稿 A') || !compareText.includes('助手 B'))
+      throw Error('compare dialog did not mark both sides: ' + compareText.slice(0, 200));
+    note('CS07');
+    document.querySelector('dialog[open] button').click();
+    await waitFor(() => !document.querySelector('dialog[open]'), 'compare closed');
+    const beforeMine = window.__writes.length;
+    clickButton('用我的');
+    await waitFor(() => libText() === draftA && text.value === draftA && stateOf() === 'Clean', 'use mine saved');
+    const mineWrite = window.__writes.slice(beforeMine).find(row => row.status === 'saved');
+    if (!mineWrite || mineWrite.revision !== assistantDraft.revision)
+      throw Error('use mine did not send the latest library revision');
+    note('CS09');
+
+    // CS05 / CS06 / CS08: another rejection; "用卡库里的" only replaces the screen and keeps
+    // the user's draft in the undo stack; undo then saves the user's draft as a user action.
+    const draftB = replaceParagraph(text.value, '段落一 用户草稿 B');
+    type(draftB);
+    note('CS01');
+    window.__assistantEdit('card-main', '<p>段落二 助手 A</p>', '<p>段落二 助手 C</p>');
+    await waitFor(() => status().textContent.includes('这张卡在别处被改过'), 'second dirty external notice');
+    if (text.value !== draftB) throw Error('second external change touched draft');
+    note('CS05');
+    await waitFor(() => stateOf() === 'Rejected', 'second rejection', 4000);
+    note('CS06');
+    const libraryBeforeChoice = libText();
+    const writesBeforeChoice = window.__writes.length;
+    clickButton('用卡库里的');
+    await waitFor(() => text.value === libraryBeforeChoice && stateOf() === 'Clean', 'use library');
+    if (libText() !== libraryBeforeChoice || window.__writes.length !== writesBeforeChoice)
+      throw Error('use library wrote to the library');
+    note('CS08');
+    const editor = document.getElementById('cardEditor');
+    editor.dispatchEvent(new KeyboardEvent('keydown', {key: 'z', ctrlKey: true, bubbles: true, cancelable: true}));
+    await waitFor(() => text.value === draftB && libText() === draftB, 'undo brought back draft');
+    results.undoSavedDraft = true;
+
+    // One last user edit; after every delayed notification settles, both sides hold it.
+    const finalText = replaceParagraph(text.value, '段落一 最终输入');
+    type(finalText);
+    note('CS01');
+    const finalCount = savedWrites().length + 1;
+    await sleep(710);
+    await waitFor(() => savedWrites().length >= finalCount && libText() === finalText, 'final save');
+    note('CS02');
+    await sleep(300);
+    if (text.value !== finalText) throw Error('final screen is not the last input');
+    if (libText() !== finalText) throw Error('final library is not the last input');
+
+    // The library never saw a submitted body that was not the user's current screen, nor a
+    // rollback that the user did not make by typing, choosing undo or choosing a library copy.
+    if (window.__violations.length) throw Error('violations: ' + JSON.stringify(window.__violations));
+    const committed = [];
+    for (const row of savedWrites()) {
+      if (!committed.includes(row.content)) committed.push(row.content);
+    }
+    results.committedVersions = committed.length;
+    results.writeCount = window.__writes.length;
+    results.snapshotCalls = window.__calls.snapshot;
+    results.snapshotFailures = window.__calls.snapshotFailures;
+    results.finalText = finalText;
+    results.trace = trace;
+    return results;
+  });
+
+  const spec = new URL('../../../../../docs/plugin/standard/cards/card-page-mode.md', import.meta.url);
+  const labels = {
+    CS01: '用户改字或点撤销', CS02: '保存成功并更新基线', CS03: '收到自己保存的回声，丢弃',
+    CS04: '别处改动且本机无稿，换成新正文和新基线', CS05: '别处改动但本机有稿，只提示不动字',
+    CS06: '保存因基线不符被拒绝', CS07: '点看分歧', CS08: '点用卡库里的，旧稿进撤销栈',
+    CS09: '点用我的并保存成功',
+  };
+  const {machine, location} = await readDocumentedMachine(spec, {section: '卡片正文和版本', labels});
+  const covered = machine.verifyCoverage([main.trace]);
+  assert.deepEqual(covered.sort(), Object.keys(labels).sort());
+  assert.throws(() => machine.verifyTrace([{event: 'CS06', state: 'Clean'}]), /CS06/);
+  report.negativeControl = {event: 'CS06', observed: 'Clean', detected: true};
+  report.edges = covered;
+  report.scenarios.push({
+    name: 'continuous-edit-notifications-and-rejection', ...main,
+    trace: undefined,
+  });
+  console.log('card one truth: ' + JSON.stringify({
+    writes: main.writeCount, versions: main.committedVersions,
+    snapshotFailures: main.snapshotFailures, snapshotCalls: main.snapshotCalls,
+    edges: covered.sort(), location: location('CS06')
+  }));
+  assert.deepEqual(page.previewErrors, []);
+  await page.close();
+
+  // Continuous inline editing: IME composition, caret/selection and scroll survive an autosave
+  // and its echo; the live preview frame is not rebuilt. Inline image captions use the same
+  // revisioned write path as typed edits.
+  const editPage = await preview.newPage();
+  await editPage.setViewportSize({width: 1050, height: 760});
+  const paragraph = i => '<p>填充段落 ' + i + '：' + '用于滚动位置和编辑连续性检查的正文。'.repeat(3) + '</p>';
+  const editInitial = '<!doctype html><html><body>' +
+    '<figure><svg width="48" height="24"><rect width="48" height="24"></rect></svg></figure>' +
+    Array.from({length: 16}, (_, i) => paragraph(i)).join('') +
+    '<p>原文</p>' +
+    Array.from({length: 16}, (_, i) => paragraph(i + 16)).join('') + '</body></html>';
+  await editPage.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+    '编辑卡': {id: 'card-edit', purpose: '', text: editInitial},
+  }, host: {}});
+  await editPage.addInitScript(installPreviewCardWrites);
+  await editPage.addInitScript(installTaskPreviewFixture);
+  await editPage.addInitScript(() => {
+    const rawSubmit = window.Android.submitCardWrite;
+    window.__edits = [];
+    window.Android.submitCardWrite = raw => {
+      const request = JSON.parse(raw);
+      const reply = rawSubmit(raw);
+      const receipt = JSON.parse(reply);
+      window.__edits.push({revision: request.revision, status: receipt.status,
+        replyRevision: receipt.revision, content: request.content});
+      return reply;
+    };
+  });
+  await editPage.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+  await editPage.waitForSelector('#splash', {state: 'hidden', timeout: 15000});
+  await editPage.evaluate(async () => {
+    const cards = await import('/js/features/cards/cards.js');
+    cards.openDocument({kind: 'card', name: 'card-edit'});
+    cards.editCard();
+  });
+  await editPage.waitForFunction(() => document.querySelector('#cardLivePreview iframe')?.boundForEditing === true);
+  const cdp = await editPage.context().newCDPSession(editPage);
+  const beforeInline = await editPage.evaluate(() => {
+    const frame = document.querySelector('#cardLivePreview iframe');
+    window.__liveFrame = frame;
+    const doc = frame.contentDocument;
+    const field = [...doc.querySelectorAll('[data-reduction-field]')].find(el => el.textContent === '原文');
+    doc.body.focus();
+    const range = doc.createRange();
+    range.selectNodeContents(field);
+    const selection = doc.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    doc.scrollingElement.scrollTop = 900;
+    return {scroll: doc.scrollingElement.scrollTop, text: field.textContent, library: window.__cards['编辑卡'].text};
+  });
+  await cdp.send('Input.imeSetComposition', {text: 'zhong', selectionStart: 5, selectionEnd: 5});
+  const duringComposition = await editPage.evaluate(libraryBaseline => {
+    const frame = document.querySelector('#cardLivePreview iframe');
+    const doc = frame.contentDocument;
+    return {sameFrame: frame === window.__liveFrame,
+      composing: [...doc.querySelectorAll('[data-reduction-field]')].some(el => el.textContent.length > 0),
+      libraryUnchanged: window.__cards['编辑卡'].text === libraryBaseline};
+  }, beforeInline.library);
+  assert.equal(duringComposition.sameFrame, true);
+  assert.equal(duringComposition.libraryUnchanged, true, 'composition must not save before it commits');
+  await cdp.send('Input.insertText', {text: '中文修改'});
+  await editPage.waitForFunction(() => window.__cards['编辑卡'].text.includes('中文修改'));
+  const afterInline = await editPage.evaluate(() => {
+    const frame = document.querySelector('#cardLivePreview iframe');
+    const doc = frame.contentDocument;
+    const fields = [...doc.querySelectorAll('[data-reduction-field]')];
+    const field = fields.find(el => el.textContent.includes('中文修改')) || fields[0];
+    const selection = doc.getSelection();
+    return {frameSame: frame === window.__liveFrame,
+      scroll: doc.scrollingElement.scrollTop,
+      selectionInTarget: Boolean(selection.anchorNode && field.contains(selection.anchorNode)),
+      anchorOffset: selection.anchorOffset,
+      selectionText: selection.toString(),
+      previewText: field.textContent,
+      sourceText: document.getElementById('cardText').value};
+  });
+  const savedRevision = await editPage.evaluate(() =>
+    window.__edits.filter(row => row.status === 'saved').at(-1).replyRevision);
+  await editPage.evaluate(revision => {
+    window.Native.onCardsChanged(JSON.stringify({'card-edit': revision}));
+    window.Native.onCardsChanged(JSON.stringify({'card-edit': revision}));
+  }, savedRevision);
+  await editPage.waitForTimeout(160);
+  const afterEcho = await editPage.evaluate(() => {
+    const frame = document.querySelector('#cardLivePreview iframe');
+    const doc = frame.contentDocument;
+    const fields = [...doc.querySelectorAll('[data-reduction-field]')];
+    const field = fields.find(el => el.textContent.includes('中文修改')) || fields[0];
+    const selection = doc.getSelection();
+    return {frameSame: frame === window.__liveFrame,
+      scroll: doc.scrollingElement.scrollTop,
+      selectionInTarget: Boolean(selection.anchorNode && field.contains(selection.anchorNode)),
+      anchorOffset: selection.anchorOffset,
+      selectionText: selection.toString(),
+      previewText: field.textContent,
+      sourceText: document.getElementById('cardText').value};
+  });
+  assert.equal(afterInline.frameSame, true);
+  assert.equal(afterInline.previewText, '中文修改');
+  assert.equal(afterInline.selectionInTarget, true);
+  assert.equal(afterInline.sourceText.includes('中文修改'), true);
+  assert.equal(afterEcho.frameSame, true, 'save echo rebuilt the live preview');
+  assert.equal(afterEcho.scroll, afterInline.scroll, 'save echo changed the reading position');
+  assert.equal(afterEcho.selectionInTarget, true, 'save echo moved the caret out of the edited text');
+  assert.equal(afterEcho.anchorOffset, afterInline.anchorOffset, 'save echo moved the caret');
+  assert.equal(afterEcho.previewText, '中文修改');
+  assert.equal(afterEcho.scroll > 0, true, 'fixture did not scroll');
+  // Inline picture edit (image-edit.js): selecting and deleting the authored picture uses
+  // the same revisioned write path as typed edits.
+  await editPage.evaluate(() => {
+    const frame = document.querySelector('#cardLivePreview iframe');
+    const doc = frame.contentDocument;
+    const svg = doc.querySelector('figure svg');
+    svg.dispatchEvent(new doc.defaultView.MouseEvent('click', {bubbles: true}));
+    svg.setAttribute('tabindex', '-1');
+    svg.focus();
+    svg.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', {key: 'Delete', bubbles: true, cancelable: true}));
+  });
+  await editPage.waitForFunction(() => !window.__cards['编辑卡'].text.includes('<svg'));
+  const pictureWrites = await editPage.evaluate(() => window.__edits.filter(row => row.status === 'saved'));
+  assert(pictureWrites.length >= 2, 'inline picture edit did not save');
+  assert.equal(pictureWrites.at(-1).content.includes('<svg'), false);
+  assert(/^[0-9a-f]{64}$/.test(pictureWrites.at(-1).revision), 'inline picture edit did not send its baseline revision');
+  assert.equal(pictureWrites.at(-1).revision, pictureWrites.at(-2).replyRevision,
+    'inline picture edit did not use the latest receipt revision');
+  assert.deepEqual(editPage.previewErrors, []);
+  await cdp.detach();
+  await editPage.close();
+
+  // The phone projects attachments in its versioned read snapshot, uses the same page code, and
+  // still edits and writes the raw source with one baseline revision.
+  const phonePage = await preview.newPage();
+  await phonePage.setViewportSize({width: 420, height: 860});
+  await phonePage.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+    '手机卡': {id: 'phone-card', purpose: '', text: '<!doctype html><html><body><p>原始正文</p></body></html>'},
+  }, host: {}});
+  await phonePage.addInitScript(() => {
+    window.__phoneReads = 0;
+    window.Android.readCardForPhone = id => {
+      window.__phoneReads++;
+      const raw = window.Android.cardEditorSnapshot(id);
+      if (!raw) return '';
+      const snapshot = JSON.parse(raw);
+      snapshot.display = snapshot.content.replace('原始正文', '手机排版').replace('手机保存', '手机排版');
+      return JSON.stringify(snapshot);
+    };
+    window.__phoneExternalEdit = (id, from, to) => {
+      const snapshot = JSON.parse(window.Android.cardEditorSnapshot(id));
+      const content = snapshot.content.replace(from, to);
+      if (content === snapshot.content) throw Error('phone external edit changed nothing');
+      const receipt = JSON.parse(window.Android.submitCardWrite(JSON.stringify({
+        scope: snapshot.scope, operationId: crypto.randomUUID(), action: 'save',
+        cardId: id, revision: snapshot.revision, content,
+      })));
+      if (receipt.status !== 'saved') throw Error('phone external edit rejected: ' + receipt.status);
+      window.Native.onCardsChanged(JSON.stringify({[id]: receipt.revision}));
+      return receipt;
+    };
+  });
+  await phonePage.addInitScript(installPreviewCardWrites);
+  await phonePage.addInitScript(installTaskPreviewFixture);
+  await phonePage.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+  await phonePage.waitForSelector('#splash', {state: 'hidden', timeout: 15000});
+  await phonePage.evaluate(async () => {
+    const cards = await import('/js/features/cards/cards.js');
+    cards.openDocument({kind: 'card', name: 'phone-card'});
+  });
+  await phonePage.waitForFunction(() =>
+    document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('手机排版'));
+  const phoneReadsAfterOpen = await phonePage.evaluate(() => window.__phoneReads);
+  assert.equal(phoneReadsAfterOpen, 1, 'phone read view did not use the versioned projection once');
+  await phonePage.evaluate(async () => {
+    const cards = await import('/js/features/cards/cards.js');
+    cards.editCard();
+  });
+  await phonePage.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
+  const rawEditor = await phonePage.evaluate(() => ({
+    raw: document.getElementById('cardText').value,
+    reads: window.__phoneReads,
+  }));
+  assert.equal(rawEditor.raw.includes('原始正文'), true, 'phone editor did not receive the raw source');
+  await phonePage.evaluate(() => {
+    const text = document.getElementById('cardText');
+    text.value = text.value.replace('原始正文', '手机保存');
+    text.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  await phonePage.waitForFunction(() => window.__cards['手机卡'].text.includes('手机保存'));
+  await phonePage.evaluate(async () => {
+    const cards = await import('/js/features/cards/cards.js');
+    cards.back();
+    cards.openDocument({kind: 'card', name: 'phone-card'});
+  });
+  await phonePage.waitForFunction(() =>
+    document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('手机排版'));
+  assert.equal(await phonePage.evaluate(() => window.__cards['手机卡'].text.includes('手机保存')), true);
+  assert.equal((await phonePage.evaluate(() => window.__phoneReads)) > phoneReadsAfterOpen, true,
+    'phone read view did not reload its versioned projection after saving');
+
+  // While the card is being edited, opening the same card side by side reads its presentation
+  // for that view; that read must never become the editor body, baseline or library write.
+  await phonePage.evaluate(async () => {
+    const cards = await import('/js/features/cards/cards.js');
+    cards.editCard();
+  });
+  await phonePage.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
+  assert.equal((await phonePage.evaluate(() => document.getElementById('cardText').value)).includes('手机保存'), true,
+    'phone editor did not start from the raw saved source');
+  const readsBeforeSideBySide = await phonePage.evaluate(() => window.__phoneReads);
+  await phonePage.evaluate(() => document.getElementById('compareCards').click());
+  await phonePage.waitForFunction(reads => window.__phoneReads > reads &&
+    document.getElementById('cardWorkspace').open, readsBeforeSideBySide);
+  await phonePage.evaluate(() => window.__phoneExternalEdit('phone-card', '手机保存', '手机保存 助手'));
+  await phonePage.waitForFunction(() => document.getElementById('cardText').value.includes('助手'));
+  await phonePage.evaluate(() => {
+    const text = document.getElementById('cardText');
+    text.value = text.value.replace('助手', '用户续写');
+    text.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  await phonePage.waitForFunction(() => window.__cards['手机卡'].text.includes('用户续写'));
+  const sideBySideSaved = await phonePage.evaluate(() => window.__cards['手机卡'].text);
+  assert.equal(sideBySideSaved,
+    '<!doctype html><html><body><p>手机保存 用户续写</p></body></html>',
+    'phone edit saved presentation content into the library: ' + sideBySideSaved);
+
+  // The undo notice over an external change must keep and write back the raw previous body.
+  await phonePage.evaluate(async () => {
+    document.getElementById('cardWorkspace').close();
+    const cards = await import('/js/features/cards/cards.js');
+    cards.back();
+    cards.openDocument({kind: 'card', name: 'phone-card'});
+  });
+  await phonePage.waitForFunction(() =>
+    document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('手机排版 用户续写'));
+  const beforeExternalUndo = await phonePage.evaluate(() => window.__cards['手机卡'].text);
+  await phonePage.evaluate(() => window.__phoneExternalEdit('phone-card', '用户续写', '助手新改动'));
+  await phonePage.waitForFunction(() => {
+    const doc = document.querySelector('#cardBody iframe')?.contentDocument;
+    return Boolean(doc?.body?.textContent.includes('手机排版 助手新改动')) &&
+      Boolean(doc.querySelector('.card-edit-undo'));
+  });
+  await phonePage.evaluate(() =>
+    document.querySelector('#cardBody iframe').contentDocument.querySelector('.card-edit-undo').click());
+  await phonePage.waitForFunction(() => !window.__cards['手机卡'].text.includes('助手新改动'));
+  const afterUndo = await phonePage.evaluate(() => window.__cards['手机卡'].text);
+  assert.equal(afterUndo, beforeExternalUndo,
+    'phone undo wrote presentation content back to the library: ' + afterUndo);
+
+  // A rejected save's "看分歧" comparison shows raw bodies on both sides.
+  await phonePage.evaluate(async () => {
+    const cards = await import('/js/features/cards/cards.js');
+    cards.editCard();
+  });
+  await phonePage.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
+  await phonePage.evaluate(() => {
+    const text = document.getElementById('cardText');
+    text.value = text.value.replace('用户续写', '我的草稿');
+    text.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  await phonePage.evaluate(() => window.__phoneExternalEdit('phone-card', '用户续写', '卡库新版'));
+  await phonePage.waitForFunction(() => {
+    const buttons = [...document.querySelectorAll('#cardSaveState button')].map(button => button.textContent);
+    return ['看分歧', '用我的', '用卡库里的'].every(label => buttons.includes(label));
+  }, undefined, {timeout: 5000}).catch(async () => {
+    throw Error('phone conflict did not offer comparison: ' + await phonePage.evaluate(() =>
+      document.getElementById('cardSaveState').textContent));
+  });
+  await phonePage.evaluate(() => {
+    const button = [...document.querySelectorAll('#cardSaveState button')]
+      .find(item => item.textContent === '看分歧');
+    button.click();
+  });
+  await phonePage.waitForFunction(() => Boolean(document.querySelector('dialog.card-conflict-compare[open]')));
+  const conflictText = await phonePage.evaluate(() =>
+    document.querySelector('dialog.card-conflict-compare[open]').textContent);
+  assert.equal(conflictText.includes('卡库新版'), true, 'comparison did not show the library body');
+  assert.equal(conflictText.includes('手机排版'), false,
+    'comparison showed presentation content instead of raw bodies: ' + conflictText.slice(0, 300));
+  assert.deepEqual(phonePage.previewErrors, []);
+  await phonePage.close();
+
+  report.status = 'passed';
+} catch (error) {
+  report.status = 'failed';
+  report.error = error.stack;
+} finally {
+  await preview.close();
+  const dir = output || await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-card-one-truth-'));
+  await fs.mkdir(dir, {recursive: true});
+  await fs.writeFile(path.join(dir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  if (report.status !== 'passed') {
+    console.error(report.error);
+    process.exitCode = 1;
+  }
+  console.log('Card one truth ' + report.status + ' — ' + dir);
+}

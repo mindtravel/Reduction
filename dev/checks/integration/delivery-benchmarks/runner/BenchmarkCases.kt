@@ -42,6 +42,8 @@ internal data class BenchmarkCardCheck(
     val same: List<Int> = emptyList(),
     val text: Map<Int, String> = emptyMap(),
     val replyAboutParagraph: Int? = null,
+    val restored: Boolean = false,
+    val replyUndo: Boolean = false,
 )
 
 /** A folder the case authorizes in its isolated profile. */
@@ -266,7 +268,7 @@ internal object BenchmarkCases {
             }
             val expectCard = row.optJSONObject("expectCard")?.let { spec ->
                 require(spec.keys().asSequence().all { key ->
-                    key in setOf("card", "unchanged", "shorter", "same", "text", "replyAboutParagraph")
+                    key in setOf("card", "unchanged", "shorter", "same", "text", "replyAboutParagraph", "restored", "replyUndo")
                 }) { "${row.getString("id")}: unknown expectCard field" }
                 fun positions(key: String) = spec.optJSONArray(key)?.let { array ->
                     (0 until array.length()).map { index ->
@@ -290,6 +292,8 @@ internal object BenchmarkCases {
                     same = positions("same"),
                     text = text,
                     replyAboutParagraph = reply,
+                    restored = spec.optBoolean("restored", false),
+                    replyUndo = spec.optBoolean("replyUndo", false),
                 )
             }
             val requiredDeliverables = row.optJSONArray("requiredDeliverables")?.let { array ->

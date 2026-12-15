@@ -24,6 +24,7 @@
     "test:ui:detection": "node --test integration/detection-checks.test.mjs",
     "test:frontend": "node integration/frontend-journey.mjs",
     "test:phone-connection": "node plugin/standard/ui/phone-connection-contract.mjs",
+    "test:computer-readiness": "node plugin/standard/ui/computer-readiness-contract.mjs",
     "test:desktop-phone-qr": "node integration/desktop-phone-qr-contract.mjs",
     "test:pairing": "node integration/pairing/pairing-acceptance.mjs",
     "test:paired-relay": "node platform/android/paired-relay.mjs",
@@ -33,7 +34,8 @@
     "test:plugin-pages": "node plugin/standard/ui/plugin-pages-contract.mjs",
     "test:chat-resilience": "node plugin/standard/ui/chat-resilience-contract.mjs",
     "test:chat-input-performance": "node plugin/standard/ui/chat-input-performance-contract.mjs",
-    "test:card-render-performance": "node plugin/standard/ui/card-render-performance-contract.mjs",
+    "test:card-render-performance": "node plugin/standard/ui/card-render-performance-contract.mjs && node plugin/standard/ui/card-one-truth.mjs",
+    "test:resize-panes-performance": "node plugin/standard/ui/resize-panes-performance.mjs",
     "test:stream-incremental": "node plugin/standard/ui/stream-incremental-contract.mjs",
     "test:performance": "node integration/performance-contracts.mjs",
     "test:android-startup": "node ../../tests/platform/android/startup/run.mjs",
@@ -43,7 +45,8 @@
     "test:windows-retention": "node --test dev/release/windows-retention.test.mjs",
     "test:pointer-context": "node --test platform/windows/pointer-context.mjs",
     "test:mcp": "node plugin/tool/mcp/contract.mjs && node plugin/tool/mcp/install.mjs && node plugin/tool/mcp/auth.mjs && node plugin/tool/mcp/voice.mjs && node plugin/tool/mcp/key.mjs",
-    "test:mouse-card-context": "node plugin/standard/ui/mouse-card-context.mjs"
+    "test:mouse-card-context": "node plugin/standard/ui/mouse-card-context.mjs",
+    "test:card-pdf-reading": "node plugin/standard/ui/card-pdf-reading.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

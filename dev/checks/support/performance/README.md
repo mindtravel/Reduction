@@ -1,8 +1,8 @@
-# P1–P12 performance evaluation contract
+# P1–P13 performance evaluation contract
 
 evaluatePerformance({schema:2,cases,referenceCases:[],environment:{},reference:{frozen:true,sha256}}) returns a JSON-safe report. formatMarkdown(report), formatConsole(report) and formatJson(report) return strings. These functions never read files, run a browser or change budgets. Schema 1 is accepted only with the same normalized case shape; the older phone probe's runs[].phases[] is not silently treated as a complete gate.
 
-Each measured case has id, producer (browser or native), a descriptive name, predeclared workload, correctness.checks (a nonempty array of {name,passed:true}), and metrics. P11 and P12 require both producer facets. P7 additionally requires a real draft-save facet (recordChatDraft), without fake batch timings, and native batch workloads of 100 and 10000 events; P8 requires histories of 20 and 100 messages with the same target-body UTF-8 size.
+Each measured case has id, producer (browser or native), a descriptive name, predeclared workload, correctness.checks (a nonempty array of {name,passed:true}), and metrics. P11 and P12 require both producer facets. P13 measures three browser desktop workloads: resize, resize-pdf and toggle. P7 additionally requires a real draft-save facet (recordChatDraft), without fake batch timings, and native batch workloads of 100 and 10000 events; P8 requires histories of 20 and 100 messages with the same target-body UTF-8 size.
 
 A metric is:
 
@@ -36,6 +36,7 @@ Timing arrays are mandatory for handlerMs, taskMs, forcedLayoutMs, batchNs, and 
 | P11 native | pendingEvents (raw samples, maximum) | submitted workload |
 | P12 browser | syncBridgeCalls, flushCalls | real same-task attribution |
 | P12 native | fsyncCalls | real same-episode native observation |
+| P13 browser | handlerCalls, viewportFitCalls, chatPageStateCalls; layoutCount (toggle); maxTaskMs, longTaskMs (resize/toggle) | resize / resize-pdf: steps = 20 with 100 messages, 300 cards and an open long card (PDF card for resize-pdf); toggle: toggles = 2 with the long card open |
 
 durationMs is the planned input schedule, excluding settle time and extra time caused by blocking. Size/K/N values come from declared synthetic inputs, never from observed write, hash, container or queue counts. Every formula produces a finite bound at the actual declared size. P3 coefficients 16/2/128, P7's additional per-event ratio, and P11's fixed 1024-byte allowance are recorded engineering constants; a bad result does not increase them.
 
@@ -45,16 +46,18 @@ P10 uses dedicated id:P10 cases. Reference matching uses producer, name, facet a
 
 Every result row contains actual, limit, reference, delta, ratio, comparisonBase and status, plus the comparator, unit, formula/reason and evidence. Delta and ratio use the reference when present, otherwise the limit. A zero denominator has ratio:null and an explicit reason; a measured zero against a zero count limit is still checked normally. P8's required ratio needs a strictly positive reference statistic and cannot use this exception.
 
-The production evaluator always requires all 12 IDs and both P11 facets, plus P7/P8 finite-scale pairs and the separate P7 real draft episode. It returns failures rather than silently dropping malformed observations. The caller collects every producer report before selecting its exit code. Negative controls must retain the rejected report; unit rejection of a mutated metric does not by itself prove that a runtime probe can observe the real injected fault.
+The production evaluator always requires all 13 IDs and both P11 facets, plus P7/P8 finite-scale pairs and the separate P7 real draft episode. It returns failures rather than silently dropping malformed observations. The caller collects every producer report before selecting its exit code. Negative controls must retain the rejected report; unit rejection of a mutated metric does not by itself prove that a runtime probe can observe the real injected fault.
 
 P6 bridgeCalls and P9 saveCalls are exactly one, not upper bounds permitting zero. P3 processedCodeUnits has the predeclared derived allowance 4 * appendedCodeUnits: one incremental text pass, one terminal parse, and one terminal removal/insertion each. This coefficient is not tuned from results.
 
 Exactly-one constraints apply to every independent workload observation, including minima; [0,1] fails. Related counter arrays are paired by repetition before maxima are taken; max(a)+max(b) is not an accepted substitute. The optional observationStatus spelling measured is accepted as observed.
 
-Valid referenceCases are also matched for ordinary P1–P9/P11/P12 observations and derived aggregates using identical statistics. Their reference/delta/ratio are displayed, while the original fixed hard limits remain unchanged. An old reference exceeding a current budget does not fail the current run. Missing/invalid optional references remain null with referenceReason; P10 still requires a valid frozen reference for its ready-input gate.
+Valid referenceCases are also matched for ordinary P1–P9/P11–P13 observations and derived aggregates using identical statistics. Their reference/delta/ratio are displayed, while the original fixed hard limits remain unchanged. An old reference exceeding a current budget does not fail the current run. Missing/invalid optional references remain null with referenceReason; P10 still requires a valid frozen reference for its ready-input gate.
 
 For event-batch P7, evidenceFilesCreated is also bounded by events + fixedStartupEvidenceFiles. The fixed startup value must be explicitly declared before measurement, may be zero, and cannot be inferred from the observed growth. Draft-save evidence-file counts remain explanatory observations.
 
 P5 forcedLayoutMs is the normalized compatibility name for the user-required forcedStyleAndLayoutDuration, including both forced style and layout. The collector must union nested/overlapping Layout and UpdateLayoutTree intervals within each key observation before reporting their duration. The hard gate remains maximum < 2 ms. Pure layout and pure style measurements can be separate diagnostics; neither replaces the combined gate.
 
 P8 requires both historyJsonCalls = 0 and historyEncodes = 0. A cached full-history JSON read is still a forbidden historyJson call even if it avoids re-encoding; the counters are independent hard gates.
+
+P13 handlerCalls counts actual resize listener invocations on the page; resize allows 2 per step and resize-pdf allows 4 per step because the PDF reader also listens to window and visualViewport resize. viewportFitCalls counts --usable-height writes from fitUsableHeight and allows steps + 2. toggle layoutCount counts Layout trace events and allows 2 per toggle + 2; layoutRecalcs stays a diagnostic observation. chatPageStateCalls must be 0 in all three, resize and toggle keep the longest main-thread task under 80 ms and longTaskMs (tasks of at least 50 ms) at most 120 ms, and PDF timings remain diagnostic. The check records pane classes, card iframe identity, scroll position, drafts and PDF page presence as correctness checks. P13 is collected by dev/checks/plugin/standard/ui/resize-panes-performance.mjs as a browser stage alongside the P1–P12 producers.

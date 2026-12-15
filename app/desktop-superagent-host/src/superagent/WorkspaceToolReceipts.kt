@@ -32,6 +32,7 @@ class WorkspaceToolReceipts(
                                snapshots:JSONArray,proofs:JSONArray,folder:File=toolDirectory(runtime,info)) {
         // A late cancellation must not erase the completed side effect's independently committed receipt.
         val record=JSONObject().put("identity",receiptIdentity(info,intent)).put("snapshots",snapshots).put("proofs",proofs)
+            .put("at",System.currentTimeMillis())
             .put("toolDirectory",folder.canonicalPath)
             .put("result",JSONObject().put("text",result.text).put("succeeded",result.succeeded).put("errorCode",result.errorCode)
                 .put("notificationProject",result.notificationProject).put("completion",result.completion).put("correction",result.correction?.message)

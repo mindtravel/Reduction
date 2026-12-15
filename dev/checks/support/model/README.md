@@ -9,6 +9,7 @@
 | 流程 | 图上的操作与观察点 | 在仓库根目录运行 |
 | --- | --- | --- |
 | [对话输入框](../../../../docs/plugin/standard/chat/chat-composer.md) | E 系列。浏览器执行输入、翻历史、刷新和发送，回读正文、草稿和宿主记录 | `node dev/checks/plugin/standard/ui/chat-composer-contract.mjs` |
+| [增量 Markdown 排版](../../../../docs/plugin/standard/chat.md#增量-markdown-排版) | MS 系列。浏览器分批送入回复，闭合后读取公式块、annotation、可见文字和节点复用 | `node dev/checks/plugin/standard/ui/stream-incremental-contract.mjs` |
 | [卡片目录折叠](../../../../docs/plugin/standard/cards/card-directory.md#目录折叠状态) | CD 系列。浏览器点开、收起、重载和从卡片返回，回读各文件夹的 `aria-expanded` 与画出的行 | `node dev/checks/plugin/standard/ui/card-directory-folding.mjs` |
 | [等你回答的问题](../../../../docs/plugin/standard/cards/card-directory.md#等你回答的问题) | WQ 系列。浏览器从行上的「等你」和任务卡的「回答」进入，回读列表、草稿、宿主收到的正文和问题消失后的空列表 | `node dev/checks/plugin/standard/ui/waiting-questions.mjs` |
 | [删除文件夹](../../../../docs/data/storage/card-management.md#删除文件夹) | DF 系列。浏览器从文件夹菜单删除、取消、拒绝和丢回执后重试，回读目录、确认框文案、本机收件记录和回收站 | `node dev/checks/plugin/standard/ui/card-folder-delete.mjs` |
@@ -17,6 +18,7 @@
 | [诊断完整性](../../../../docs/logging/diagnostics/README.md#完整性状态机) | DL01–DL06。真实存储核验报告、必需事件与递归证据负对照；禁止将 partial 伪封存为 complete | `node dev/checks/logging/diagnostics/diagnostics.mjs --reports <核验报告数组.json>`；报告由组件测试或隔离对话入口产生 |
 | [配对模型执行登记](../../../../docs/logging/diagnostics/README.md#跨设备) | PX01–PX04。独占执行身份、实际返回、重启缺回执与重复调用拒绝 | `node dev/checks/logging/diagnostics/diagnostics.mjs --phone-claims <执行登记回执.json>`；回执由桌面 PhoneModelRequestClaimsContract 产生 |
 | [草稿诊断提交](../../../../docs/logging/diagnostics/README.md#浏览器草稿提交) | DR01–DR06。原子正文与待投递保存、失败保留、实际渲染进程崩溃后重送及确认清理 | `node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>` |
+| [页面显示确认](../../../../docs/logging/diagnostics/README.md#页面显示确认) | RA01–RA10。登记先于确认、异步确认、按页面和消息版本去重、失败重试、失效页面迟到结果忽略 | `node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>` |
 | [手写板圈画批注](../../../../docs/platform/windows/pen-annotation.md) | INK 系列从原生画层核对落笔、录音和确认。PEN 系列从隔离宿主核对转写、补字、去重和图文答复 | [运行 Windows 模拟](../../../../docs/platform/windows/pen-annotation.md#运行模拟) |
 | [Assistant 工具轮次](../../../../docs/plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) | H 系列。点名卡和未授权卡分别走成功与拒绝，比较真实工具事件、模型接收到的第二轮请求和重开后的答复 | `node --test dev/checks/integration/application/agent-contract-regression.test.mjs` |
 | [工单生命周期](../../../../docs/overview/agent-workflow.md) | W 系列。观察桌面宿主领取、暂停、恢复、交付和停止工单后的账本状态 | `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` |

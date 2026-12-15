@@ -594,6 +594,7 @@ const EN = {
   '没有精确闹钟权限：早上的提醒可能晚一些，也可能在省电时被推迟。': 'Exact alarm permission is off: morning reminders may be late or delayed in battery saver.',
   '没有识别到文字': 'No text recognized',
   '消息发送失败': 'Message failed to send',
+  '重试': 'Retry',
   '添加图注': 'Add caption',
   '正在合并': 'Merging',
   '今天': 'Today',

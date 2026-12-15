@@ -9,11 +9,11 @@ import {sourceVmFile} from '../../support/browser/source-modules.mjs';
 const proxy = readFileSync(new URL('../../../../app/desktop-host/resources/desktop.js', import.meta.url), 'utf8');
 const mountedProxy = sourceVmFile('desktop.js');
 const settle = async () => { for(let i=0;i<15;i++) await new Promise(resolve => setImmediate(resolve)); };
-const response = value => ({ok:true,json:async()=>value});
+const response = value => ({ok:true,status:200,text:async()=>JSON.stringify(value),json:async()=>value});
 const failure = error => ({ok:false,json:async()=>({error})});
 
-function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=()=>false,failClose=()=>false,eventSource=class{},beginFailure}={}) {
-  const events=[],signals=[],commands=[],uploads=[],contexts=[],intervals=[];
+function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=()=>false,failClose=()=>false,eventSource=class{},beginFailure,bridgeAck=null}={}) {
+  const events=[],signals=[],commands=[],uploads=[],contexts=[],intervals=[],xhrCalls=[],bridgeCalls=[];
   const owners=new Map(); let submissions=0;
   const snapshot=owner=>({epoch:'fixture-epoch',ownerId:owner.id,closed:owner.closed,released:[...owner.captures.values()].every(c=>c.state==='Released'),captures:[...owner.captures.values()]});
   const window={addEventListener(){},dispatchEvent(event){signals.push([event.type,event.detail?.id,event.detail?.epoch]);},Native:{
@@ -21,7 +21,7 @@ function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=
     onCaptureDiscarded:(...args)=>events.push(['discarded',...args]),onStatus:(...args)=>events.push(['status',...args]),
   }};
   window.ReductionChatStream={applySnapshot(){},disconnected(){},applyEvent(event){window.Native[event.fn](...event.args);}};
-  class XMLHttpRequest { open(){} setRequestHeader(){} send(){this.status=200;this.responseText=JSON.stringify({result:!browser});} }
+  class XMLHttpRequest { open(method,path){this.path=path;} setRequestHeader(){} send(){xhrCalls.push(this.path);this.status=200;this.responseText=JSON.stringify({result:!browser});} }
   class AudioContext {
     constructor(){this.state='running';this.sampleRate=48000;this.destination={};contexts.push(this);}
     createMediaStreamSource(){return {connect(){}};}
@@ -30,6 +30,13 @@ function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=
   }
   const document={addEventListener(){},documentElement:{classList:{add(){}}}};
   const fetch=async(path,options)=>{
+    if(path.startsWith('/bridge/')) {
+      bridgeCalls.push({path,body:JSON.parse(options.body)});
+      if(path==='/bridge/acknowledgeChatRender') {
+        if(bridgeAck) await bridgeAck;
+        return response({result:true});
+      }
+    }
     if(path.startsWith('/capture/v2/audio/')) {
       uploads.push(options.body);
       if(holdUpload) await holdUpload;
@@ -76,7 +83,8 @@ function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=
     EventSource:eventSource,Event,CustomEvent,fetch,crypto:{randomUUID},performance,AbortController,AudioContext,
     setTimeout,clearTimeout,setInterval:(...args)=>{intervals.push(args[0]);return setInterval(...args).unref();},clearInterval,
   },{filename:mountedProxy,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER});
-  return {client:window.Android,events,commands,signals,uploads,contexts,renew:()=>Promise.all(intervals.map(fn=>fn())),get submissions(){return submissions;}};
+  return {client:window.Android,events,commands,signals,uploads,contexts,xhrCalls,bridgeCalls,
+    renew:()=>Promise.all(intervals.map(fn=>fn())),get submissions(){return submissions;}};
 }
 
 test('desktop receiver forwards confirmed gaze bindings and rejects malformed epochs',async()=>{
@@ -163,4 +171,23 @@ test('a speaker that cannot stop shows a readable reason instead of the internal
   const result=fixture.events.find(event=>event[0]==='result'&&event[1]===id);
   assert.deepEqual(result?.slice(0,3),[ 'result', id, false ]);
   assert.equal(result?.[3],'扬声器没能停下，请稍后再试');
+});
+
+test('render acknowledgement uses the asynchronous bridge and resolves only after the host answers',async()=>{
+  let release;const gate=new Promise(resolve=>{release=resolve;});
+  const fixture=desktopWindow({bridgeAck:gate});
+  const pending=fixture.client.acknowledgeChatRender(JSON.stringify({
+    messageId:'message-1',contentDigest:'a'.repeat(64),pageInstanceId:'page-a',
+    conversationId:'conversation-1',originMessageId:'origin-1'
+  }));
+  assert.equal(typeof pending.then,'function','acknowledgeChatRender must return the async transport result');
+  let settled=false;
+  const result=pending.then(value=>{settled=true;return value;});
+  await settle();
+  assert.equal(settled,false,'the caller must wait for the host response');
+  assert.deepEqual(fixture.bridgeCalls.map(call=>call.path),['/bridge/acknowledgeChatRender']);
+  assert.equal(fixture.xhrCalls.includes('/bridge/acknowledgeChatRender'),false,'acknowledgeChatRender must not use a synchronous XMLHttpRequest');
+  release();
+  assert.equal(await result,true);
+  assert.equal(settled,true);
 });

@@ -64,6 +64,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         private val declaredActions = CardAction.declaredActions()
 
         private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
+            "要撤销助手对这张卡最近一次改动、把卡改回去时，用 {\"do\":{\"undo\":true}} 恢复改动前正文，不要重新编辑正文代替。" +
             CardReadTools.CARD_WRITING + "做卡内可播放、可编辑的演示卡（slides）时，用 {\"do\":{\"help\":true}} 看演示格式和挂载方法。", listOf(
             ToolParam("deliverable", "交付到任务指定成果时填写目标编号。", false),
             ToolParam("card", "卡片 ID 或用于查找的全名；列目录时可省略", required=false),
@@ -100,6 +101,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("folder","逻辑目录",false),
                 ToolParam("create","新卡的完整 HTML 或 Markdown 正文",false),
                 ToolParam("replace","替换整卡的 HTML 或 Markdown 正文，需要 source 返回的当前 revision。",false),
+                ToolParam("undo","撤销助手最近一次对这张卡的改动，恢复到改动前的正文；用户要改回去、恢复原样或撤回刚改的内容时用它，不要重新编辑正文。卡片在这之后又被别处改过时不覆盖，会说明无法撤销。",false,jsonType=JsonType.Boolean),
                 ToolParam("githubActivity","公开仓库 owner/repo。须启用 github_repository；将全部 Issue 和 PR 写入命名卡或按 ID 刷新同一卡的自动区，保留手写内容。",false),
                 ToolParam("action","表格先读 blocks。选区用 table.range.describe；table.merge / table.unmerge 使用 selection.start 与 end。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。整卡移动或删除传 lifecycleRevision，块移动用 block.move；删除附件用 attachment.delete，并传 attachments 中唯一条目的原文或 ID 和 lifecycleRevision。",false,
                     choices=declaredActions),
@@ -217,12 +219,24 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         }
         val row = if(name.isEmpty() || action == LIST) null else cards.resolve(name)
         val reference = row?.id?.value ?: name
-        if (delivery == null || action.effect != CardEffect.EDIT) return operate(reference,op,action,commit)
+        if (delivery == null || action.effect != CardEffect.EDIT) {
+            val result = operate(reference,op,action,commit)
+            recordAssistantUndo(row, if (row == null) null else cards.resolve(row.id.value), action)
+            return result
+        }
         val result = operate(reference,op,action,commit)
         val after = cards.resolve(reference)
         commit?.check(after?.id?.value ?: reference)
         delivery(after?.id?.value ?: reference,after?.let { cards.deliverySnapshot(it.id.value) })
+        recordAssistantUndo(row, after, action)
         return result
+    }
+
+    private fun recordAssistantUndo(before: com.mindtravel.reduction.runtime.api.materials.Card?,
+                                    after: com.mindtravel.reduction.runtime.api.materials.Card?, action: CardAction) {
+        if (action.effect != CardEffect.EDIT || action == UNDO || before == null || after == null) return
+        if (before.lifecycleRevision() == after.lifecycleRevision()) return
+        cards.recordAssistantUndo(before, after)
     }
 
     private fun operate(name:String,op:JSONObject,action:CardAction,commit:CardCommit?):String {
@@ -275,6 +289,26 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             return JSONArray(personalCards.map { JSONObject().put("id",it.id).put("name",it.name) }).toString()
         }
         require(name.isNotBlank()) { "请指定卡片名" }
+        if (action == UNDO) return synchronized(cards) {
+            require(op.optBoolean("undo")) { "undo 需要 true" }
+            val row = cards.resolve(name) ?: throw ToolProblem("not_found","卡片不存在")
+            require(!cards.isProgramCard(row.id.value) && !cards.isProgramCard(row.path)) { "程序卡只读" }
+            val record = cards.assistantUndoRecord(row.id.value)
+                ?: throw ToolProblem("not_found","这张卡没有可撤销的助手改动")
+            if (record.optBoolean("undone")) throw ToolProblem("not_found","这张卡没有可撤销的助手改动")
+            commit?.beforeWrite()
+            commit?.check(row.id.value)
+            val request = JSONObject().put("operationId", java.util.UUID.randomUUID().toString())
+                .put("cardId", row.id.value).put("revision", record.optString("afterRevision"))
+            val receipt = JSONObject(cards.undoCard(request.toString()))
+            commit?.check(row.id.value)
+            when (receipt.optString("status")) {
+                "saved" -> "已撤销，恢复为改动前的内容"
+                "version_conflict" -> throw ToolProblem("version_conflict","卡片在这次改动之后又被改过，没有覆盖它；请先核对当前内容")
+                "not_found" -> throw ToolProblem("not_found","这张卡没有可撤销的助手改动")
+                else -> throw ToolProblem("invalid_arguments","撤销未完成：" + receipt.optString("status"))
+            }
+        }
         if (action == REPLACE) return synchronized(cards) {
             require(libraryEditing && !cards.isProgramCard(name))
             val target = CardWriteTarget.read(cards,name)
@@ -285,7 +319,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             "已保存"
         }
         return when (action) {
-            DELIVER, LIST, CREATE, REPLACE, GITHUB_ACTIVITY, RENAME, DELETE, CARD_MOVE, CARD_DELETE, CARD_RESTORE -> error("Operation already dispatched: $action")
+            DELIVER, LIST, CREATE, REPLACE, UNDO, GITHUB_ACTIVITY, RENAME, DELETE, CARD_MOVE, CARD_DELETE, CARD_RESTORE -> error("Operation already dispatched: $action")
             MOVE -> {
                 require(op.optJSONObject("at") != null) { "移动需要 at:{after:ref} 或 at:{before:ref}" }
                 update(op)

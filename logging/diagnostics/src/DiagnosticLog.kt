@@ -19,6 +19,29 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 
+internal class DiagnosticIoStats {
+    var findTracesCalls = 0
+    var lockWaitNanos = 0L
+    var findTracesNanos = 0L
+    var directoriesListed = 0
+    var directoryEntries = 0
+    var filesInspected = 0
+    var segmentsScanned = 0
+    var traceRootListings = 0
+    val listedTraceIds = linkedSetOf<String>()
+    val scannedTraceIds = linkedSetOf<String>()
+    fun reset() {
+        findTracesCalls = 0; lockWaitNanos = 0L; findTracesNanos = 0L
+        directoriesListed = 0; directoryEntries = 0; filesInspected = 0; segmentsScanned = 0
+        traceRootListings = 0; listedTraceIds.clear(); scannedTraceIds.clear()
+    }
+    fun json() = JSONObject().put("findTracesCalls", findTracesCalls).put("lockWaitNanos", lockWaitNanos)
+        .put("findTracesNanos", findTracesNanos).put("directoriesListed", directoriesListed)
+        .put("directoryEntries", directoryEntries).put("filesInspected", filesInspected)
+        .put("segmentsScanned", segmentsScanned).put("traceRootListings", traceRootListings)
+        .put("listedTraceIds", JSONArray(listedTraceIds)).put("scannedTraceIds", JSONArray(scannedTraceIds))
+}
+
 /** The original directory remains read-only. New, append-only records live in its v2 generation. */
 class DiagnosticLog private constructor(
     val directory: File,
@@ -57,6 +80,7 @@ class DiagnosticLog private constructor(
     private var indexLoaded = false
     private var indexStamp = ""
     private var referenceIndexDirty = false
+    internal val ioStats = DiagnosticIoStats()
 
     init {
         require(lowSpaceBytes >= 0)
@@ -207,9 +231,11 @@ class DiagnosticLog private constructor(
                     channel.force(true)
                 }
             }
-            indexEvent(row, data)
-            indexPositions.put(target.relativeTo(storageDirectory).invariantSeparatorsPath, target.length())
-            referenceIndexDirty = true
+            if (indexLoaded) {
+                indexEvent(row, data)
+                indexPositions.put(target.relativeTo(storageDirectory).invariantSeparatorsPath, target.length())
+                referenceIndexDirty = true
+            }
             row
         } catch (error: Exception) {
             failed(traceId.takeIf { it.matches(ID) }, "event_write_failed", error); segments.remove(traceId); null
@@ -352,27 +378,40 @@ class DiagnosticLog private constructor(
     fun traceIds(schemaVersion: Int = VERSION): List<String> {
         requireVersion(schemaVersion)
         val folder = if (schemaVersion == VERSION) File(storageDirectory, "traces") else File(directory, "traces")
-        return folder.listFiles().orEmpty().filter { if (schemaVersion == VERSION) it.isDirectory else it.isFile && it.extension == "jsonl" }
+        val listed = folder.listFiles().orEmpty()
+        ioStats.directoriesListed++
+        ioStats.directoryEntries += listed.size
+        if (schemaVersion == VERSION) ioStats.traceRootListings++
+        return listed.filter { if (schemaVersion == VERSION) it.isDirectory else it.isFile && it.extension == "jsonl" }
             .map { if (schemaVersion == VERSION) it.name else it.nameWithoutExtension }.sorted()
     }
     /** Only declared correlation identities are indexed; arbitrary text and credentials are never indexed. */
-    fun findTraces(reference: String, value: String): List<String> = synchronized(lock) {
-        require(reference in INDEX_FIELDS) { "Unsupported diagnostic reference" }
-        require(value.isNotBlank() && value.length <= 512) { "Invalid diagnostic reference value" }
-        refreshReferenceIndex()
-        val key=digest((reference+"\u0000"+value).toByteArray(Charsets.UTF_8))
-        val candidates=referenceIndex.optJSONArray(key) ?: return@synchronized emptyList()
-        (0 until candidates.length()).map(candidates::getString).filter { traceId ->
-            var matched=false
-            for(file in traceFiles(traceId,VERSION)) scan(file,file.length(),traceId,VERSION,JSONArray()) { row ->
-                if(row.optJSONObject("businessRefs")?.optString(reference)==value) matched=true
-                if(!matched && row.optString("eventType")=="capture.bound") {
-                    val data=runCatching { JSONObject(readEvidence(row.getJSONObject("dataRef")).toString(Charsets.UTF_8)) }.getOrNull()
-                    if(data?.optString(reference)==value) matched=true
-                }
-            }
-            matched
-        }.distinct().sorted()
+    fun findTraces(reference: String, value: String): List<String> {
+        val entered = System.nanoTime()
+        return synchronized(lock) {
+            val acquired = System.nanoTime()
+            ioStats.findTracesCalls++
+            ioStats.lockWaitNanos += acquired - entered
+            val started = acquired
+            try {
+                require(reference in INDEX_FIELDS) { "Unsupported diagnostic reference" }
+                require(value.isNotBlank() && value.length <= 512) { "Invalid diagnostic reference value" }
+                refreshReferenceIndex()
+                val key=digest((reference+"\u0000"+value).toByteArray(Charsets.UTF_8))
+                val candidates=referenceIndex.optJSONArray(key) ?: return@synchronized emptyList()
+                (0 until candidates.length()).map(candidates::getString).filter { traceId ->
+                    var matched=false
+                    for(file in traceFiles(traceId,VERSION)) scan(file,file.length(),traceId,VERSION,JSONArray()) { row ->
+                        if(row.optJSONObject("businessRefs")?.optString(reference)==value) matched=true
+                        if(!matched && row.optString("eventType")=="capture.bound") {
+                            val data=runCatching { JSONObject(readEvidence(row.getJSONObject("dataRef")).toString(Charsets.UTF_8)) }.getOrNull()
+                            if(data?.optString(reference)==value) matched=true
+                        }
+                    }
+                    matched
+                }.distinct().sorted()
+            } finally { ioStats.findTracesNanos += System.nanoTime() - started }
+        }
     }
     private fun loadReferenceIndex() {
         val file=File(storageDirectory,"index/references.json")
@@ -415,6 +454,7 @@ class DiagnosticLog private constructor(
         loadReferenceIndex()
         var changed = referenceIndexDirty
         for(traceId in traceIds()) for(file in traceFiles(traceId,VERSION)) {
+            ioStats.filesInspected++
             val key=file.relativeTo(storageDirectory).invariantSeparatorsPath
             val offset=indexPositions.optLong(key,0)
             val length=file.length()
@@ -602,9 +642,14 @@ class DiagnosticLog private constructor(
             return target
         }
     }
-    private fun traceFiles(traceId: String, version: Int): List<File> = if (version == LEGACY_VERSION)
-        listOf(File(directory, "traces/$traceId.jsonl")).filter(File::isFile)
-    else File(storageDirectory, "traces/$traceId").listFiles().orEmpty().filter { it.isFile && it.extension == "jsonl" }.sortedBy { it.name }
+    private fun traceFiles(traceId: String, version: Int): List<File> {
+        if (version == LEGACY_VERSION) return listOf(File(directory, "traces/$traceId.jsonl")).filter(File::isFile)
+        val listed = File(storageDirectory, "traces/$traceId").listFiles().orEmpty()
+        ioStats.directoriesListed++
+        ioStats.directoryEntries += listed.size
+        ioStats.listedTraceIds += traceId
+        return listed.filter { it.isFile && it.extension == "jsonl" }.sortedBy { it.name }
+    }
     private fun findEvent(traceId: String, eventId: String): JSONObject? {
         var result: JSONObject? = null; val issues = JSONArray()
         for (file in traceFiles(traceId, VERSION)) scan(file, file.length(), traceId, VERSION, issues) { if (it.optString("eventId") == eventId) result = it }
@@ -612,6 +657,8 @@ class DiagnosticLog private constructor(
         return result
     }
     private fun scan(file: File, length: Long, traceId: String, version: Int, issues: JSONArray, startOffset: Long = 0, accept: (JSONObject) -> Unit) {
+        ioStats.segmentsScanned++
+        ioStats.scannedTraceIds += traceId
         try { file.inputStream().buffered().use { input ->
             var skipped=0L
             while(skipped<startOffset) { val count=input.skip(startOffset-skipped);if(count<=0) break;skipped+=count }

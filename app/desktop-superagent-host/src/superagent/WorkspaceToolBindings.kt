@@ -214,7 +214,8 @@ internal class WorkspaceToolBindings(
                 ToolCall(invocation.callId,invocation.tool,JSONObject().put("nestedIn",caller.executionId).toString()))
             receipts.persist(runtime,info,exact,HarnessToolResult(result.text,result.status==ToolExecution.Status.SUCCEEDED,
                 result.errorCode,pictures,result.notificationProject),JSONArray(snapshots.map { JSONObject().put("id",it.id).put("title",it.title).put("sha256",it.sha256).put("packageRevision",it.packageRevision) }),
-                JSONArray(result.receipts.map { JSONObject().put("kind",it.kind).put("ref",it.ref).put("revision",it.revision).put("cardTitle",it.cardTitle) }),folder)
+                JSONArray(result.receipts.map { JSONObject().put("kind",it.kind).put("ref",it.ref).put("revision",it.revision)
+                .put("cardTitle",it.cardTitle).putOpt("previousRevision",it.previousRevision) }),folder)
         }
         fun native():SuperAgentWorkspaceTools {
             active()

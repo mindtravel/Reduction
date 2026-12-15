@@ -385,8 +385,9 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                             out = work / "windows"
                             out.mkdir()
                             from windows_candidate import build_windows
+                            options = {"timing": timing} if timing is not None else {}
                             package = build_windows(snapshot, distribution, out, version, channel,
-                                                    source_version=jar_source)
+                                                    source_version=jar_source, **options)
                             require(package.is_file(), "Windows lane produced no package")
                             ib.verify_zip(package, jar_source, jar_sha, version, channel)
                             return package, out / "windows-receipt.json"
@@ -412,8 +413,7 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                     jobs.append(("windows-package", windows_lane))
                 if "frontend" in run:
                     jobs.append(("frontend", frontend_lane))
-                # Timing writes are not thread-safe and quick is not the timed release path.
-                if timing is None and len(jobs) > 1:
+                if len(jobs) > 1:
                     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
                         running = {name: pool.submit(job) for name, job in jobs}
                         for name, future in running.items():

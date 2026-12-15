@@ -27,7 +27,10 @@ function suite(){
   scenario('P11','browser',{containerBytes:value(1200,'bytes'),pendingEvents:samples([0,1,2,0],'count')},{payloadUtf8Bytes:1000,keys:10},'container'),
   scenario('P11','native',{pendingEvents:samples([0,1,2,1,0],'count')},{submitted:3},'outbox'),
   scenario('P12','browser',{syncBridgeCalls:value(0),flushCalls:value(0)}),
-  scenario('P12','native',{fsyncCalls:value(0)},{},'native same task')
+  scenario('P12','native',{fsyncCalls:value(0)},{},'native same task'),
+  {...scenario('P13','browser',{handlerCalls:value(40),viewportFitCalls:value(21),chatPageStateCalls:value(0),layoutCount:value(95),layoutRecalcs:value(195),maxTaskMs:samples([20]),longTaskMs:samples([0])},{steps:20,messages:100,cards:300},'resize-long-card'),facet:'resize'},
+  {...scenario('P13','browser',{handlerCalls:value(80),viewportFitCalls:value(21),chatPageStateCalls:value(0),layoutCount:value(99),layoutRecalcs:value(203),maxTaskMs:samples([20]),longTaskMs:samples([0])},{steps:20,messages:100,cards:300,pdfPages:2},'resize-pdf-card'),facet:'resize-pdf'},
+  {...scenario('P13','browser',{handlerCalls:value(0),viewportFitCalls:value(0),chatPageStateCalls:value(0),layoutCount:value(4),layoutRecalcs:value(21),maxTaskMs:samples([20]),longTaskMs:samples([0])},{toggles:2,messages:100,cards:300},'toggle-long-card'),facet:'toggle'}
  ];
  const referenceCases=[scenario('P10','browser',{readyInputMs:samples([1.2,1.2]),bridgeCalls:value(0)},{messages:20},'frozen-comparison')];
  return {schema:2,cases,referenceCases,environment:{kind:'synthetic evaluator unit inputs, not production measurements'},
@@ -42,9 +45,9 @@ function rejected(name,mutate,id,key){
  return report;
 }
 
-test('all twelve cases and both P11 facets are required and a complete synthetic suite passes',()=>{
+test('all thirteen cases and both P11 facets are required and a complete synthetic suite passes',()=>{
  const input=suite(),before=structuredClone(input),report=evaluatePerformance(input);
- assert.equal(report.status,'passed');assert.equal(report.coverage.length,12);assert.equal(report.summary.passedCases,12);
+ assert.equal(report.status,'passed');assert.equal(report.coverage.length,13);assert.equal(report.summary.passedCases,13);
  assert.deepEqual(input,before);assert.equal(report.coverage.find(c=>c.id==='P11').presentFacets.length,2);
  for(const row of report.rows)for(const key of ['actual','limit','reference','delta','ratio','status'])assert(Object.hasOwn(row,key));
  assert.equal(report.rows.find(r=>r.id==='P1'&&r.metric==='syncBridgeCalls').ratio,null);
@@ -145,12 +148,24 @@ test('JSON Markdown and console include actual, limit, reference, delta, ratio a
  const report=evaluatePerformance(suite()),json=formatJson(report),markdown=formatMarkdown(report),consoleText=formatConsole(report);
  assert.deepEqual(JSON.parse(json),report);
  for(const key of ['actual','limit','reference','delta','ratio','status']){assert(markdown.includes(key));assert(json.includes('"'+key+'"'));}
- for(let i=1;i<=12;i++)assert(markdown.includes('| P'+i+' |'));
+ for(let i=1;i<=13;i++)assert(markdown.includes('| P'+i+' |'));
  assert(consoleText.includes('actual=')&&consoleText.includes('limit=')&&consoleText.includes('reference=')&&consoleText.includes('delta=')&&consoleText.includes('ratio='));
  const visit=v=>{if(typeof v==='number')assert(Number.isFinite(v));else if(v&&typeof v==='object')Object.values(v).forEach(visit);};
  visit(report);
  assert(!/actual=(?:NaN|Infinity)|ratio=(?:NaN|Infinity)/.test(consoleText));
  const s=suite();find(s,'P1').metrics.handlerMs=samples([1.99999999]);assert(formatConsole(evaluatePerformance(s)).includes('actual=1.99999999'));
+});
+test('P13 bounds resize handler calls, viewport fits, diagnostics calls, toggle layout and long tasks',()=>{
+ rejected('extra resize handler',s=>find(s,'P13').metrics.handlerCalls=value(41),'P13','handlerCalls');
+ rejected('extra viewport fit',s=>find(s,'P13').metrics.viewportFitCalls=value(23),'P13','viewportFitCalls');
+ rejected('diagnostics call during resize',s=>find(s,'P13').metrics.chatPageStateCalls=value(1),'P13','chatPageStateCalls');
+ rejected('resize long task',s=>find(s,'P13').metrics.maxTaskMs=samples([80]),'P13','maxTaskMs');
+ rejected('resize long task total',s=>find(s,'P13').metrics.longTaskMs=samples([121]),'P13','longTaskMs');
+ const toggle=s=>s.cases.find(c=>c.id==='P13'&&c.facet==='toggle');
+ rejected('toggle layouts',s=>toggle(s).metrics.layoutCount=value(7),'P13','layoutCount');
+ rejected('toggle diagnostics call',s=>toggle(s).metrics.chatPageStateCalls=value(1),'P13','chatPageStateCalls');
+ rejected('unknown P13 facet',s=>{toggle(s).facet='other';},'P13','episodeScope');
+ const s=suite();s.cases=s.cases.filter(c=>!(c.id==='P13'));assert.equal(evaluatePerformance(s).status,'failed');
 });
 after(async()=>{
  const destination=process.env.PERFORMANCE_TEST_EVIDENCE;

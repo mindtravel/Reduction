@@ -210,6 +210,12 @@ class AppCore private constructor(private val context: Context) {
         describeOutput = { AudioRoutes.describe(context) }
     )
     val speech = SpeechController(settingsRepository, ReplyStreamer(ttsSynthesizer, pcmPlayer, scope, com.mindtravel.reduction.platform.android.model.voice.AndroidTts(context, ttsCache)::openVoice), ttsCache, ui)
+    private val voiceTraces = java.util.concurrent.ConcurrentHashMap<String, String>()
+    internal fun voiceTraceFor(id: String): String? = voiceTraces[id]
+    private fun bindVoiceTrace(id: String, trace: String) {
+        voiceTraces[id] = trace
+        while (voiceTraces.size > 256) voiceTraces.keys.firstOrNull()?.let(voiceTraces::remove)
+    }
     private val pushToTalk = PushToTalkSession(
         settingsRepository = settingsRepository,
         audioGateway = audioGateway,
@@ -217,7 +223,8 @@ class AppCore private constructor(private val context: Context) {
         keepRecording = ::keepAudioForLog,
         emitter = voiceEvents,
         scope = scope,
-        onActiveChange = { speech.hold("push-to-talk", it) }
+        onActiveChange = { speech.hold("push-to-talk", it) },
+        onCaptureBound = ::bindVoiceTrace
     )
     val recording = RecordingController(ui, pushToTalk, voiceEvents)
 
@@ -229,13 +236,6 @@ class AppCore private constructor(private val context: Context) {
             pluginOptions = cfg.assistantApi?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions()))
     }
     val cardJobs = com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs(cardSessions, settingsRepository::load) { id, result -> ui.onCardJobDone(id, result) }
-
-    fun reviewCardConflict(id: String, changes: String) {
-        scope.launch(Dispatchers.IO) {
-            val result = runCatching { com.mindtravel.reduction.plugin.standard.cards.model.reviewCardConflict(cardSessions,settingsRepository.load(),changes,com.mindtravel.reduction.plugin.skill.PromptPack) }
-            ui.onCardConflictReview(id,result.getOrDefault("AI 暂不可用，请直接对照原文。"))
-        }
-    }
 
     private val chatEngine: ChatEngine = ChatSession(routingGateway)
     /** Sets cards as articles: for the assistant's tool, and for the page's preview, which asks for the template in use. */
@@ -415,7 +415,7 @@ class AppCore private constructor(private val context: Context) {
 
             override fun stopAndTranscribe(id: String) = recording.stopAndTranscribe(id)
             override fun cancelRecording(id: String) = recording.cancelRecording(id)
-            override fun sendVoice(id: String, text: String) = conversation.submitVoice(id, text, "[]")
+            override fun sendVoice(id: String, text: String) = conversation.submitVoice(id, text, "[]", null, voiceTraceFor(id))
             override fun sendText(text: String) = conversation.submit(text)
             override fun tidy(text: String, done: (Result<String>) -> Unit) {
                 scope.launch(Dispatchers.IO) {
@@ -444,6 +444,7 @@ class AppCore private constructor(private val context: Context) {
             capture = microphone(AudioSessionPolicy.Owner.TURN),
             voice = VoiceDetector.create(context),
             endWordSpotter = KeywordSpotterModel(context, KeywordSpotterModel.Language.CHINESE),
+            onCaptureBound = ::bindVoiceTrace,
         ),
         headsetMic = headsetMic,
         keepRecording = ::keepAudioForLog,
@@ -467,7 +468,7 @@ class AppCore private constructor(private val context: Context) {
         cue = ackCue,
         capture = turnListener,
         isPushToTalkActive = pushToTalk::isActive,
-        submit = { id, text -> conversation.submitVoice(id, text, "[]") },
+        submit = { id, text -> conversation.submitVoice(id, text, "[]", null, voiceTraceFor(id)) },
         abortReply = { conversation.interrupt() },
         emitter = ui,
         scope = scope,
@@ -493,8 +494,11 @@ class AppCore private constructor(private val context: Context) {
         emitter = ui,
         scope = scope,
         verifyRelay = { profile, signal -> workspaceControl.verifyConnection(profile, signal) },
-        configuredProfile = { settingsRepository.load().pcProfile() },
-        relaySelected = { settingsRepository.load().pcProfile() == com.mindtravel.reduction.platform.android.sync.ComputerGateway.PROFILE }
+        currentConfig = {
+            val profile = settingsRepository.load().pcProfile()
+            com.mindtravel.reduction.platform.android.pc.ui.PcConnectionConfig(
+                profile, profile == com.mindtravel.reduction.platform.android.sync.ComputerGateway.PROFILE)
+        }
     )
 
 
@@ -571,9 +575,9 @@ class AppCore private constructor(private val context: Context) {
         }
         startupPhase("memo") { writeMemos() }
         // A change made on the card is the user's own: the to-dos are read again afterwards.
-        cardRepository.onChange = { name ->
-            cardOverlay.onCardChanged(name)
-            ui.onCardsChanged(name)
+        cardRepository.onChange = { changes ->
+            cardOverlay.onCardChanged(changes)
+            ui.onCardsChanged(changes)
         }
         audioSessions.onCaptureInterrupted = { owner ->
             if (owner == AudioSessionPolicy.Owner.PUSH_TO_TALK) pushToTalk.interruptFromSystem()

@@ -5,6 +5,7 @@ import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -18,21 +19,25 @@ enum class ComputerAccess(val wire: String) {
     READY("connected"), PAIRING_REQUIRED("pairing-required"), AUTHORIZATION_REQUIRED("authorization-required")
 }
 
+/** The configured computer target and whether the relay transport is selected. */
+data class PcConnectionConfig(val profile: PcProfile, val relay: Boolean)
+
 class PcController(
     private val settingsRepository: SettingsGateway,
     private val pcGateway: PcGateway,
     private val emitter: EventSink,
     private val scope: CoroutineScope,
     private val verifyRelay: (PcProfile, CancelSignal) -> ComputerAccess,
-    private val configuredProfile: () -> PcProfile = {
-        settingsRepository.load().let { PcProfile(it.pcHost, it.pcPort, it.pcUser) }
+    private val currentConfig: () -> PcConnectionConfig = {
+        val settings = settingsRepository.load()
+        PcConnectionConfig(PcProfile(settings.pcHost, settings.pcPort, settings.pcUser), false)
     },
-    private val relaySelected: () -> Boolean = { false },
     private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val checkTimeoutMs: Long = 10_000,
     private val freshnessMs: Long = 15_000,
     private val retryDelayMs: Long = 5_000,
-    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val monitorDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
     /** Called whenever the paired computer has just been verified. */
     @Volatile
@@ -45,7 +50,9 @@ class PcController(
     class ConnectionChange internal constructor(internal val intent: Long, val cancellation: CancelSignal)
     @Volatile private var connectionIntent = 0L
     @Volatile private var pendingChange: ConnectionChange? = null
-    private var selectedProfile = configuredProfile()
+    private val initial = currentConfig()
+    private var selectedProfile = initial.profile
+    private var selectedRelay = initial.relay
     private var selectedKey = pcGateway.pairedHostKey(selectedProfile)
     private data class Check(val profile: PcProfile, val generation: Long, val signal: CancelSignal, val requestId: String?)
     private var activeCheck: Check? = null
@@ -58,23 +65,45 @@ class PcController(
     @Volatile
     private var connectionState = "disconnected"
 
-    @Synchronized fun state(): String {
+    private data class Observation(val profile: PcProfile, val relay: Boolean, val key: String?, val now: Long)
+
+    private fun observe(now: Long = clock()): Observation {
+        val config = currentConfig()
+        return Observation(config.profile, config.relay, pcGateway.pairedHostKey(config.profile), now)
+    }
+
+    private fun stateOf(observation: Observation, transport: (PcProfile) -> Boolean): String {
         if (!connectionAllowed) return "stopped"
-        if (selectedProfile != profile() || selectedKey != pcGateway.pairedHostKey(profile())) return "checking"
+        if (selectedProfile != observation.profile || selectedKey != observation.key) return "checking"
         if (connectionState == "connected") {
-            if (!pcGateway.isConnectedTo(selectedProfile)) return "unavailable"
-            if (clock() >= validUntil) return "checking"
+            if (!transport(selectedProfile)) return "unavailable"
+            if (observation.now >= validUntil) return "checking"
         }
         return connectionState
     }
 
-    @Synchronized fun statusJson(): String = JSONObject().put("state", state())
-        .put("transport", if (relaySelected()) "relay" else "ssh")
-        .put("sshConnected", !relaySelected() && pcGateway.isConnectedTo(profile()))
-        .put("generation", connectionGeneration)
-        .put("checkedAt", checkedAt ?: JSONObject.NULL)
-        .put("validForMs", if (state() == "connected") (validUntil - clock()).coerceAtLeast(0) else 0)
-        .put("message", failureMessage).toString()
+    @Synchronized fun state(): String {
+        if (!connectionAllowed) return "stopped"
+        return stateOf(observe()) { pcGateway.isConnectedTo(it) }
+    }
+
+    @Synchronized fun statusJson(): String {
+        val observation = observe()
+        var transportResult: Boolean? = null
+        fun transport(profile: PcProfile): Boolean {
+            transportResult?.let { return it }
+            return pcGateway.isConnectedTo(profile).also { transportResult = it }
+        }
+        val sshConnected = if (!observation.relay) transport(observation.profile) else false
+        val state = stateOf(observation, ::transport)
+        return JSONObject().put("state", state)
+            .put("transport", if (observation.relay) "relay" else "ssh")
+            .put("sshConnected", sshConnected)
+            .put("generation", connectionGeneration)
+            .put("checkedAt", checkedAt ?: JSONObject.NULL)
+            .put("validForMs", if (state == "connected") (validUntil - observation.now).coerceAtLeast(0) else 0)
+            .put("message", failureMessage).toString()
+    }
 
     @Synchronized fun generation(profile: PcProfile): Long {
         adoptSelection()
@@ -177,11 +206,15 @@ class PcController(
     }
 
     @Synchronized fun profileChanged() {
+        val config = currentConfig()
+        val current = config.profile
+        val key = pcGateway.pairedHostKey(current)
         retireConnectionChange()
         abandonCheck()
         connectionGeneration++
-        selectedProfile = profile()
-        selectedKey = pcGateway.pairedHostKey(selectedProfile)
+        selectedProfile = current
+        selectedRelay = config.relay
+        selectedKey = key
         checkedAt = null
         failureMessage = ""
         setState(if (connectionAllowed) "checking" else "stopped")
@@ -189,7 +222,7 @@ class PcController(
     }
 
     @Synchronized internal fun retryPairedConnection(target: PcProfile) {
-        if (connectionAllowed && target == profile() && pcGateway.pairedHostKey(target) != null) refresh()
+        if (connectionAllowed && target == selectedProfile && selectedKey != null) refresh()
     }
 
     private fun abandonCheck() {
@@ -200,12 +233,25 @@ class PcController(
     }
 
     private fun adoptSelection() {
-        val current = profile()
+        val config = currentConfig()
+        val current = config.profile
         val key = pcGateway.pairedHostKey(current)
-        if (current == selectedProfile && key == selectedKey) return
+        if (current == selectedProfile && key == selectedKey && config.relay == selectedRelay) return
         abandonCheck()
         connectionGeneration++
         selectedProfile = current
+        selectedKey = key
+        selectedRelay = config.relay
+        checkedAt = null
+        failureMessage = ""
+        setState(if (connectionAllowed) "checking" else "stopped")
+    }
+
+    private fun checkIdentity() {
+        val key = pcGateway.pairedHostKey(selectedProfile)
+        if (key == selectedKey) return
+        abandonCheck()
+        connectionGeneration++
         selectedKey = key
         checkedAt = null
         failureMessage = ""
@@ -214,20 +260,21 @@ class PcController(
 
     private fun ensureMonitor() {
         if (monitor?.isActive == true) return
-        monitor = scope.launch(Dispatchers.Default) {
+        monitor = scope.launch(monitorDispatcher) {
             while (isActive) { delay(500); refresh() }
         }
     }
 
     @Synchronized internal fun refresh() {
-        adoptSelection()
+        checkIdentity()
         if (!connectionAllowed || activeCheck != null || pendingChange != null) return
-        if (connectionState == "connected" && state() != "connected") {
+        val now = clock()
+        if (connectionState == "connected" && (!pcGateway.isConnectedTo(selectedProfile) || now >= validUntil)) {
             validUntil = 0
             nextCheckAt = 0
             setState("checking")
         }
-        if (clock() >= nextCheckAt) startConnection()
+        if (now >= nextCheckAt) startConnection()
     }
 
     @Synchronized private fun startConnection(requestId: String? = null) {
@@ -266,8 +313,8 @@ class PcController(
                     requestId?.let {
                         if (access == ComputerAccess.READY) emitter.onPcInfo(it,
                             com.mindtravel.reduction.runtime.api.pc.PcInfo(
-                                hostname = if (relaySelected()) "电脑" else target.host,
-                                user = if (relaySelected()) "" else target.user,
+                                hostname = if (selectedRelay) "电脑" else target.host,
+                                user = if (selectedRelay) "" else target.user,
                                 hostKey = selectedKey.orEmpty(),
                                 relay = com.mindtravel.reduction.runtime.api.pc.RelayCheck(checkedAt!!)).toJson().toString())
                         else emitter.onPcError(it,
@@ -287,7 +334,7 @@ class PcController(
     }
 
     @Synchronized private fun isCurrentConnection(target: PcProfile, generation: Long): Boolean =
-        connectionAllowed && generation == connectionGeneration && target == profile() &&
+        connectionAllowed && generation == connectionGeneration && target == selectedProfile &&
             selectedKey == pcGateway.pairedHostKey(target)
 
     fun isConnected(): Boolean = state() == "connected"
@@ -321,6 +368,4 @@ class PcController(
         monitor = null
         try { pcGateway.close() } finally { setState("stopped") }
     }
-
-    private fun profile(): PcProfile = configuredProfile()
 }

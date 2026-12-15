@@ -27,8 +27,9 @@
 
   // Sending a message must not hold the page while the host saves the turn and answers: the
   // user keeps typing and scrolling, and the same answer decides E07/E08 or E10/E11.
-  const submitted = new Set(['submitText', 'submitVoice', 'submitPictures']);
-  async function submit(method, args) {
+  // Render acknowledgements likewise wait for the host without blocking the page.
+  const asynchronous = new Set(['submitText', 'submitVoice', 'submitPictures', 'acknowledgeChatRender']);
+  async function requestAsync(method, args) {
     const response = await fetch('/bridge/' + method, { method: 'POST',
       headers: { 'X-Reduction': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
     if (response.status === 400) throw new TypeError('桌面调用参数格式有误');
@@ -71,7 +72,21 @@
         document.documentElement.classList.toggle('panel-full', full);
       };
       draw(false);
-      button.addEventListener('click', () => host.postMessage('fullscreen'));
+      /** @type {HTMLElement|null} */
+      let pointerReturn = null;
+      button.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        const active = document.activeElement, area = document.querySelector('.app');
+        pointerReturn = active && active !== button && active !== document.body && active !== document.documentElement && active !== area ? /** @type {HTMLElement} */ (active) : null;
+      });
+      button.addEventListener('click', (event) => {
+        host.postMessage('fullscreen');
+        if (event.detail === 0) return;
+        const target = pointerReturn; pointerReturn = null;
+        if (target && target.isConnected && typeof target.focus === 'function') { target.focus({preventScroll:true}); return; }
+        const area = /** @type {HTMLElement|null} */ (document.querySelector('.app'));
+        if (area && typeof area.focus === 'function') { if (!area.hasAttribute('tabindex')) area.tabIndex = -1; area.focus({preventScroll:true}); }
+      });
       host.addEventListener('message', (event) => {
         const message = event.data;
         if (typeof message === 'string' && message.startsWith('review:')) {
@@ -491,7 +506,7 @@
     voiceCancel: () => {}
   };
 
-  window.Android = new Proxy({}, { get: (_, method) => here[method] || ((...args) => typeof method === 'string' && submitted.has(method) ? submit(method, args) : call(method, args)) });
+  window.Android = new Proxy({}, { get: (_, method) => here[method] || ((...args) => typeof method === 'string' && asynchronous.has(method) ? requestAsync(method, args) : call(method, args)) });
 
   // ── what the server tells this page ─────────────────────────────────────
   function listen({decodeDesktopSignal, decodeDesktopNative}) {

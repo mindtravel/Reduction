@@ -110,7 +110,7 @@ export function inspectModuleLayout(root) {
       fail('ML02', 'Desktop must open its harness through ' + assemblyPath);
   }
 
-  for (const [file, symbol] of [['PdfTranslation.kt', 'PdfTranslation'], ['CardConflictReview.kt', 'reviewCardConflict']]) {
+  for (const [file, symbol] of [['PdfTranslation.kt', 'PdfTranslation']]) {
     const owner = 'plugin/standard/cards/src/model/' + file, row = byPath.get(owner);
     if (!hasImplementation(row, symbol)) { fail('ML03', owner + ' must retain its card implementation'); continue; }
     for (const forbidden of rows.filter(value => value.relative.startsWith('runtime/chat/src/') || value.relative.startsWith('runtime/model/src/') || value.relative.startsWith('app/') || value.relative.startsWith('platform/')))

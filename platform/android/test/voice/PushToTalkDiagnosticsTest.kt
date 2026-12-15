@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.platform.android.voice
 
 import com.mindtravel.reduction.platform.android.voice.PushToTalkSession
+import com.mindtravel.reduction.data.files.media.WavEncoder
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import com.mindtravel.reduction.platform.android.audio.WavRecorder
@@ -140,6 +141,62 @@ class PushToTalkDiagnosticsTest {
             assertEquals("an interrupted take is not transcribed",0,transcriptions)
             assertEquals("an interrupted release is not submitted",0,published.filterIsInstance<NativeEvent.AsrResult>().count { it.ok })
         } finally { session.dispose();scope.cancel() }
+    }
+
+    @Test fun releaseMovesAudioHashingAndSettingsReadsOffTheCallerThreadWhilePersistingEvidence() {
+        val log = DiagnosticLog(temporary.newFolder())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val wav = ByteArray(600 * WavEncoder.SAMPLE_RATE * 2) { (it * 13 % 251).toByte() }
+        val capture = object : WavCapture {
+            var recording = false
+            var released = true
+            private val listeners = mutableListOf<() -> Unit>()
+            override fun access() = MicrophoneAccess.AVAILABLE
+            override fun isRecording() = recording
+            override fun resourceReleased() = released
+            override fun capturedAudio() = wav.copyOf()
+            override fun onResourceReleased(observer: () -> Unit): AutoCloseable {
+                listeners += observer
+                return AutoCloseable { listeners.remove(observer) }
+            }
+            override fun startRecording(onFailure: (String) -> Unit): Boolean { recording = true; released = false; return true }
+            override fun stopRecording(): ByteArray { recording = false; release(); return wav }
+            override fun cancelRecording() { recording = false; release() }
+            fun release() { released = true; listeners.toList().also { listeners.clear() }.forEach { it() } }
+        }
+        val callerId = Thread.currentThread().id
+        val loadThreadIds = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val settings = object : TestSettingsGateway(AppSettings(apiKey = "voice-private-test-key")) {
+            override fun load(): AppSettings {
+                loadThreadIds += Thread.currentThread().id
+                return super.load()
+            }
+        }
+        var endedAt = 0L
+        var ended = false
+        val session = PushToTalkSession(settings, audio { "你好" }, capture, { _, _, _, _ -> },
+            TestEventSink(), scope, diagnosticLog = { log }, onActiveChange = {})
+        try {
+            assertTrue(session.start("release-main", captureEnded = { ended = true; endedAt = System.nanoTime() }))
+            loadThreadIds.clear()
+            val started = System.nanoTime()
+            session.stopAndTranscribe("release-main")
+            val returnedAt = System.nanoTime()
+            runBlocking { withTimeout(10_000) { scope.coroutineContext[Job]!!.children.toList().forEach { it.join() } } }
+            val events = rows(log)
+            val audio = events.single { it.first.getString("eventType") == "capture.audio.persisted" }.second.getJSONObject("evidence")
+            assertArrayEquals(wav, log.readEvidence(audio))
+            val report = JSONObject().put("callerThread", callerId)
+                .put("loadThreads", org.json.JSONArray(loadThreadIds.map { it.toString() }))
+                .put("callerReturnedNs", returnedAt - started)
+                .put("captureEndedNs", endedAt - started)
+                .put("wavBytes", wav.size)
+            java.io.File("build/reports/phone-performance").mkdirs()
+            java.io.File("build/reports/phone-performance/item8-push-to-talk-release.json").writeText(report.toString(2))
+            assertTrue("captureEnded was not called", ended)
+            assertTrue("settings must be read for transcription", loadThreadIds.isNotEmpty())
+            assertTrue("settings load ran on the caller thread $callerId: $loadThreadIds", callerId !in loadThreadIds)
+        } finally { session.dispose(); scope.cancel(); log.close() }
     }
 
     @Test fun lateTranscriptionIsRetainedWithoutPublishingAnAbandonedInput() {

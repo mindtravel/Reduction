@@ -255,7 +255,9 @@ class Desktop(
                 if (owner == CaptureOwner.Page) page.onVoicePartial(finalized, tentative)
                 else petSays(finalized + tentative, kind = "partial")
             },
-            final = { owner, purpose, captureId, text -> deliverCaptureText(owner, purpose, captureId, text) },
+            final = { owner, purpose, captureId, submission, text, traceId ->
+                deliverCaptureText(owner, purpose, captureId, text, submission, traceId)
+            },
             error = { owner, captureId, message ->
                 if (owner == CaptureOwner.Page) page.onAsrResult(captureId, false, message) else petSays(message)
             }
@@ -555,15 +557,17 @@ class Desktop(
     // ── the pet: the small figure on the desktop that stands for all this ────
     private val petListening get() = captures.isRecording(CaptureOwner.Pet)
     private data class PetLine(val id: Long, val text: String, val kind: String, val replyId: String?, val detailId: String? = null,
-                               val cards: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link> = emptyList())
+                               val cards: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link> = emptyList(),
+                               val undos: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Undo> = emptyList())
     private var petLine = PetLine(0L, "", "say", null)
     @Volatile private var petReview: Pair<String, String>? = null
     private val petWait = Object()
 
     /** [kind] distinguishes replies from speech ("partial", "transcript", or "dictation" for clipboard output). */
     private fun petSays(line: String, kind: String = "say", replyId: String? = null, detailId: String? = null,
-                        cards: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link> = emptyList()) = synchronized(petWait) {
-        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId, detailId, cards)
+                        cards: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link> = emptyList(),
+                        undos: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Undo> = emptyList()) = synchronized(petWait) {
+        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId, detailId, cards, undos)
         petWait.notifyAll()
     }
 
@@ -596,6 +600,11 @@ class Desktop(
         .put("line", line.text).put("lineId", line.id).put("kind", line.kind).put("skin", skin)
         .putOpt("detailId", line.detailId)
         .put("cards", JSONArray(line.cards.map { JSONObject().put("title", it.title).put("href", it.href) }))
+        .put("undos", JSONArray(line.undos.map { undo ->
+            val id = runCatching { java.net.URLDecoder.decode(undo.href.removePrefix("#card="), "UTF-8") }.getOrDefault("")
+            JSONObject().put("title", undo.title).put("href", undo.href).put("revision", undo.revision)
+                .put("status", cards.undoState(id, undo.revision))
+        }))
         .put("readingLine", playback != null && playback == line.replyId)
         .apply {
             installedSkins?.petAppearance(skin)?.let { palette ->
@@ -610,18 +619,19 @@ class Desktop(
     }
 
     private fun deliverCaptureText(owner: CaptureOwner, purpose: CapturePurpose, captureId: String, text: String,
-                                   submission: String = java.util.UUID.randomUUID().toString(),
+                                   submission: String, traceId: String? = null,
                                    diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
         if (owner != CaptureOwner.Pet) {
             page.onCaptureText(captureId, submission, text)
             return
         }
+        if (purpose != CapturePurpose.Dictation) page.onUserMessageEcho(submission, text)
         deliverPetTranscript(purpose, text, { tidy(settings.load(), text, diagnostic) }) { line, kind ->
             petSays(line, kind = kind)
         }
         if (purpose != CapturePurpose.Dictation) {
             toolPlugins.localTurn()
-            conversation.submitVoice(submission, text, "[]")
+            conversation.submitVoice(submission, text, "[]", null, traceId)
         }
     }
 
@@ -651,7 +661,7 @@ class Desktop(
                     if (pet) petSays(message) else page.onAsrResult(submission.captureId,false,message)
                 }
                 else -> deliverCaptureText(submission.owner, submission.purpose, submission.captureId,
-                    text, id, submission.diagnostic)
+                    text, id, submission.diagnostic?.traceId, submission.diagnostic)
             }
         }
     }
@@ -704,8 +714,8 @@ class Desktop(
         conversation.onWorkspaceDeliveryReady = {
             workspacesOwner.currentOrNull()?.wake()
         }
-        conversation.onReplyPreview = { playbackId, summary, detailId, cards ->
-            if (!petListening) petSays(summary, replyId = playbackId, detailId = detailId, cards = cards)
+        conversation.onReplyPreview = { playbackId, summary, detailId, cards, undos ->
+            if (!petListening) petSays(summary, replyId = playbackId, detailId = detailId, cards = cards, undos = undos)
         }
         conversation.onWorkspaceDelivery = { id, text ->
             speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
@@ -737,12 +747,13 @@ class Desktop(
     private val nativeBridge by lazy {
         DesktopBridge(
             settings = settings, toolPlugins = toolPlugins, appearance = appearance,
-            conversation = conversation, scope = scope, cardFiles = cardFiles,
-            cardJobs = cardJobs, routingGateway = routingGateway, page = page,
+            conversation = conversation, cardFiles = cardFiles,
+            cardJobs = cardJobs, page = page,
             cardSources = cardSources, activity = ::activity, activityDetail = AgentActivity::detail,
             personalLog = personalLog, cards = cards, articles = articles, speech = speech,
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,
-            modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText
+            modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText,
+            captureTrace = { captures.submissionTrace(it) }
         )
     }
     private val http by lazy {

@@ -83,6 +83,7 @@ class ChatController(
         var closed = false
         var job: Job? = null
         var cards: List<CardLinks.Link> = emptyList()
+        var undos: List<CardLinks.Undo> = emptyList()
         fun checkAuthorization() = check(authorized()) { "原工作区或手机授权已变化，已停止处理答复" }
     }
 
@@ -173,7 +174,7 @@ class ChatController(
         onNetworkFailureBeforeReply: () -> Boolean = { false },
         record: (String, String) -> Unit = { _, _ -> },
         onJoined: () -> Unit = {},
-        onCompleted: (String, List<CardLinks.Link>) -> Boolean,
+        onCompleted: (String, List<CardLinks.Link>, List<CardLinks.Undo>) -> Boolean,
         onSpeech: (String, String, String) -> Unit = { _, _, _ -> }
     ): Boolean {
         val role = PairedModelRole.ASSISTANT
@@ -236,8 +237,8 @@ class ChatController(
                     callbacksFor(reply,beforeToolExecution,{
                         receivedReply = true
                         onAccepted(prepared.snapshot)
-                    },{ it }, true, onSpeech) { answer, cards ->
-                        onCompleted(answer, cards)
+                    },{ it }, true, onSpeech) { answer, cards, undos ->
+                        onCompleted(answer, cards, undos)
                     })
             } catch (t: CancellationException) {
                 reply.recordFailure(t, "processing")
@@ -304,7 +305,7 @@ class ChatController(
 
     private fun callbacksFor(reply: Reply, beforeTool: () -> Boolean, onAccepted: () -> Unit, beforeDisplay:(String)->String,
                              structured: Boolean, onSpeech: (String, String, String) -> Unit,
-                             onCompleted: (String, List<CardLinks.Link>) -> Boolean) = object : ChatCallbacks {
+                             onCompleted: (String, List<CardLinks.Link>, List<CardLinks.Undo>) -> Boolean) = object : ChatCallbacks {
         override fun beforeModelRequest() = reply.checkAuthorization()
         override fun beforeToolExecution(): Boolean = isCurrent(reply) && reply.authorized() && beforeTool()
         override fun yieldAfterTools(): Boolean {
@@ -363,9 +364,12 @@ class ChatController(
             reply.record(if (success) "chat.tool.succeeded" else "chat.tool.failed", name)
         }
 
-        override fun onReplyCards(cards: List<CardLinks.Link>) {
+        override fun onReplyCards(cards: List<CardLinks.Link>, undos: List<CardLinks.Undo>) {
             if (!isCurrent(reply)) return
-            synchronized(lock) { reply.cards = CardLinks.distinct(cards + reply.cards) }
+            synchronized(lock) {
+                reply.cards = CardLinks.distinct(cards + reply.cards)
+                reply.undos = CardLinks.distinctUndos(undos + reply.undos)
+            }
         }
 
         override fun onRetrying(attempt: Int, attempts: Int) {
@@ -380,6 +384,7 @@ class ChatController(
             reply.checkAuthorization()
             Logs.add("chat completed chars=${text.length}")
             val cards = synchronized(lock) { reply.cards }
+            val undos = synchronized(lock) { reply.undos }
             val allowed = cards.mapTo(HashSet()) { it.href }::contains
             if (structured) {
                 val replyContent = StructuredReply.parse(text)
@@ -397,7 +402,7 @@ class ChatController(
                 speech.push(reply.id, replyContent.spoken)
                 emitter.onChatSpeech(reply.id, summary, replyContent.spoken)
                 onSpeech(reply.id, summary, replyContent.spoken)
-                if (!onCompleted(delivered, cards)) {
+                if (!onCompleted(delivered, cards, undos)) {
                     fail(reply, "答复已生成，但未能保存到对话。请恢复存储后再查看或重试。", reason = "reply_not_persisted")
                     return
                 }
@@ -415,7 +420,7 @@ class ChatController(
                 Logs.add("Unable to save confirmation: "+e.javaClass.simpleName)
                 response+"\n\n确认问题未能保存，可以在对话中继续回答。"
             }
-            if (!onCompleted(delivered, cards)) {
+            if (!onCompleted(delivered, cards, undos)) {
                 fail(reply, "答复已生成，但未能保存到对话。请恢复存储后再查看或重试。", reason = "reply_not_persisted")
                 return
             }

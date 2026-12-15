@@ -1,4 +1,5 @@
 """Build and accept a private Windows candidate from the orchestrator's frozen source tree (WSL)."""
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -142,7 +143,8 @@ def _resume_package(keep, version, channel, fingerprint, entries, classpath):
     return package, build
 
 
-def run_native(source, distribution, stage, version, channel, *, package=None, build=None, execute=None):
+def run_native(source, distribution, stage, version, channel, *, package=None, build=None, execute=None,
+               timing=None):
     requirements = load_requirements(Path(__file__).resolve().parents[2])
     ps = Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or requirements["REDUCTION_POWERSHELL"])
     require(ps.is_file(), "Windows candidate verification requires local Windows PowerShell through WSL")
@@ -163,10 +165,12 @@ def run_native(source, distribution, stage, version, channel, *, package=None, b
         forwarded["REDUCTION_WINDOWS_SHELL_CACHE"] = native(cache) if cache.startswith("/") else cache
     env.update(windows_environment(env, **forwarded))
     if os.environ.get("REDUCTION_WINDOWS_CHECKS", "").strip().lower() == "monolithic":
-        subprocess.run(command, cwd=source, check=True, env=env)
+        with (timing.phase("windows.monolithic", parent="windows-package") if timing else nullcontext()):
+            subprocess.run(command, cwd=source, check=True, env=env)
         return
     if package is None:
-        subprocess.run(command + ["-BuildOnly"], cwd=source, check=True, env=env)
+        with (timing.phase("windows.build", parent="windows-package") if timing else nullcontext()):
+            subprocess.run(command + ["-BuildOnly"], cwd=source, check=True, env=env)
         package = stage / windows_package_name(version)
         build = json.loads((stage / "windows-build.json").read_text(encoding="utf-8-sig"))
     java_home = os.environ.get("REDUCTION_WINDOWS_JAVA_HOME") or (build or {}).get("javaHome")
@@ -179,9 +183,10 @@ def run_native(source, distribution, stage, version, channel, *, package=None, b
         print("windows checks: reused " + (", ".join(reused_ids) or "none")
               + "; ran " + (", ".join(ran_ids) or "none"), flush=True)
 
-    failures = run_checks(package, source, evidence=stage / "checks",
-                          powershell=ps, java_home=java_home, timeout=timeout,
-                          execute=execute, report=report)
+    with (timing.phase("windows.checks", parent="windows-package") if timing else nullcontext()):
+        failures = run_checks(package, source, evidence=stage / "checks",
+                              powershell=ps, java_home=java_home, timeout=timeout,
+                              execute=execute, report=report, timing=timing)
     if failures:
         details = failure_summary(package, failures)
         raise WindowsCheckFailure(
@@ -193,7 +198,7 @@ def run_native(source, distribution, stage, version, channel, *, package=None, b
 
 def build_windows(source: Path, distribution: Path, output: Path, version: str, channel: str, *,
                   source_version: str | None = None, commit: str | None = None,
-                  keep: Path | None = None, execute=None) -> Path:
+                  keep: Path | None = None, execute=None, timing=None) -> Path:
     """Return a ZIP accepted by the package and interactive Windows contracts. Never publishes."""
     from android_publish import locked, save
 
@@ -230,13 +235,15 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
                 candidate, metadata = retained
                 run_native(source, distribution, stage, version, channel,
                            package=candidate, build=metadata,
-                           **({"execute": execute} if execute is not None else {}))
+                           **({"execute": execute} if execute is not None else {}),
+                           **({"timing": timing} if timing is not None else {}))
                 suites = [json.loads((stage / (suite + ".json")).read_text(encoding="utf-8-sig"))
                           for suite in ("package", "interactive")]
             else:
                 try:
                     run_native(source, distribution, stage, version, channel,
-                               **({"execute": execute} if execute is not None else {}))
+                               **({"execute": execute} if execute is not None else {}),
+                               **({"timing": timing} if timing is not None else {}))
                 except WindowsCheckFailure:
                     built = stage / windows_package_name(version)
                     metadata = stage / "windows-build.json"

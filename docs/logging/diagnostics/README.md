@@ -152,7 +152,7 @@ profile 名称为 text_chat、attachment_chat、voice_chat、background_task、p
 
 图片入口在解析前用 text_chat 固定接收范围并保留 attachmentRequestRef；合法空数组仍是纯文本。实际 parsed.attachmentCount>0 会激活附件核验，原件引用必须与收到或成功持久化的附件相符。即使早期拒绝，原始请求与已经解析出的证据也仍逐一校验，不能因拒绝而丢掉已收到的材料。
 
-voice_chat 可以用 `links[{relation:"voice_input",traceId,submissionId}]` 指向本机 device 追踪。核验器递归核对同一设备、实际绑定的 submissionId、原始录音、转写与资源释放；外部设备、循环引用或另一次录音都不能冒充本轮语音。UI 要求逐条匹配持久化助手消息的 messageId 与内容摘要；仅记录用户输入已经显示不能满足最终回复显示。
+voice_chat 可以用 `links[{relation:"voice_input",traceId,submissionId}]` 指向本机 device 追踪。提交入口沿用录音协调器最初生成的 submissionId，把宿主已知的采集 traceId 直接交给会话，首条 `trace.started` 就写入关联；普通文字消息和没有录音关联的提交不调用全库反查。显式调用 `findTraces` 仍按增量索引补齐并回查原始记录，跨进程新增、重启重建和缺失报告都不变。核验器递归核对同一设备、实际绑定的 submissionId、原始录音、转写与资源释放；外部设备、循环引用或另一次录音都不能冒充本轮语音。缺失原始录音或转写仍如实产生缺口。UI 要求逐条匹配持久化助手消息的 messageId 与内容摘要；仅记录用户输入已经显示不能满足最终回复显示。
 
 UI 摘要与诊断证据摘要有不同范围。displayedContentDigest 对实际保存、将交给页面的原始源文本 UTF-8 字节计算；dataRef.sha256 对已经脱敏的事件 JSON 字节计算。原回复含注册凭据时，两者仍各自有效，不能从已替换为 `[redacted]` 的正文重新推导原显示摘要。页面回执必须匹配同消息、同原消息、同会话的 displayedContentDigest，且相应持久事件的独立业务事务回读通过，才可记 uiRendered。
 
@@ -300,9 +300,35 @@ stateDiagram-v2
     Pending --> Pending: DR06 尚未确认时继续保存并保留待投递
 ```
 
+## 页面显示确认
+
+用户刚打开带历史的对话就放大窗口时，页面仍要立即跟着重排，不能逐条等待历史消息的显示确认。页面先登记当前可见页面，再把每条真实显示的消息放进确认队列；同一时间只发一条确认，等到宿主的异步结果才记为成功。主机在后台按顺序保存确认并刷盘，页面继续处理缩放和输入。确认失败的消息留在待确认状态，下一次渲染、重新可见或宿主通知时再试；页面隐藏、注销或消息换了版本后，在途请求的迟到结果不能再标记新状态。
+
+```mermaid
+stateDiagram-v2
+    state "未登记当前页面" as Unregistered
+    state "可见页面已登记，等待确认" as Registered
+    state "异步确认在途" as Sending
+    state "该页面与消息版本已确认" as Acknowledged
+    state "在途确认已失效" as Stale
+    [*] --> Unregistered
+    Unregistered --> Registered: RA01 登记可见页面，先于确认
+    Registered --> Sending: RA02 可见消息摘要与身份匹配，异步发出确认
+    Sending --> Acknowledged: RA03 异步回执为真，按页面与消息版本记确认
+    Sending --> Registered: RA04 回执失败或拒绝，保留待确认供重试
+    Sending --> Stale: RA05 在途页面隐藏、注销或消息修订变化
+    Stale --> Stale: RA06 失效请求的迟到结果被忽略
+    Stale --> Registered: RA07 重新可见并登记同一待确认消息
+    Registered --> Unregistered: RA08 页面隐藏或注销
+    Acknowledged --> Acknowledged: RA09 同一页面与消息版本再次渲染不重复确认
+    Acknowledged --> Unregistered: RA10 页面隐藏或注销
+```
+
+确认键由页面实例、会话、来源消息、消息身份和内容摘要组成；浏览器等待异步桥接结果，桌面通道走 fetch，手机端同步返回的布尔结果也按同一等待路径处理。宿主按页面、消息身份和内容摘要给 `conversation.rendered` 固定事件身份，重送只返回已落盘结果，不重复记事件，也不删除刷盘或历史。页面确认不等于用户已读，它只证明可见页面提交了这一消息版本的真实 DOM。
+
 ## 实际页面与播放观察
 
-持久化消息带只读 diagnostic 身份，Web 解码器校验会话、原消息和 SHA-256。页面将消息插入真实 DOM 后，在动画帧中核对仍连接、仍显示同一内容，再计算摘要并调用 acknowledgeChatRender；临时流式气泡、已经移除的节点、隐藏面板和错误摘要不确认。pageInstanceId 与可见订阅单独记录，页面重开不会冒充旧页面。
+持久化消息带只读 diagnostic 身份，Web 解码器校验会话、原消息和 SHA-256。页面将消息插入真实 DOM 后，在动画帧中核对仍连接、仍显示同一内容，再计算摘要并按[页面显示确认](#页面显示确认)确认；临时流式气泡、已经移除的节点、隐藏面板和错误摘要不确认。pageInstanceId 与可见订阅单独记录，页面重开不会冒充旧页面。
 
 uiRendered 证明指定可见页面已经提交对应消息的 DOM 和内容版本；它不证明消息位于用户当前视口，也不证明用户已经阅读或认可。
 

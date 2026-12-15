@@ -104,6 +104,7 @@ const contractScripts = {
   'dividers': '../plugin/standard/ui/divider-contract.mjs',
   'phone-connection': '../plugin/standard/ui/phone-connection-contract.mjs',
   'chat-composer': '../plugin/standard/ui/chat-composer-contract.mjs',
+  'stream-incremental': '../plugin/standard/ui/stream-incremental-contract.mjs',
   'card-directory': '../plugin/standard/ui/card-directory-folding.mjs',
   'card-directory-workspaces': '../plugin/standard/ui/card-directory-workspaces.mjs',
   'waiting-questions': '../plugin/standard/ui/waiting-questions.mjs',
@@ -113,7 +114,9 @@ const contractScripts = {
   'voice-service-choice': '../plugin/standard/voice/voice-service-choice-ui.mjs',
   'mika-settings': './application/plugin-tools/mika-settings-contract.mjs',
   'design': '../plugin/standard/ui/design-regression.mjs',
-  'accessibility': '../plugin/standard/ui/accessibility-contract.mjs'
+  'accessibility': '../plugin/standard/ui/accessibility-contract.mjs',
+  'computer-readiness': '../plugin/standard/ui/computer-readiness-contract.mjs',
+  'card-pdf-reading': '../plugin/standard/ui/card-pdf-reading.mjs'
 };
 
 async function runContract(id, dir, log) {
@@ -180,6 +183,12 @@ const runners = {
     const result = JSON.parse(await fs.readFile(path.join(evidence, 'report.json'), 'utf8'));
     assert.equal(result.status, 'passed');
     assert.equal(result.scenarios.length, 4, 'Missing card redraw observations');
+    const oneTruth = path.join(evidence, 'one-truth');
+    await fs.mkdir(oneTruth, {recursive: true});
+    await runNode(['dev/checks/plugin/standard/ui/card-one-truth.mjs', oneTruth], log);
+    const truth = JSON.parse(await fs.readFile(path.join(oneTruth, 'report.json'), 'utf8'));
+    assert.equal(truth.status, 'passed');
+    assert.deepEqual(truth.edges, ['CS01', 'CS02', 'CS03', 'CS04', 'CS05', 'CS06', 'CS07', 'CS08', 'CS09']);
   },
   'optional-model-setup': (_, log) =>
     runNode(['dev/checks/plugin/standard/ui/optional-model-setup-contract.mjs'], log),
@@ -196,6 +205,12 @@ const runners = {
     assert.equal(result.status, 'passed');
     assert(result.skinCount > 0 && result.events.length > 0, 'Missing pet skin or rendering observations');
     await fs.copyFile(proof, path.join(evidence, 'report.json'));
+  },
+  'resize-panes-performance': async (evidence, log) => {
+    await runNode(['dev/checks/plugin/standard/ui/resize-panes-performance.mjs', '--output', evidence], log);
+    const result = JSON.parse(await fs.readFile(path.join(evidence, 'report.json'), 'utf8'));
+    assert.equal(result.gateStatus, 'passed');
+    assert.equal(result.cases.length, 3);
   }
 };
 for (const id of quickStages) {

@@ -24,21 +24,12 @@ import com.mindtravel.reduction.app.desktophost.host.activity.ActivityTarget
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.sun.net.httpserver.HttpExchange
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Base64
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
-import com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory
 import com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs
-import com.mindtravel.reduction.plugin.standard.cards.model.reviewCardConflict
-import com.mindtravel.reduction.runtime.model.ChatGateway
-import com.mindtravel.reduction.runtime.model.ChatRequest
-import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
-import com.mindtravel.reduction.runtime.model.openModelSession
 
 private class UnknownBridgeMethod : Exception()
 
@@ -48,10 +39,8 @@ internal class DesktopBridge(
     private val toolPlugins: ToolPlugins,
     private val appearance: LibraryAppearance,
     private val conversation: Conversation,
-    private val scope: CoroutineScope,
     private val cardFiles: CardFiles,
     private val cardJobs: CardModelJobs,
-    private val routingGateway: ChatGateway,
     private val page: PageLink,
     private val cardSources: CardSources,
     private val activity: (Int) -> String,
@@ -64,15 +53,9 @@ internal class DesktopBridge(
     private val memos: MemoStore,
     private val saveSettings: (() -> String) -> String,
     private val modelSettingsConflict: (() -> String) -> String,
-    private val resourceText: (String) -> String
+    private val resourceText: (String) -> String,
+    private val captureTrace: (String) -> String? = { null }
 ) {
-    private val cardSessions = CardModelSessionFactory { cfg ->
-        routingGateway.openModelSession(ChatRequest(
-            apiKey = cfg.assistantApi?.key.orEmpty(), model = cfg.assistantModel, messages = emptyList(), tools = emptyList(),
-            modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
-            pluginOptions = cfg.assistantApi?.pluginOptions ?: ModelPluginOptions()))
-    }
-
     fun handle(exchange: HttpExchange, body: ByteArray) {
         val path = exchange.requestURI.path
         val method = path.removePrefix("/bridge/")
@@ -120,7 +103,7 @@ internal class DesktopBridge(
         "voiceStart" -> VoiceTrace.start(args.getString(0))
         "voiceRelease" -> VoiceTrace.mark(args.getString(0), "release")
         "voiceAsrFailed" -> VoiceTrace.mark(args.getString(0), "asrfailed")
-        "submitVoice" -> { toolPlugins.localTurn(); conversation.submitVoice(args.getString(0), args.getString(1), args.getString(2)) }
+        "submitVoice" -> { toolPlugins.localTurn(); conversation.submitVoice(args.getString(0), args.getString(1), args.getString(2), null, captureTrace(args.getString(0))) }
         "submitText" -> { toolPlugins.localTurn(); conversation.submit(args.getString(0)) }
         "submitPictures" -> { toolPlugins.localTurn(); conversation.submitWithPictures(args.getString(0), args.getString(1)) }
         "cardDraftSnapshot" -> cardFiles.draft(args)
@@ -128,15 +111,6 @@ internal class DesktopBridge(
         "cancelPdfTranslation" -> { cardJobs.cancel(args.getString(0)); null }
         "startCardRewrite" -> cardJobs.startRewrite(args.getString(0))
         "cancelCardRewrite" -> { cardJobs.cancel(args.getString(0)); null }
-        "reviewCardConflict" -> {
-            val id = args.getString(0)
-            val changes = args.getString(1)
-            scope.launch(Dispatchers.IO) {
-                val result = runCatching { reviewCardConflict(cardSessions, settings.load(), changes, com.mindtravel.reduction.plugin.skill.PromptPack) }
-                page.onCardConflictReview(id,result.getOrDefault("AI 暂不可用，请直接对照原文。"))
-            }
-            Unit
-        }
         "cardExportFormats" -> CardExportRoutes.menu(CardExportRoutes.Host.WINDOWS).toString()
         "exportCard" -> try {
             when (val result = cardFiles.exportFromDesktop(args.getString(0), args.getString(1),
@@ -194,6 +168,7 @@ internal class DesktopBridge(
                     request.getString("content"))
             }
         }
+        "undoCard" -> cards.undoCard(args.getString(0))
         "resolveCardLink" -> cards.resolveLink(args.getString(0))
         "deleteCardFolder" -> cards.deleteFolderRequest(args.getString(0))
         "listTrashedCards" -> cards.trashListJson()
@@ -231,7 +206,7 @@ internal class DesktopBridge(
     }
 
     private fun dispatchBridge(method: String, args: JSONArray): Any? {
-        if (method == "submitCardWrite") {
+        if (method == "submitCardWrite" || method == "undoCard") {
             return personalLog.traceOperation("app.$method", ::cardWriteOutcome) { bridge(method, args) }
         }
         logBridge(method, args)
@@ -277,7 +252,7 @@ internal class DesktopBridge(
             "saveSettings", "modelSettingsConflict", "clearHistory", "voiceStart", "voiceRelease", "voiceAsrFailed",
             "addCardSuggestion", "resolveCardSuggestion", "speak", "stopSpeaking",
             "attachCardFile", "attachTextFile", "stageCardAttachment",
-            "saveCardPage", "exportCard", "floatCard", "setMemoDone", "reviewCardConflict",
+            "saveCardPage", "exportCard", "floatCard", "setMemoDone",
             "checkUpdate", "installUpdate", "importCard", "showCardSource", "setWakeWordEnabled"
         )
 

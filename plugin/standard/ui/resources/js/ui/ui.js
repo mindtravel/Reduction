@@ -5,6 +5,9 @@ import { createMessageMenu } from './message-menu.js';
 import { state } from '../core/state.js';
 import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/chat/diagnostics.js';
 import { renderReplyCardLinks } from '../features/cards/card-link-text.js';
+import { undoCardChange } from '../features/cards/card-write.js';
+
+const undoReplyCard = undo => undoCardChange(undo.cardId, undo.revision);
 
 /** @param {string} id @returns {HTMLElement} */
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -135,6 +138,8 @@ const PANE_CHOICE_KEY = 'reduction.desktopPanes';
 const PANE_SPLIT_MIN = 900;
 let paneChoice = 'single';
 let appliedPaneLayout = null;
+let appliedPaneChoice = null;
+let appliedDesktopClient = null;
 
 function isDesktopClient() {
   return document.documentElement.classList.contains('desktop-client');
@@ -175,19 +180,29 @@ function paintPages() {
 /** Applies the chosen panes, after a change of choice, a resize or the page being built. */
 export function applyPanes() {
   const layout = effectivePaneLayout();
+  const desktopClient = isDesktopClient();
   const changed = layout !== appliedPaneLayout;
+  const desktopChanged = desktopClient !== appliedDesktopClient;
+  const choiceChanged = paneChoice !== appliedPaneChoice;
+  if (!changed && !desktopChanged && !choiceChanged) return;
   appliedPaneLayout = layout;
-  const app = document.querySelector('.app');
-  if (app) {
-    app.classList.toggle('panes-split', layout === 'split');
-    app.classList.toggle('panes-single', layout === 'single');
+  appliedPaneChoice = paneChoice;
+  appliedDesktopClient = desktopClient;
+  if (changed || desktopChanged) {
+    const app = document.querySelector('.app');
+    if (app) {
+      app.classList.toggle('panes-split', layout === 'split');
+      app.classList.toggle('panes-single', layout === 'single');
+    }
+    if (changed) state.page = localStorage.getItem('reduction.lastPage') === 'cards' ? 'cards' : 'stream';
+    paintPages();
+    if (changed) {
+      if (onPanesChanged) onPanesChanged(layout, changed);
+      if (onPageShown) onPageShown();
+      refreshRenderedDiagnostics();
+    }
   }
-  if (changed) state.page = localStorage.getItem('reduction.lastPage') === 'cards' ? 'cards' : 'stream';
-  paintPages();
-  paintPaneButton();
-  if (changed && onPanesChanged) onPanesChanged(layout, changed);
-  if (changed && onPageShown) onPageShown();
-  refreshRenderedDiagnostics();
+  if (choiceChanged || changed) paintPaneButton();
 }
 
 // ── The space there is to use ────────────────────────────────────────────────────────────────
@@ -216,40 +231,41 @@ function fitUsableHeight() {
   app.style.setProperty('--usable-top', top + 'px');
 }
 
-let fitFrame = 0;
-let fitAgain = 0;
+let viewportFrame = 0;
+let viewportSettle = 0;
 
-/** Reads the height now, and once more after a size change has settled. */
-function scheduleFit() {
-  if (fitFrame) cancelAnimationFrame(fitFrame);
-  fitFrame = requestAnimationFrame(() => {
-    fitFrame = 0;
+/** Applies panes and reads the height once per frame, and reads the height once after settling. */
+function scheduleViewport() {
+  if (viewportFrame) cancelAnimationFrame(viewportFrame);
+  viewportFrame = requestAnimationFrame(() => {
+    viewportFrame = 0;
+    applyPanes();
     fitUsableHeight();
   });
-  clearTimeout(fitAgain);
-  fitAgain = setTimeout(fitUsableHeight, 120);
+  clearTimeout(viewportSettle);
+  viewportSettle = setTimeout(fitUsableHeight, 120);
 }
 
 /** Reads the visible height once, and keeps it right as the keyboard, window or zoom changes it. */
 export function initViewport() {
   fitUsableHeight();
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', fitUsableHeight);
-    window.visualViewport.addEventListener('scroll', fitUsableHeight);
+    window.visualViewport.addEventListener('resize', scheduleViewport);
+    window.visualViewport.addEventListener('scroll', scheduleViewport);
   }
-  window.addEventListener('resize', scheduleFit);
-  window.addEventListener('orientationchange', scheduleFit);
-  window.addEventListener('pageshow', scheduleFit);
+  window.addEventListener('resize', scheduleViewport);
+  window.addEventListener('orientationchange', scheduleViewport);
+  window.addEventListener('pageshow', scheduleViewport);
   // The computer's full-screen switch is a class on the page, not a browser full-screen call.
   if (document.documentElement) {
-    new MutationObserver(scheduleFit).observe(document.documentElement, {
+    new MutationObserver(scheduleViewport).observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['class']
     });
   }
-  document.addEventListener('fullscreenchange', scheduleFit);
+  document.addEventListener('fullscreenchange', scheduleViewport);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) scheduleFit();
+    if (!document.hidden) scheduleViewport();
   });
 }
 
@@ -260,9 +276,8 @@ export function initPanes() {
     if (saved === 'split') paneChoice = saved;
   } catch (_) {}
   applyPanes();
-  window.addEventListener('resize', applyPanes);
   const query = window.matchMedia(`(min-width: ${PANE_SPLIT_MIN}px)`);
-  if (query.addEventListener) query.addEventListener('change', applyPanes);
+  if (query.addEventListener) query.addEventListener('change', scheduleViewport);
 }
 
 export function setPaneChoice(choice) {
@@ -298,12 +313,17 @@ export function setPcConnection(state, detail) {
   const connected = state === 'connected';
   const connecting = ['connecting', 'checking'].includes(state);
   const next = connected ? 'online' : connecting ? 'connecting' : 'offline';
-  els.pcPill.classList.remove('offline', 'connecting', 'online');
-  els.pcPill.classList.add(next);
+  const classes = ['offline', 'connecting', 'online'];
+  if (!els.pcPill.classList.contains(next) || classes.some(name => name !== next && els.pcPill.classList.contains(name))) {
+    els.pcPill.classList.remove(...classes);
+    els.pcPill.classList.add(next);
+  }
   const labels = {'pairing-required':'待配对', 'authorization-required':'待授权', unavailable:'不可用', stopped:'已停止'};
-  els.pcPillText.textContent = connected ? (desktop ? '已连接' : '已验证') : connecting ? '检查中' : labels[state] || '未连接';
-  els.pcPill.title = connected && !desktop ? '电脑服务最近验证于 ' + new Date(detail.checkedAt).toLocaleTimeString() :
-    detail?.message || els.pcPillText.textContent;
+  const text = connected ? (desktop ? '已连接' : '已验证') : connecting ? '检查中' : labels[state] || '未连接';
+  if (els.pcPillText.textContent !== text) els.pcPillText.textContent = text;
+  const title = connected && !desktop ? '电脑服务最近验证于 ' + new Date(detail.checkedAt).toLocaleTimeString() :
+    detail?.message || text;
+  if (els.pcPill.title !== title) els.pcPill.title = title;
   return state;
 }
 
@@ -328,7 +348,7 @@ function showSyncStatus(id, text) {
     target.dataset.syncMessage = source;
     target.textContent = source;
   }
-  target.classList.toggle('hidden', !text);
+  if (target.classList.contains('hidden') !== !text) target.classList.toggle('hidden', !text);
 }
 
 function showLibraryProgress(id, visible) {
@@ -338,16 +358,18 @@ function showLibraryProgress(id, visible) {
   const syncing = pcLibraryState === 'syncing';
   const { verifiedOriginals: verified, totalOriginals: total } = pcLibraryProgress ?? {};
   const showCount = visible && syncing && total > 0;
-  bar.classList.toggle('hidden', !visible);
-  count.classList.toggle('hidden', !showCount);
-  /** @type {HTMLElement} */ (count.lastElementChild).textContent = showCount ? verified + ' / ' + total : '';
+  if (bar.classList.contains('hidden') !== !visible) bar.classList.toggle('hidden', !visible);
+  if (count.classList.contains('hidden') !== !showCount) count.classList.toggle('hidden', !showCount);
+  const countText = showCount ? verified + ' / ' + total : '';
+  const label = /** @type {HTMLElement} */ (count.lastElementChild);
+  if (label.textContent !== countText) label.textContent = countText;
   if (visible && pcLibraryState === 'synced') {
-    bar.max = 1;
-    bar.value = 1;
+    if (bar.max !== 1) bar.max = 1;
+    if (bar.value !== 1) bar.value = 1;
   } else if (visible && syncing && verified < total) {
-    bar.max = total;
-    bar.value = verified;
-  } else {
+    if (bar.max !== total) bar.max = total;
+    if (bar.value !== verified) bar.value = verified;
+  } else if (bar.hasAttribute('value')) {
     // The fraction is unavailable before the manifest and while the final transaction commits.
     bar.removeAttribute('value');
   }
@@ -605,9 +627,9 @@ export function hideRecordingBar() {
 }
 
 export function setPcStatus(text, kind) {
-  els.pcStatus.textContent = text;
-  els.pcStatus.classList.remove('ok', 'err');
-  if (kind) els.pcStatus.classList.add(kind);
+  if (els.pcStatus.textContent !== text) els.pcStatus.textContent = text;
+  if (els.pcStatus.classList.contains('ok') !== (kind === 'ok')) els.pcStatus.classList.toggle('ok', kind === 'ok');
+  if (els.pcStatus.classList.contains('err') !== (kind === 'err')) els.pcStatus.classList.toggle('err', kind === 'err');
 }
 
 export function setPcOutput(text) {
@@ -637,7 +659,7 @@ function createMessageNode(message) {
   if (message.role === 'assistant' && typeof message.speech === 'string' && message.speech.trim()) {
     renderAssistantSummary(bubble, message);
   } else if (message.role === 'assistant') {
-    renderAssistantContent(bubble, message.content, message.cards);
+    renderAssistantContent(bubble, message.content, message.cards, message.undos);
   } else {
     renderText(bubble, message.content);
   }
@@ -660,9 +682,27 @@ function createMessageNode(message) {
     link.className = 'message-original';
     bubble.append(link);
   }
+  if (message.localPictures?.length) {
+    const strip = document.createElement('div');
+    strip.className = 'bubble-pictures';
+    for (const url of message.localPictures) {
+      const image = document.createElement('img');
+      image.src = url;
+      strip.appendChild(image);
+    }
+    bubble.append(strip);
+  }
   messageMenu.bind(bubble, message);
   if (message.role === 'assistant') row.appendChild(trace);
   row.appendChild(bubble);
+  if (message.role === 'user' && message.localFailed) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'send-retry';
+    retry.dataset.retrySend = '';
+    retry.textContent = '重试';
+    row.append(retry);
+  }
   if (message.role === 'user' && message.merged) appendMergedMarker(row, message);
   return { row, bubble, trace };
 }
@@ -710,7 +750,7 @@ export function renderAssistantSummary(bubble, message) {
   bubble.append(speech);
   if (!hasFull) {
     if (message.id) expandedSummaries.delete(message.id);
-    renderReplyCardLinks(bubble, message.cards);
+    renderReplyCardLinks(bubble, message.cards, message.undos, undoReplyCard);
     return;
   }
   const detail = document.createElement('div');
@@ -741,11 +781,11 @@ export function renderAssistantSummary(bubble, message) {
     toggle.textContent = open ? '收起' : '展开';
   });
   bubble.append(toggle, detail);
-  renderReplyCardLinks(bubble, message.cards);
+  renderReplyCardLinks(bubble, message.cards, message.undos, undoReplyCard);
 }
 
 /** Draws a reply: the text that is read aloud, as Markdown. */
-export function renderAssistantContent(bubble, text, cards) {
+export function renderAssistantContent(bubble, text, cards, undos) {
   if (!bubble) return;
   const scrollable = '.text-table-scroll, pre, .katex-display';
   const offsets = Array.from(bubble.querySelectorAll(scrollable), el => el.scrollLeft);
@@ -753,30 +793,40 @@ export function renderAssistantContent(bubble, text, cards) {
   if (offsets.some(Boolean)) {
     bubble.querySelectorAll(scrollable).forEach((el, index) => { if (offsets[index]) el.scrollLeft = offsets[index]; });
   }
-  if (cards !== undefined) renderReplyCardLinks(bubble, cards);
+  if (cards !== undefined || undos !== undefined) renderReplyCardLinks(bubble, cards, undos, undoReplyCard);
 }
 
 // Each element is a block already drawn, in order: its boundary key and the nodes that belong to it.
-// scanStart is where the last block begins, so the next update lexes only that block and what followed.
+// scanStart is where the earliest unsettled block begins, so the next update lexes only that block
+// and what followed. An unclosed display formula keeps its opening block unsettled across blank lines.
 const assistantStreams = new WeakMap();
 
 function scanBlocks(source) {
   const markdown = window.ReductionMarkdown;
-  const boundaries = typeof markdown?.blocks === 'function' ? markdown.blocks(source) : [source];
+  const boundaries = typeof markdown?.blocks === 'function' ? markdown.blocks(source) : [{raw: source, pending: false}];
   const items = [];
-  let offset = 0, lastStart = 0;
+  let offset = 0, lastStart = 0, pendingStart = -1, pendingCount = 0;
   for (const boundary of boundaries) {
-    const raw = String(boundary ?? '');
+    const raw = String(boundary?.raw ?? '');
     if (raw.trim()) {
+      if (pendingStart < 0 && boundary.pending) {
+        pendingStart = offset;
+        pendingCount = items.length;
+      }
       items.push({raw, key: raw.replace(/\s+$/, ''), nodes: null});
       lastStart = offset;
     }
     offset += raw.length;
   }
-  return {items, lastStart, total: offset};
+  return {
+    items,
+    lastStart: pendingStart >= 0 ? pendingStart : lastStart,
+    stableCount: pendingStart >= 0 ? pendingCount : Math.max(0, items.length - 1),
+    total: offset,
+  };
 }
 
-/** Draws a reply in progress: settled blocks keep their nodes, only the changing last block is redrawn. */
+/** Draws a reply in progress: settled blocks keep their nodes, only the changing tail is redrawn. */
 export function renderAssistantStream(bubble, text) {
   if (!bubble) return;
   const source = String(text ?? '');
@@ -787,12 +837,12 @@ export function renderAssistantStream(bubble, text) {
     state = null;
   }
   if (!state) bubble.replaceChildren();
-  let base = state ? state.blocks.slice(0, -1) : [];
+  let base = state ? state.blocks.slice(0, state.stableCount) : [];
   let scanStart = state ? state.scanStart : 0;
   let suffix = source.slice(scanStart);
   let scanned = scanBlocks(suffix);
   if (scanned.total !== suffix.length) {
-    base = []; scanStart = 0; suffix = source; scanned = scanBlocks(suffix);
+    state = null; base = []; scanStart = 0; suffix = source; scanned = scanBlocks(suffix);
     bubble.replaceChildren();
   }
   if (!scanned.items.length) return;
@@ -812,7 +862,11 @@ export function renderAssistantStream(bubble, text) {
     sequence[index].nodes = [...holder.childNodes];
     for (const node of sequence[index].nodes) bubble.append(node);
   }
-  assistantStreams.set(bubble, {blocks: sequence, scanStart: scanStart + scanned.lastStart});
+  assistantStreams.set(bubble, {
+    blocks: sequence,
+    stableCount: base.length + scanned.stableCount,
+    scanStart: scanStart + scanned.lastStart,
+  });
 }
 
 export function appendMessage(role, content) {

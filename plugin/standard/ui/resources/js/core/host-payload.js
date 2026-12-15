@@ -150,6 +150,7 @@ export function decodeModelSettingsConflict(value) {
     return result;
 }
 const replyCard = fields({ title: text, href: text });
+const replyUndo = fields({ title: text, href: text, revision: text, status: optional(choice('available', 'undone', 'changed', 'missing')) });
 const positiveInteger = (v, p) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer');
 const pointerContext = fields({
     cardId: nonempty, cardName: nonempty,
@@ -169,13 +170,15 @@ const historyLine = fields({
     spoken: optional(text),
     merged: optional(flag),
     cards: optional(array(replyCard)),
+    undos: optional(array(replyUndo)),
     pointer: optional(pointerContext),
 });
 export function decodeHistory(value) {
-    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, merged, cards, pointer, ...line }) => ({
+    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, merged, cards, undos, pointer, ...line }) => ({
         ...line, ...(attachments ? { attachments } : {}),
         ...(diagnostic ? { diagnostic } : {}), ...(speech === undefined ? {} : { speech }), ...(spoken === undefined ? {} : { spoken }),
         ...(merged === undefined ? {} : { merged }), ...(cards === undefined ? {} : { cards }),
+        ...(undos === undefined ? {} : { undos }),
         ...(pointer === undefined ? {} : { pointer: Object.fromEntries(Object.entries(pointer).filter(([, value]) => value !== undefined)) })
     }));
 }
@@ -222,14 +225,6 @@ export const decodeDraft = fields({ original: fields({ text, path: text, revisio
     name: text, text, rejected: optional(text), stagedAttachments: optional(array(text)) });
 export const decodeTemplate = fields({ template: text, style: text, problem: (v, p) => v === null ? null : text(v, p) });
 export const decodePrivacyRule = fields({ attribute: text, pattern: text });
-const askForMerge = fields({ ask: text });
-const mergedFields = fields({ merged: array(text) });
-export function decodeConflictReview(value) {
-    const row = object(value, 'card conflict');
-    if ('ask' in row)
-        return { kind: 'question', ...askForMerge(row, 'card conflict') };
-    return { kind: 'merge', ...mergedFields(row, 'card conflict') };
-}
 const audio = fields({ signal: choice('audio'), session: count, pcm: text, playbackGeneration: optional(text) });
 const audioEnd = fields({ signal: choice('audioEnd'), session: count, playbackGeneration: optional(text) });
 const audioStop = fields({ signal: choice('audioStop'), session: optional(count), playbackGeneration: optional(text) });
