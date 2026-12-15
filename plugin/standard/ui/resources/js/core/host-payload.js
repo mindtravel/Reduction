@@ -154,6 +154,7 @@ const positiveInteger = (v, p) => typeof v === 'number' && Number.isSafeInteger(
 const pointerContext = fields({
     cardId: nonempty, cardName: nonempty,
     kind: choice('heading', 'paragraph', 'list-item', 'table', 'table-cell', 'chart', 'image', 'audio', 'video', 'pdf-page', 'slide-page'),
+    block: optional(positiveInteger), ref: optional(nonempty),
     text: optional(text), row: optional(positiveInteger), column: optional(positiveInteger),
     rowLabel: optional(text), columnLabel: optional(text), page: optional(positiveInteger)
 });

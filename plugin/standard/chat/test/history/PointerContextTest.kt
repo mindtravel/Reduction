@@ -98,6 +98,7 @@ class PointerContextTest {
                 override fun cardWriteScope() = "b".repeat(64)
                 override fun mayRead(reference: String) = true
                 override fun read(name: String) = "<p>卡片正文</p>"
+                override fun pointerRef(cardId: String, block: Int) = "card-rev.$block"
                 override fun saveMedia(bytes: ByteArray, extension: String): String? = null
                 override fun readTools(checkAccess: () -> Unit): List<ChatTool> = emptyList()
             }
@@ -117,8 +118,8 @@ class PointerContextTest {
     private fun lastUser(request: com.mindtravel.reduction.runtime.model.ChatRequest) =
         request.messages.last { it.role == Role.USER }.content.orEmpty()
 
-    private fun paragraph() = JSONObject().put("cardId", "card-1").put("cardName", "报告")
-        .put("kind", "paragraph").put("text", "这是要改短的段落。").toString()
+    private fun paragraph(block: Int = 2) = JSONObject().put("cardId", "card-1").put("cardName", "报告")
+        .put("kind", "paragraph").put("block", block).put("text", "这是要改短的段落。").toString()
     private fun cell() = JSONObject().put("cardId", "card-1").put("cardName", "报告")
         .put("kind", "table-cell").put("row", 2).put("column", 2)
         .put("rowLabel", "甲").put("columnLabel", "分数").put("text", "90").toString()
@@ -141,6 +142,8 @@ class PointerContextTest {
         assertEquals("card-1", pointer.getString("cardId"))
         assertEquals("报告", pointer.getString("cardName"))
         assertEquals("paragraph", pointer.getString("kind"))
+        assertEquals(2, pointer.getInt("block"))
+        assertEquals("card-rev.2", pointer.getString("ref"))
         assertEquals("这是要改短的段落。", pointer.getString("text"))
 
         f.conversation.setPointerContext("")
@@ -173,7 +176,10 @@ class PointerContextTest {
         waitRequest(f)
         val stored = f.store.messages().single { it.role == "user" }
         assertNotNull(stored.pointerContext)
-        assertEquals("paragraph", PointerContext.parse(stored.pointerContext)?.kind)
+        val savedPointer = PointerContext.parse(stored.pointerContext)
+        assertEquals("paragraph", savedPointer?.kind)
+        assertEquals(2, savedPointer?.block)
+        assertEquals("card-rev.2", savedPointer?.ref)
         val synced = PersonalWire.decode(PersonalWire.encode(f.store.snapshot()))
             .messages.values.filterIsInstance<com.mindtravel.reduction.data.storage.library.Record.Present<com.mindtravel.reduction.data.storage.library.PersonalMessage>>()
             .map { it.value }.single { it.role == "user" }
@@ -189,11 +195,27 @@ class PointerContextTest {
             (0 until rows.length()).map { rows.getJSONObject(it) }.single { it.getString("content") == "这段再短一点" }
         }
         assertEquals("card-1", row.getJSONObject("pointer").getString("cardId"))
+        assertEquals(2, row.getJSONObject("pointer").getInt("block"))
+        assertEquals("card-rev.2", row.getJSONObject("pointer").getString("ref"))
         reopened.conversation.setPointerContext("")
         assertTrue(reopened.conversation.submit("刷新后继续"))
         val request = waitRequest(reopened)
         val restored = request.messages.first { it.role == Role.USER && it.content.orEmpty().startsWith("这段再短一点") }
         assertTrue(restored.content.orEmpty().contains("这是要改短的段落。"))
+    }
+
+    @Test fun twoBlocksGetDistinctRefsFromTheirBlockPosition() {
+        val f = Fixture(dir())
+        f.conversation.setPointerContext(paragraph(1))
+        assertTrue(f.conversation.submit("第一处"))
+        val first = JSONObject(lastUser(waitRequest(f)).substringAfter("用户此刻鼠标所指：\n"))
+        f.conversation.setPointerContext(paragraph(2))
+        assertTrue(f.conversation.submit("第二处"))
+        val second = JSONObject(lastUser(waitRequest(f)).substringAfter("用户此刻鼠标所指：\n"))
+        assertEquals(1, first.getInt("block"))
+        assertEquals(2, second.getInt("block"))
+        assertEquals("card-rev.1", first.getString("ref"))
+        assertEquals("card-rev.2", second.getString("ref"))
     }
 
     @Test fun voiceSubmissionUsesTheSamePointerPath() {
