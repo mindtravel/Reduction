@@ -15,6 +15,10 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * The Windows sandbox: one stable capability SID per real path, inheritable grants applied once
@@ -34,32 +38,71 @@ class WindowsWorkspaceSandbox(
      * the next successful [reconcile] clears the map.
      */
     @Volatile private var denied: Map<String, String> = emptyMap()
+    private val accessLock = Object()
+    @Volatile private var reconciling = false
 
     override fun commandDirectory(hostDirectory: File): String = hostDirectory.path
 
     @Synchronized override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) {
-        val roots = JSONArray(authorized.map { root ->
-            JSONObject().put("path", root.path.canonicalPath).put("access", root.access.wire)
-                .put("protectGit", root.protectGit)
-        })
-        val private = JSONArray(protectedRoots.map { it.canonicalPath }.distinct())
-        applyAccess(JSONObject().put("op", "reconcile").put("roots", roots).put("privatePaths", private))
-        denied = emptyMap()
+        synchronized(accessLock) { reconciling = true }
+        try {
+            val roots = JSONArray(authorized.map { root ->
+                JSONObject().put("path", root.path.canonicalPath).put("access", root.access.wire)
+                    .put("protectGit", root.protectGit)
+            })
+            val private = JSONArray(protectedRoots.map { it.canonicalPath }.distinct())
+            applyAccess(JSONObject().put("op", "reconcile").put("roots", roots).put("privatePaths", private))
+            denied = emptyMap()
+        } finally {
+            synchronized(accessLock) { reconciling = false; accessLock.notifyAll() }
+        }
     }
 
     private fun applyAccess(frame: JSONObject) {
         frame.put("stateRoot", stateRoot.canonicalPath)
         val process = startProcess()
         try {
+            val lock = ReentrantLock()
+            val changed = lock.newCondition()
+            val lastProgress = AtomicLong(System.nanoTime())
+            val lastProgressLine = AtomicReference<String?>(null)
             val error = StringBuilder()
             val drain = Thread({
-                runCatching { process.errorStream.bufferedReader(UTF_8).use { it.readText() } }
-                    .onSuccess { error.append(it) }
+                runCatching {
+                    process.errorStream.bufferedReader(UTF_8).use { reader ->
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            val json = runCatching { JSONObject(line) }.getOrNull()
+                            if (json != null && json.optString("stage") == "progress") {
+                                lastProgress.set(System.nanoTime())
+                                lastProgressLine.set(line)
+                                lock.withLock { changed.signalAll() }
+                            } else {
+                                error.append(line).append('\n')
+                            }
+                        }
+                    }
+                }
             }, "workspace-reconcile-stderr").apply { isDaemon = true; start() }
+            val exitWatcher = Thread({
+                runCatching { process.waitFor() }
+                lock.withLock { changed.signalAll() }
+            }, "workspace-reconcile-exit").apply { isDaemon = true; start() }
             process.outputStream.bufferedWriter(UTF_8).use { it.write(frame.toString()); it.newLine() }
-            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            var stalled = false
+            lock.withLock {
+                while (process.isAlive) {
+                    val remaining = TimeUnit.SECONDS.toNanos(PROGRESS_STALL_SECONDS) -
+                        (System.nanoTime() - lastProgress.get())
+                    if (remaining <= 0) { stalled = true; break }
+                    changed.awaitNanos(remaining)
+                }
+            }
+            if (stalled) {
                 process.destroyForcibly(); process.waitFor()
-                throw IllegalStateException("Windows workspace reconciliation timed out")
+                val last = lastProgressLine.get()?.let { " after " + it } ?: ""
+                throw IllegalStateException(
+                    "Windows workspace reconciliation stuck: no progress for $PROGRESS_STALL_SECONDS seconds$last")
             }
             drain.join(2000)
             runCatching { process.inputStream.readBytes() }
@@ -79,6 +122,9 @@ class WindowsWorkspaceSandbox(
         channel: SandboxCardChannel?,
         stillAuthorized: () -> Unit,
     ): SandboxResult {
+        synchronized(accessLock) {
+            while (reconciling) accessLock.wait()
+        }
         if (!policy.fullAccess) {
             for (root in policy.writableRoots) {
                 val path = root.canonicalPath
@@ -113,4 +159,8 @@ class WindowsWorkspaceSandbox(
     }
 
     private val sandbox = SupervisedSandbox(startProcess, SandboxCards::http, SandboxWire::windows)
+
+    private companion object {
+        const val PROGRESS_STALL_SECONDS = 15L
+    }
 }
