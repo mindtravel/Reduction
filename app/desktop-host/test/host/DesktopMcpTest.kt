@@ -171,7 +171,6 @@ class DesktopMcpTest {
     private fun tool(name: String, method: String, description: String = "", risk: String? = null,
                      idempotent: Boolean? = null): JSONObject {
         val item = JSONObject().put("method", method).put("description", description)
-            .put("inputs", JSONObject().put("note", "内容"))
         if (risk != null) item.put("risk", risk)
         if (idempotent != null) item.put("idempotent", idempotent)
         return item
@@ -202,7 +201,8 @@ const tools = [
   {name:'write_note', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:false, destructiveHint:false, idempotentHint:false}},
   {name:'delete_note', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{destructiveHint:true}},
   {name:'bare_tool', inputSchema:{type:'object',properties:{note:{type:'string'}}}},
-  {name:'slow', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:true}}
+  {name:'slow', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:true}},
+  {name:'rich_tool', inputSchema:{type:'object', additionalProperties:false, properties:{flag:{type:'boolean'}, amount:{type:'number'}, tags:{type:'array', items:{type:'string'}}, target:{type:'object', additionalProperties:false, properties:{name:{type:'string'}, count:{type:'integer'}}, required:['name']}, mode:{type:'string', enum:['one','two']}}, required:['flag','amount','tags','target','mode']}, annotations:{readOnlyHint:true, idempotentHint:true}}
 ];
 function record(value) { appendFileSync(log, JSON.stringify(value) + '\n'); }
 function write(value) { process.stdout.write(JSON.stringify(value) + '\n'); }
@@ -246,6 +246,10 @@ function session() {
       if (request.method === 'slow') return;
       calls++;
       record({kind:'query', method:request.method, arguments:request.arguments, pid:process.pid, child:child.pid, calls});
+      if (request.method === 'rich_tool' && request.arguments?.target?.name === 'explode') {
+        write({id, ok:false, code:'M05'});
+        return;
+      }
       write({id, ok:true, events:['M01','M02'], text:'done:' + request.method + ':' + JSON.stringify(request.arguments || {}) + ':' + child.pid + ':' + calls, pictures:[]});
       return;
     }
@@ -264,16 +268,17 @@ if (process.argv.includes('--session')) session(); else oneShot();
             .put("id", "mcp-fake").put("kind", "tool").put("name", "Fake").put("mark", "F")
             .put("description", "fake mcp service")
             .put("tools", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool")
-                .put("read_override").put("slow_tool"))
+                .put("read_override").put("slow_tool").put("rich_tool"))
             .put("mcp", JSONObject()
                 .put("read_note", tool("read_note", "read_note", "读取内容"))
                 .put("write_note", tool("write_note", "write_note", "写入内容"))
                 .put("delete_note", tool("delete_note", "delete_note", "删除内容"))
                 .put("bare_tool", tool("bare_tool", "bare_tool", "没有声明"))
                 .put("read_override", tool("read_override", "write_note", "清单覆盖为只读", "read", true))
-                .put("slow_tool", tool("slow_tool", "slow", "不会回应")))
+                .put("slow_tool", tool("slow_tool", "slow", "不会回应"))
+                .put("rich_tool", tool("rich_tool", "rich_tool", "完整参数", "read", true)))
             .put("mcpServer", JSONObject()
-                .put("methods", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool").put("slow"))
+                .put("methods", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool").put("slow").put("rich_tool"))
                 .put("defaults", JSONObject())
                 .put("launch", JSONObject().put("type", "http").put("url", "http://127.0.0.1:1/mcp")))
         val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft,
@@ -284,6 +289,46 @@ if (process.argv.includes('--session')) session(); else oneShot();
     }
 
     private fun alive(pid: Long): Boolean = ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
+
+    @Test fun mcpSchemasPassThroughAndAreValidatedAsDeclared() {
+        val fake = fakeMcp()
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        val rich = tools.getValue("rich_tool")
+        val expected = JSONObject("""
+            {"type":"object","additionalProperties":false,"properties":{
+              "flag":{"type":"boolean"},"amount":{"type":"number"},
+              "tags":{"type":"array","items":{"type":"string"}},
+              "target":{"type":"object","additionalProperties":false,
+                "properties":{"name":{"type":"string"},"count":{"type":"integer"}},"required":["name"]},
+              "mode":{"type":"string","enum":["one","two"]}},
+             "required":["flag","amount","tags","target","mode"]}
+        """.trim())
+        val declared = rich.spec.toJson().getJSONObject("function").getJSONObject("parameters")
+        assertTrue("model must see the service inputSchema unchanged", declared.similar(expected))
+        println("MCP_SCHEMA_TRACE success S01=Declared S02=Called S04=Returned")
+        val valid = """{"flag":true,"amount":1.5,"tags":["a","b"],"target":{"name":"ok","count":2},"mode":"one"}"""
+        val result = rich.execute(valid)
+        assertTrue(result.startsWith("done:rich_tool:"))
+        val arguments = fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments")
+        assertTrue("valid values reach the service unchanged", arguments.similar(JSONObject(valid)))
+
+        val queries = fake.log().count { it.optString("kind") == "query" }
+        for (invalid in listOf(
+            """{"flag":true,"tags":["a"],"target":{"name":"ok","count":1},"mode":"one"}""",
+            """{"flag":"yes","amount":1.5,"tags":["a"],"target":{"name":"ok"},"mode":"one"}""",
+            """{"flag":true,"amount":1.5,"tags":["a"],"target":{"name":"ok"},"mode":"three"}""")) {
+            assertThrows(Exception::class.java) { rich.execute(invalid) }
+        }
+        assertEquals("invalid arguments must not reach the service", queries, fake.log().count { it.optString("kind") == "query" })
+        println("MCP_SCHEMA_TRACE invalid S01=Declared S03=Rejected")
+
+        val failed = """{"flag":true,"amount":2,"tags":[],"target":{"name":"explode"},"mode":"two"}"""
+        assertEquals("unavailable", assertThrows(ToolProblem::class.java) { rich.execute(failed) }.code)
+        println("MCP_SCHEMA_TRACE failure S01=Declared S02=Called S05=Failed")
+        mcp.closeTask(signal)
+    }
 
     @Test fun mcpSideEffectDeclarationsDriveConfirmationAndInvalidation() {
         var allow = false

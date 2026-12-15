@@ -38,6 +38,16 @@ const receipt = await readDocumentedMachine(document, {
     R07: '按读回状态继续'
   }
 });
+const schema = await readDocumentedMachine(document, {
+  section: '工具参数说明',
+  labels: {
+    S01: '服务返回的 inputSchema 原样给模型',
+    S02: '布尔、数字、数组、对象和枚举原样传给服务',
+    S03: '缺少必填项、类型或枚举不符，不调用服务',
+    S04: '服务返回结果',
+    S05: '服务调用失败'
+  }
+});
 const desktop = await readFile(new URL(
   'app/desktop-host/build/test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.DesktopMcpTest.xml', root), 'utf8');
 const sessions = await readFile(new URL(
@@ -54,13 +64,21 @@ const traces = name => [...all.matchAll(/MCP_CAP_TRACE (\w+) (\w+) ([A-Za-z0-9= 
 const confirmed = traces('confirm');
 const connected = traces('connect');
 const recovered = traces('receipt');
+const schemas = [...all.matchAll(/MCP_SCHEMA_TRACE (\w+) ([A-Za-z0-9= ]+)/g)]
+  .map(match => match[2].trim().split(' ').map(pair => {
+    const [event, state] = pair.split('=');
+    return {event, state};
+  }));
 assert.equal(confirmed.length, 5, 'expected confirm scenario traces');
 assert.equal(connected.length, 4, 'expected connection scenario traces');
 assert.equal(recovered.length, 3, 'expected receipt scenario traces');
+assert.equal(schemas.length, 3, 'expected schema pass-through scenario traces');
 confirm.machine.verifyCoverage(confirmed);
 connect.machine.verifyCoverage(connected);
 receipt.machine.verifyCoverage(recovered);
+schema.machine.verifyCoverage(schemas);
 assert.throws(() => confirm.machine.verifyTrace([{event: 'C03', state: 'Returned'}]), /C03/);
 assert.throws(() => connect.machine.verifyTrace([{event: 'L01', state: 'Closed'}]), /L01/);
 assert.throws(() => receipt.machine.verifyTrace([{event: 'R03', state: 'Confirmed'}]), /R03/);
+assert.throws(() => schema.machine.verifyTrace([{event: 'S03', state: 'Called'}]), /S03/);
 console.log('MCP capability state machines verified');

@@ -50,7 +50,7 @@
     "mark": "红",
     "description": "搜索、浏览首页和查看笔记详情。需要在本机扫码登录。",
     "tools": ["xhs_search_feeds", "xhs_list_feeds", "xhs_get_feed_detail"],
-    "mcp": {"xhs_search_feeds": {"risk": "read", "idempotent": true, "method": "search_feeds", "description": "搜索小红书笔记，输入搜索关键词。", "inputs": {"keyword": "搜索关键词"}}, "xhs_list_feeds": {"risk": "read", "idempotent": true, "method": "list_feeds", "description": "浏览小红书首页推荐。", "inputs": {}}, "xhs_get_feed_detail": {"risk": "read", "idempotent": true, "method": "get_feed_detail", "description": "查看小红书笔记详情。", "inputs": {"feed_id": "笔记 ID", "xsec_token": "搜索结果中的笔记令牌", "picture_start": "从第几张配图开始看，默认 1，每次最多 4 张"}, "optional": ["picture_start"], "integers": ["picture_start"]}},
+    "mcp": {"xhs_search_feeds": {"risk": "read", "idempotent": true, "method": "search_feeds", "description": "搜索小红书笔记，输入搜索关键词。"}, "xhs_list_feeds": {"risk": "read", "idempotent": true, "method": "list_feeds", "description": "浏览小红书首页推荐。"}, "xhs_get_feed_detail": {"risk": "read", "idempotent": true, "method": "get_feed_detail", "description": "查看小红书笔记详情。"}},
     "mcpServer": {"adapter": "xhs", "methods": ["search_feeds", "list_feeds", "get_feed_detail"], "defaults": {}, "assets": [{"name": "server", "file": "xhs/xiaohongshu-mcp-windows-amd64.exe", "url": "https://github.com/xpzouying/xiaohongshu-mcp/releases/download/v2.8.0/xiaohongshu-mcp-windows-amd64.exe", "sha256": "b687e45f5368c419b8657f93e3247bbec49cd6b11a71c6629b128365f53e54b2"}, {"name": "login", "file": "xhs/xiaohongshu-login-windows-amd64.exe", "url": "https://github.com/xpzouying/xiaohongshu-mcp/releases/download/v2.8.0/xiaohongshu-login-windows-amd64.exe", "sha256": "d1038eca3624c9b308dc65eb25ccba5c047d7346613a54c52463e61dcd4f13a1"}], "account": {"mode": "login", "files": {"cookies": "cookies.json"}, "login": {"asset": "login", "env": {"COOKIES_PATH": "account.cookies"}, "exit": {"0": "completed", "2": "failed", "*": "cancelled"}}, "logout": {"remove": "cookies"}}, "localArguments": {"get_feed_detail": ["picture_start"]}}
   },
   {
@@ -59,7 +59,7 @@
     "mark": "声",
     "description": "用一句话测试桌面语音与工具的连接。",
     "tools": ["demo_echo"],
-    "mcp": {"demo_echo": {"risk": "read", "idempotent": true, "method": "echo", "description": "测试 MCP 回声，原样返回用户指定的一句话。", "inputs": {"message": "要回读的话"}}},
+    "mcp": {"demo_echo": {"risk": "read", "idempotent": true, "method": "echo", "description": "测试 MCP 回声，原样返回用户指定的一句话。"}},
     "mcpServer": {"methods": ["echo"], "defaults": {}, "launch": {"type": "worker", "module": "@modelcontextprotocol/server-everything", "arguments": []}}
   },
   {
@@ -68,7 +68,7 @@
     "mark": "邮",
     "description": "查询邮件列表或读取一封邮件，需要先授权微软账号。",
     "tools": ["outlook_list_mail_messages", "outlook_get_mail_message"],
-    "mcp": {"outlook_list_mail_messages": {"risk": "read", "idempotent": true, "method": "list-mail-messages", "description": "查看 Outlook 最近三封邮件的标题和时间。", "inputs": {}}, "outlook_get_mail_message": {"risk": "read", "idempotent": true, "method": "get-mail-message", "description": "按 ID 读取一封 Outlook 邮件。", "inputs": {"messageId": "邮件 ID"}}},
+    "mcp": {"outlook_list_mail_messages": {"risk": "read", "idempotent": true, "method": "list-mail-messages", "description": "查看 Outlook 最近三封邮件的标题和时间。"}, "outlook_get_mail_message": {"risk": "read", "idempotent": true, "method": "get-mail-message", "description": "按 ID 读取一封 Outlook 邮件。"}},
     "mcpServer": {"methods": ["list-mail-messages", "get-mail-message"], "defaults": {"list-mail-messages": {"top": 3, "select": "id,subject,receivedDateTime"}}, "launch": {"type": "worker", "module": "@softeria/ms-365-mcp-server", "arguments": ["--read-only", "--enabled-tools", "^(list-mail-messages|get-mail-message)$"], "environment": {"MS365_MCP_TOKEN_CACHE_PATH": "account.tokenCache", "MS365_MCP_SELECTED_ACCOUNT_PATH": "account.selectedAccount"}}, "account": {"mode": "login", "files": {"tokenCache": "cache.json", "selectedAccount": "account.json"}, "commands": {"check": ["--verify-login"], "login": ["--login", "--auth-browser"], "logout": ["--logout"]}, "checkField": "success", "loginExit": {"0": "completed", "*": "cancelled"}}}
   },
   {
@@ -77,7 +77,7 @@
     "mark": "订",
     "description": "通过本机 TrendRadar 搜索已采集的订阅文章。",
     "tools": ["rss_search_rss", "rss_get_latest_rss"],
-    "mcp": {"rss_search_rss": {"risk": "read", "idempotent": true, "method": "search_rss", "description": "搜索已采集的公众号和 RSS 文章。", "inputs": {"keyword": "搜索关键词"}}, "rss_get_latest_rss": {"risk": "read", "idempotent": true, "method": "get_latest_rss", "description": "列出最新订阅文章。", "inputs": {}}},
+    "mcp": {"rss_search_rss": {"risk": "read", "idempotent": true, "method": "search_rss", "description": "搜索已采集的公众号和 RSS 文章。"}, "rss_get_latest_rss": {"risk": "read", "idempotent": true, "method": "get_latest_rss", "description": "列出最新订阅文章。"}},
     "mcpServer": {"methods": ["search_rss", "get_latest_rss"], "defaults": {}, "launch": {"type": "http", "url": "http://127.0.0.1:3333/mcp"}, "account": {"mode": "connection"}}
   }
 ]

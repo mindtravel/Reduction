@@ -38,7 +38,7 @@ internal class DesktopMcp(
 ) {
     private var catalog: List<JSONObject> = emptyList()
     @Volatile internal var configuration: JSONObject = JSONObject().put("servers", JSONObject())
-    private val annotationCache = ConcurrentHashMap<String, Map<String, JSONObject>>()
+    private val toolCache = ConcurrentHashMap<String, Map<String, JSONObject>>()
     private val sessions = McpSessions()
     private val ready = lazy {
         val target = requireNotNull(draft); Files.createDirectories(target.toPath())
@@ -51,7 +51,7 @@ internal class DesktopMcp(
     private data class Run(val code: Int, val json: JSONObject?, val cancelled: Boolean, val timedOut: Boolean, val exited: Boolean)
     fun configure(plugins: List<JSONObject>) {
         catalog = plugins
-        annotationCache.clear()
+        toolCache.clear()
         if (home != null) { configuration = config(plugins); sessions.closeAll() }
     }
     private fun declaration(plugin: JSONObject): JSONObject? {
@@ -204,13 +204,12 @@ internal class DesktopMcp(
     }
     private fun catalogIdempotent(item: JSONObject): Boolean? =
         if (item.has("idempotent")) item.getBoolean("idempotent") else null
-    private fun annotations(server: String, methods: JSONObject, names: JSONArray, signal: CancelSignal): Map<String, JSONObject> {
-        val items = (0 until names.length()).map { methods.getJSONObject(names.getString(it)) }
-        if (items.all { catalogRisk(it) != null && catalogIdempotent(it) != null }) return emptyMap()
+    private fun emptySchema() = JSONObject().put("type", "object").put("properties", JSONObject())
+    private fun serviceTools(server: String, signal: CancelSignal): Map<String, JSONObject> {
         val root = home ?: return emptyMap()
         val executable = node?.takeIf(File::isFile) ?: return emptyMap()
         if (!File(root, "mcp.mjs").isFile) return emptyMap()
-        annotationCache[server]?.let { return it }
+        toolCache[server]?.let { return it }
         val result = runCatching {
             execute(JSONObject().put("action", "list").put("server", server), signal, 15_000L)
         }.getOrNull()
@@ -221,14 +220,16 @@ internal class DesktopMcp(
             for (index in 0 until tools.length()) {
                 val tool = tools.optJSONObject(index) ?: continue
                 val name = tool.optString("name")
-                if (name.isNotEmpty()) map[name] = tool.optJSONObject("annotations") ?: JSONObject()
+                if (name.isNotEmpty()) map[name] = JSONObject()
+                    .put("inputSchema", tool.optJSONObject("inputSchema") ?: emptySchema())
+                    .put("annotations", tool.optJSONObject("annotations") ?: JSONObject())
             }
         }
-        if (!signal.isCancelled) annotationCache[server] = map
+        if (!signal.isCancelled) toolCache[server] = map
         return map
     }
-    private fun declared(server: String, name: String, item: JSONObject, annotations: Map<String, JSONObject>): DeclaredTool {
-        val notes = annotations[name]
+    private fun declared(server: String, name: String, item: JSONObject, serviceTools: Map<String, JSONObject>): DeclaredTool {
+        val notes = serviceTools[name]?.optJSONObject("annotations")
         val risk = catalogRisk(item) ?: when {
             notes == null -> CapabilityRisk.MUTATE
             notes.optBoolean("destructiveHint", false) -> CapabilityRisk.IRREVERSIBLE
@@ -250,12 +251,13 @@ internal class DesktopMcp(
             val methods = plugin.optJSONObject("mcp") ?: return@flatMap emptyList()
             val names = plugin.getJSONArray("tools")
             val server = id.removePrefix("mcp-")
-            val annotations = annotations(server, methods, names, signal)
+            val serviceTools = serviceTools(server, signal)
             (0 until names.length()).map { index ->
                 val name = names.getString(index)
                 val item = methods.getJSONObject(name)
-                val declaration = declared(server, item.getString("method"), item, annotations)
-                guard(tool(server, name, item, declaration, signal, interactive) { permits(name) })
+                val declaration = declared(server, item.getString("method"), item, serviceTools)
+                val schema = serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema()
+                guard(tool(server, name, item, schema, declaration, signal, interactive) { permits(name) })
             }
         }
     fun groups(): Set<String> = catalog.filter { it.has("mcp") && installed(it.optString("id").removePrefix("mcp-")) && ready(it) }
@@ -269,24 +271,20 @@ internal class DesktopMcp(
     fun closeAccounts() { sessions.closeAll(); accounts?.close() }
     fun localTurn() { accounts?.foreground() }
     private fun requiresAccount(server: String): Boolean = server(server)?.optJSONObject("account")?.optString("mode") == "login"
-    private fun tool(server: String, name: String, item: JSONObject, declared: DeclaredTool,
+    private fun tool(server: String, name: String, item: JSONObject, schema: JSONObject, declared: DeclaredTool,
              signal: CancelSignal, interactive: Boolean, allowed: () -> Boolean): ChatTool {
-        val fields = item.getJSONObject("inputs"); val method = item.getString("method")
-        val optional = strings(item.optJSONArray("optional")); val integers = strings(item.optJSONArray("integers"))
+        val method = item.getString("method")
         return object : ChatTool {
-            override val spec = ToolSpec(name, item.getString("description"), fields.keySet().sorted().map { key ->
-                ToolParam(key, fields.getString(key), required = key !in optional, jsonType = if (key in integers) JsonType.Integer else JsonType.Text) })
+            override val spec = ToolSpec.fromDeclaration(JSONObject().put("type", "function").put("function",
+                JSONObject().put("name", name).put("description", item.getString("description")).put("parameters", schema)))
             override val metadata = CapabilityMetadata(risk = declared.risk,
                 resources = setOf(CapabilityResource.PROCESS, CapabilityResource.NETWORK), provider = CapabilityProvider.MCP,
                 idempotent = declared.idempotent)
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
             override fun executeWithOutcome(argumentsJson: String): ToolExecution {
-                val raw = JSONObject(argumentsJson); val input = JSONObject()
-                for (key in fields.keySet()) {
-                    if (!raw.has(key) || raw.isNull(key)) { require(key in optional) { "缺少参数：$key" }; continue }
-                    if (key in integers) { val value = raw.getInt(key); require(value > 0) { "参数超出范围：$key" }; input.put(key, value) }
-                    else { val value = raw.getString(key); require(value.isNotBlank() && value.length <= 2048); input.put(key, value) }
-                }
+                val raw = JSONObject(argumentsJson)
+                ToolArguments.validate(schema, raw, name)
+                val input = JSONObject(raw.toString())
                 val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }
                 val keyRequired = declaration?.optJSONObject("mcpServer")?.optJSONObject("key") != null
                 fun ensureKey() {
@@ -361,7 +359,6 @@ internal class DesktopMcp(
             }
         } finally { hook.close() }
     }
-    private fun strings(array: JSONArray?): Set<String> = if (array == null) emptySet() else (0 until array.length()).map { array.getString(it) }.toSet()
     private fun isolation(signal: CancelSignal) {
         ready.value; val probe = File(requireNotNull(accountRoot), "probe")
         check(probe.isFile && probe.readText().trim() == PROBE_VALUE)
