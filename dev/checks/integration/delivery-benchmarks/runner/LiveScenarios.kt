@@ -508,6 +508,14 @@ internal object LiveScenarios {
                 return fail(FailureCategory.BEHAVIOR,
                     "卡片上指着说 / 卡片恢复：卡片正文没有恢复为初始内容", facts)
             }
+            val undo = chain.cards.assistantUndoRecord(card.id.value)
+            facts.put("undoRecord", undo)
+            if (undo == null || !undo.optBoolean("undone") ||
+                undo.optString("afterRevision") == undo.optString("beforeRevision") ||
+                undo.optString("beforeRevision") != initialRevision) {
+                return fail(FailureCategory.BEHAVIOR,
+                    "卡片上指着说 / 卡片恢复：没有读到先改动再由撤销恢复的记录（$undo）", facts)
+            }
         } else if (check.unchanged) {
             if (finalDocument != initialDocument || finalRevision != initialRevision) {
                 return fail(FailureCategory.BEHAVIOR,

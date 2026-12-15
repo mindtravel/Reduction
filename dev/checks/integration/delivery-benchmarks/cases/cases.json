@@ -479,7 +479,8 @@
             "card": "三段说明",
             "kind": "paragraph",
             "block": 2
-          }
+          },
+          "after": "delivered"
         }
       ],
       "expectCard": {
@@ -487,7 +488,7 @@
         "restored": true
       },
       "persona": "你先指着第二段让它压成一句话，改完后说「改回去」。",
-      "note": "口头撤销：第二句后卡片恢复为改动前的正文。"
+      "note": "口头撤销：先等第一轮的改动完成，第二句「改回去」后卡片恢复为改动前的正文。"
     }
   ],
   "correctionCases": [
