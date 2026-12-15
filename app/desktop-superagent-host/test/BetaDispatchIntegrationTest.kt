@@ -2119,15 +2119,20 @@ class BetaDispatchIntegrationTest {
             h.submit("交付文件")
             h.await("one ticket") { h.tickets().size == 1 }
             val ticket = h.tickets().single()
+            h.await("worker started") { h.gateway.workerRounds.get() >= 1 }
             h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
             h.await("dispatch route saved") { h.masterToolResults().any { it.contains("\"decision\":\"accept\"") } }
             val workspaces = TicketListStore(File(h.data, "native-runtime/ticket-workspaces.json"), "ticket-workspaces.json")
             h.await("ticket workspace recorded") { workspaces.read(ticket.id) == listOf("lab") }
             workspaces.write(ticket.id, listOf("papers"))
+            assertEquals("sidecar write is readable", listOf("papers"), workspaces.read(ticket.id))
             first.complete(Unit)
-            h.await("worker result line") { h.resultRows().size == 1 }
+            h.await("worker result line after the old-path refusal") {
+                h.gateway.workerToolResults.any { it.contains("交付物") } && h.resultRows().size == 1
+            }
 
             val refusal = h.gateway.workerToolResults.first { it.contains("交付物") }
+
             assertTrue(refusal, refusal.contains("工作区「papers」文件夹里没有这个文件"))
             val storedTicket = requireNotNull(h.runtime().store.tickets.get(ticket.id))
             assertEquals("completed", storedTicket.ended?.outcome)
@@ -2156,6 +2161,7 @@ class BetaDispatchIntegrationTest {
             h.submit("交付 shared.txt")
             h.await("one ticket") { h.tickets().size == 1 }
             val ticket = h.tickets().single()
+            h.await("worker started") { h.gateway.workerRounds.get() >= 1 }
             h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
             h.await("dispatch route saved") { h.masterToolResults().any { it.contains("\"decision\":\"accept\"") } }
             File(requireNotNull(ticket.execution).directory).apply { mkdirs() }.let { File(it, "shared.txt").writeText("draft copy") }
