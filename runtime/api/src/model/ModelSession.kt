@@ -38,6 +38,8 @@ class ModelContinuation(val binding: ModelBinding, val payload: String) {
 
 interface ModelSession : AutoCloseable {
     val binding: ModelBinding
+    /** The owner may keep this session alive between separate model turns until the role releases it. */
+    val reusableAcrossTurns: Boolean get() = false
     fun negotiate(input: ModelInput): ModelPlan
     fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit)
     fun importContinuation(value: ModelContinuation)

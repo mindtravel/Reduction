@@ -23,6 +23,7 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
     val provider get() = access.provider
     val agent get() = access.agent
     val unavailable get() = access.unavailable
+    val keepsSessionAcrossTurns get() = access.keepsSessionAcrossTurns
     private fun key(data: DiscoveredModels) = listOf(access.programKey, data.account, data.version).joinToString("\u0000")
     private fun usable(): Snapshot? {
         val value = snapshot ?: return null
@@ -36,7 +37,11 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
         val name = if (id == provider && model != null) model else access.defaultModel
         return RoleModelProfile(provider, mapOf(provider to ModelApi(model = name)))
     }
-    fun open(model: String) = access.open(model, capabilities(model))
+    fun open(model: String): ModelSession = access.open(model, capabilities(model)).let { session ->
+        if (!access.keepsSessionAcrossTurns) session else object : ModelSession by session {
+            override val reusableAcrossTurns = true
+        }
+    }
     fun capabilities(model: String): ModelCapabilities {
         if (!installed) return ModelCapabilities.unknown
         val declared = usable()?.data?.models?.get(model) ?: return ModelCapabilities.unknown

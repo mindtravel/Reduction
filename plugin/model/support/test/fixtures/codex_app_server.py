@@ -41,6 +41,11 @@ def read_config():
 
 
 CONFIGURED = read_config()
+if "--version" in sys.argv:
+    append_trace({"event": "version", "pid": PID, "args": sys.argv})
+    nested = CONFIGURED.get("config") or {}
+    print(CONFIGURED.get("cli_version") or nested.get("cli_version") or "codex-cli 0.177.4")
+    sys.exit(0)
 
 
 def send(value):
@@ -64,6 +69,7 @@ def main():
     append_trace({"event": "start", "pid": PID, "args": sys.argv})
     state = read_state()
     round_number = state.get("rounds", 0) + 1
+    call_number = state.get("calls", 0)
     saw_turn = False
     pending = None
     next_server_id = 1000
@@ -91,20 +97,23 @@ def main():
     thread_model_override = option("thread_model_override")
     thread_model_omit = option("thread_model_omit", False)
     account_switch_after_thread = option("account_switch_after_thread", False)
+    api_after_turns = option("api_after_turns")
     instruction_sources = option("instruction_sources", [])
 
     def persist_round():
-        write_state({"rounds": round_number})
+        write_state({"rounds": round_number, "calls": call_number})
 
     def finish(answer):
         notify("item/completed", {"threadId": active_thread, "turnId": active_turn, "item": answer})
         notify("turn/completed", {"threadId": active_thread, "turn": {"id": active_turn, "status": "completed"}})
 
     def issue_next_tool():
-        nonlocal pending, next_server_id, tool_calls_started
+        nonlocal pending, next_server_id, tool_calls_started, call_number
         tool, index = tool_queue.pop(0)
         tool_calls_started += 1
-        call_id = "call-" + str(tool_calls_started)
+        call_number += 1
+        write_state({"rounds": round_number, "calls": call_number})
+        call_id = "call-" + str(call_number)
         next_server_id += 1
         arguments = {"round": index + 1, "tool": tool}
         pending = {"id": next_server_id, "callId": call_id, "tool": tool, "arguments": arguments}
@@ -184,11 +193,12 @@ def main():
                     finish({"type": "agentMessage", "id": "msg-1", "text": final, "phase": "final_answer"})
                 continue
             if method == "initialize":
-                result(request_id, {"userAgent": "fixture-1"})
+                result(request_id, {"userAgent": option("user_agent", "codex-cli 0.177.4")})
             elif method == "initialized":
                 continue
             elif method == "account/read":
-                if login_fail or (account_switch_after_thread and active_thread is not None):
+                if login_fail or (account_switch_after_thread and active_thread is not None) or \
+                        (api_after_turns is not None and completed_turns >= api_after_turns):
                     result(request_id, {"account": {"type": "apiKey"}})
                 else:
                     result(request_id, {"account": {"type": "chatgpt", "email": "fixture@example.invalid", "planType": "plus"}})

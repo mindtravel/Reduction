@@ -121,6 +121,12 @@ class CodexWire internal constructor(
         return CodexSubscription.fromAccount(initialize.optString("userAgent"), account.opt("account"))
     }
 
+    fun verifyAccount() {
+        val account = call("account/read", JSONObject().put("refreshToken", false))
+        if (account.optJSONObject("account")?.optString("type") != "chatgpt")
+            throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "ChatGPT 登录已失效，请重新登录")
+    }
+
     fun isolatedConfig(): JSONObject {
         val config = call("config/read", JSONObject().put("includeLayers", false)).getJSONObject("config")
         fun require(condition: Boolean, message: String) {
@@ -192,8 +198,9 @@ class CodexWire internal constructor(
         return rows
     }
 
-    fun discover(): DiscoveredModels {
+    fun discover(verifyVersion: (String) -> Unit): DiscoveredModels {
         val identity = initialize()
+        verifyVersion(identity.version)
         val login = when (identity.status) {
             CodexSubscription.Status.Ready -> "ready"
             CodexSubscription.Status.WrongAuth -> "wrong_auth"

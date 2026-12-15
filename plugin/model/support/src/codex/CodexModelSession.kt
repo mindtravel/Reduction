@@ -32,6 +32,9 @@ class CodexModelSession(
     private val emittedCalls = linkedMapOf<String, ToolCall>()
     private var lastFinal: String? = null
     private var catalogFile: File? = null
+    private var established = false
+
+    private class HistoryRewritten(message: String) : Exception(message)
 
     override fun negotiate(input: ModelInput): ModelPlan {
         lifetime.ensureActive()
@@ -55,7 +58,17 @@ class CodexModelSession(
         }
         val cancellationHook = input.cancellation.onCancel { server?.abort() }
         try {
-            val action = if (threadId == null) startFresh(input, tools) else continueConversation(input, tools)
+            val action = if (threadId == null || server?.process?.isAlive != true) {
+                if (threadId != null) stopConnection()
+                if (established) reportRebuild(input, "connection_closed")
+                startFresh(input, tools)
+            } else try {
+                continueConversation(input, tools)
+            } catch (rewritten: HistoryRewritten) {
+                stopConnection()
+                reportRebuild(input, "history_changed")
+                startFresh(input, tools)
+            }
             val allowed = if (input.requirement == ToolRequirement.NONE) emptySet() else tools.map { it.name }.toSet()
             when (action) {
                 is CodexWire.Action.ToolCall -> {
@@ -98,6 +111,11 @@ class CodexModelSession(
         }
     }
 
+    private fun reportRebuild(input: ModelInput, reason: String) {
+        input.diagnostic?.event("model.session_rebuilt",
+            JSONObject().put("reason", reason).put("messages", input.messages.size))
+    }
+
     private fun startFresh(input: ModelInput, tools: List<ToolSpec>): CodexWire.Action {
         val system = input.messages.filter { it.role == Role.SYSTEM }
         val prompt = system.joinToString("\n\n") { it.content.orEmpty() }.ifBlank { "Respond to the supplied messages." }
@@ -108,10 +126,13 @@ class CodexModelSession(
         if (last.role != Role.USER)
             throw ModelFailure(ModelFailureKind.INVALID_INPUT, "Codex 会话需要以用户消息开始")
         connect(prompt, tools)
+        established = true
         val current = requireNotNull(wire)
         val tid = requireNotNull(threadId)
-        current.injectItems(tid, historyItems(history.dropLast(1)))
-        val turn = current.startTurn(tid, turnInput(listOf(last)))
+        val seen = linkedSetOf<String>()
+        last.images.forEach { seen += imageDigest(it) }
+        current.injectItems(tid, historyItems(history.dropLast(1), seen))
+        val turn = current.startTurn(tid, turnInput(listOf(last), linkedSetOf()))
         activeTurnId = turn
         handled = input.messages.map(::digest)
         val allowed = if (input.requirement == ToolRequirement.NONE) emptySet() else tools.map { it.name }.toSet()
@@ -119,16 +140,17 @@ class CodexModelSession(
     }
 
     private fun continueConversation(input: ModelInput, tools: List<ToolSpec>): CodexWire.Action {
-        if (input.messages.size < handled.size) throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "会话历史缺少已处理内容")
+        if (input.messages.size < handled.size) throw HistoryRewritten("会话历史缺少已处理内容")
         for (index in handled.indices) {
             if (digest(input.messages[index]) != handled[index])
-                throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "会话历史已被改写")
+                throw HistoryRewritten("会话历史已被改写")
         }
         val added = input.messages.drop(handled.size)
         if (added.isEmpty()) throw ModelFailure(ModelFailureKind.INVALID_INPUT, "模型请求没有新增输入")
         val current = requireNotNull(wire)
         val tid = requireNotNull(threadId)
         val users = mutableListOf<ChatMessage>()
+        val requestImages = linkedSetOf<String>()
         var responded = false
         for (message in added) {
             when (message.role) {
@@ -149,14 +171,15 @@ class CodexModelSession(
                         throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "模型输出历史与当前会话不一致")
                 }
                 Role.TOOL -> {
-                    respondTool(message, current)
+                    respondTool(message, current, requestImages)
                     responded = true
                 }
             }
         }
         if (users.isNotEmpty()) {
             if (pending.isNotEmpty()) throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "仍有未结束的工具调用")
-            val turn = current.startTurn(tid, turnInput(users))
+            current.verifyAccount()
+            val turn = current.startTurn(tid, turnInput(users, requestImages))
             activeTurnId = turn
             responded = false
         }
@@ -167,7 +190,7 @@ class CodexModelSession(
         return current.awaitTurnAction(tid, turn, allowed)
     }
 
-    private fun respondTool(message: ChatMessage, current: CodexWire) {
+    private fun respondTool(message: ChatMessage, current: CodexWire, seen: MutableSet<String>) {
         val callId = message.toolCallId
             ?: throw ModelFailure(ModelFailureKind.INVALID_INPUT, "工具回执缺少调用身份")
         val requestId = pending.remove(callId)
@@ -176,9 +199,7 @@ class CodexModelSession(
         val content = message.content.orEmpty()
         if (content.isNotEmpty() || message.images.isEmpty())
             items.put(JSONObject().put("type", "inputText").put("text", content))
-        for (image in message.images)
-            items.put(JSONObject().put("type", "inputImage")
-                .put("imageUrl", "data:${image.mediaType};base64,${image.base64}"))
+        for (image in message.images) addImage(items, seen, image, "inputImage", "imageUrl", "inputText")
         current.respondTool(requestId, true, items)
     }
 
@@ -193,6 +214,7 @@ class CodexModelSession(
         wire = connection
         try {
             val identity = connection.initialize()
+            CodexVersion.require(identity.version, executable)
             if (identity.status != CodexSubscription.Status.Ready) {
                 throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE,
                     if (identity.status == CodexSubscription.Status.WrongAuth) "请使用 ChatGPT 登录，不能用 API 密钥代替订阅"
@@ -217,15 +239,14 @@ class CodexModelSession(
                 ?: JSONObject().put("type", "object").put("properties", JSONObject()))
     })
 
-    private fun historyItems(messages: List<ChatMessage>): JSONArray {
+    private fun historyItems(messages: List<ChatMessage>, seen: MutableSet<String>): JSONArray {
         val items = JSONArray()
         for (message in messages) when (message.role) {
             Role.SYSTEM -> Unit
             Role.USER -> {
                 val content = JSONArray()
                 message.content?.takeIf(String::isNotEmpty)?.let { content.put(textItem("input_text", it)) }
-                for (image in message.images) content.put(JSONObject().put("type", "input_image")
-                    .put("image_url", "data:${image.mediaType};base64,${image.base64}"))
+                for (image in message.images) addImage(content, seen, image, "input_image", "image_url", "input_text")
                 items.put(JSONObject().put("type", "message").put("role", "user").put("content", content))
             }
             Role.ASSISTANT -> {
@@ -240,8 +261,7 @@ class CodexModelSession(
                 val output: Any = if (message.images.isEmpty()) message.content.orEmpty() else {
                     val content = JSONArray()
                     message.content?.takeIf(String::isNotEmpty)?.let { content.put(textItem("input_text", it)) }
-                    for (image in message.images) content.put(JSONObject().put("type", "input_image")
-                        .put("image_url", "data:${image.mediaType};base64,${image.base64}"))
+                    for (image in message.images) addImage(content, seen, image, "input_image", "image_url", "input_text")
                     content
                 }
                 items.put(JSONObject().put("type", "function_call_output")
@@ -251,16 +271,26 @@ class CodexModelSession(
         return items
     }
 
+    private fun imageDigest(image: ChatImage): String = image.mediaType + "\u0000" + image.base64
+
+    private fun addImage(content: JSONArray, seen: MutableSet<String>, image: ChatImage,
+                         type: String, field: String, textType: String) {
+        if (seen.add(imageDigest(image))) {
+            content.put(JSONObject().put("type", type).put(field, "data:${image.mediaType};base64,${image.base64}"))
+        } else {
+            content.put(textItem(textType, "［同一张图片已在本轮消息中发送：${image.name}］"))
+        }
+    }
+
     private fun textItem(type: String, text: String) = JSONObject().put("type", type).put("text", text)
 
-    private fun turnInput(messages: List<ChatMessage>): JSONArray {
+    private fun turnInput(messages: List<ChatMessage>, seen: MutableSet<String>): JSONArray {
         val input = JSONArray()
         for (message in messages) {
             message.content?.takeIf(String::isNotEmpty)?.let {
                 input.put(JSONObject().put("type", "text").put("text", it))
             }
-            for (image in message.images) input.put(JSONObject().put("type", "image")
-                .put("url", "data:${image.mediaType};base64,${image.base64}"))
+            for (image in message.images) addImage(input, seen, image, "image", "url", "text")
         }
         return input
     }
@@ -302,7 +332,7 @@ class CodexModelSession(
         val started = CodexServer.start(executable, emptyList(), signal, discoveryTimeoutMillis, model)
         val connection = CodexWire({ started.readLine() }, started::write)
         try {
-            return connection.discover()
+            return connection.discover { version -> CodexVersion.require(version, executable) }
         } finally {
             started.shutdown()
         }
@@ -318,6 +348,7 @@ class CodexModelSession(
         try {
             val connection = CodexWire({ started.readLine() }, started::write)
             val identity = connection.initialize()
+            CodexVersion.require(identity.version, executable)
             check(identity.status == CodexSubscription.Status.Ready) { "Codex ChatGPT login is not ready" }
             val config = connection.isolatedConfig()
             val overrides = connection.threadConfigOverrides(config)

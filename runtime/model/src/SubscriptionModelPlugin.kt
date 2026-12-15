@@ -18,6 +18,8 @@ interface SubscriptionModelPlugin {
     val agent: String? get() = null
     /** Changes when the installed program file or its version changes. Never an account value. */
     val programKey: String get() = ""
+    /** A role may keep one opened session (and its local process) until it is closed. */
+    val keepsSessionAcrossTurns: Boolean get() = false
     fun discover(signal: CancelSignal): DiscoveredModels
     fun validate(model: String, effort: String?)
     fun open(model: String, capabilities: ModelCapabilities): ModelSession

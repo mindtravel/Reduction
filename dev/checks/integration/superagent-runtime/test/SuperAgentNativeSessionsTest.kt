@@ -218,6 +218,59 @@ class SuperAgentNativeSessionsTest {
             sessions.close();control.shutdown();check(control.awaitTermination(8,TimeUnit.SECONDS));inbox.close()
         }
     }
+    private fun persistentModel(opens:AtomicInteger, closes:AtomicInteger, streamAction:(ModelInput,(ChatStreamEvent)->Unit)->Unit):(SessionInfo)->ModelSession = {
+        opens.incrementAndGet()
+        object : ModelSession {
+            override val binding=ModelBinding("fixture","persistent","fixture")
+            override val reusableAcrossTurns=true
+            override fun negotiate(input:ModelInput)=ModelPlan(ToolEnforcement.AUTO)
+            override fun stream(input:ModelInput,emit:(ChatStreamEvent)->Unit){streamAction(input,emit)}
+            override fun importContinuation(value:ModelContinuation) {}
+            override fun exportContinuation():ModelContinuation?=null
+            override fun close(){closes.incrementAndGet()}
+        }
+    }
+    @Test fun reusableSessionStaysAcrossTurnsUntilRoleRelease() {
+        Fixture().use { h ->
+            val opens=AtomicInteger();val closes=AtomicInteger();val calls=AtomicInteger()
+            h.factory=persistentModel(opens,closes){_,emit->calls.incrementAndGet();reply(emit)}
+            h.send("first","r1");assertEquals("Done",h.outputs.poll(5,TimeUnit.SECONDS));h.idle()
+            h.send("second","r2");assertEquals("Done",h.outputs.poll(5,TimeUnit.SECONDS));h.idle()
+            assertEquals(1,opens.get());assertEquals(2,calls.get());assertEquals(0,closes.get())
+            get(h.sessions.release(info.id))
+            assertEquals(1,closes.get())
+            assertTrue(h.errors.isEmpty())
+        }
+    }
+    @Test fun reusableSessionShutdownClosesRetainedModelWithOwnership() {
+        Fixture().use { h ->
+            val opens=AtomicInteger();val closes=AtomicInteger()
+            h.factory=persistentModel(opens,closes){_,emit->reply(emit)}
+            h.send("first","r1");assertEquals("Done",h.outputs.poll(5,TimeUnit.SECONDS));h.idle()
+            assertEquals(0,closes.get())
+            get(h.sessions.shutdown())
+            assertEquals(1,closes.get())
+        }
+    }
+    @Test fun failedReusableSessionIsDiscardedAndNextRequestReportsRebuild() {
+        Fixture().use { h ->
+            val opens=AtomicInteger();val closes=AtomicInteger()
+            val calls=AtomicInteger()
+            h.factory=persistentModel(opens,closes){_,emit->
+                if(calls.incrementAndGet()==1)throw IllegalStateException("connection gone")
+                reply(emit)
+            }
+            h.send("first","r1")
+            assertNotNull(h.errors.poll(5,TimeUnit.SECONDS));h.idle()
+            assertEquals(1,opens.get());assertEquals(1,closes.get())
+            h.send("second","r2")
+            get(h.sessions.resume(info.id))
+            assertEquals("Done",h.outputs.poll(5,TimeUnit.SECONDS));h.idle()
+            assertEquals(2,opens.get());assertEquals(1,closes.get())
+            assertTrue(h.observed.contains("model.session_rebuilt"))
+            assertTrue(h.errors.isEmpty())
+        }
+    }
     @Test fun failedModelCloseKeepsThePhysicalIdleBarrierUntilRepeatedShutdownReallyClosesIt() {
         val probe=LiveModelCleanupProbe("native-cleanup")
         val h=Fixture()
