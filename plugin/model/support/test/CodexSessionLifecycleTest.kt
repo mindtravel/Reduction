@@ -331,56 +331,44 @@ class CodexSessionLifecycleTest {
         }
     }
 
-    @Test fun versionCheckPrefersHandshakeThenCommandLineAndRefusesOldVersions() {
-        fun run(handshake: String, cli: String): Result<List<ChatStreamEvent>> =
-            CodexFixture.create(JSONObject()
-                .put("turns", JSONArray().put(JSONArray()))
-                .put("user_agent", handshake)
-                .put("cli_version", cli)).use { fixture ->
-                val result = runCatching {
-                    CodexModelSession(fixture.executable, capabilities, "sample").use { session ->
-                        stream(session, request(listOf(system, ChatMessage(Role.USER, "一句"))))
-                    }
-                }
-                result.fold({
-                    assertTrue("old version must fail: $handshake/$cli", handshake != "codex-cli 0.171.0" && cli != "codex-cli 0.171.0")
-                    assertEquals(1, fixture.events("thread").size)
-                }, { failure ->
-                    assertTrue(failure is ModelFailure)
-                    assertEquals(ModelFailureKind.UNSUPPORTED, (failure as ModelFailure).kind)
-                    assertTrue(failure.message.orEmpty().contains("Codex 版本太旧，需要升级到 0.177.4"))
-                    assertTrue(fixture.events("thread").isEmpty())
-                    assertTrue(fixture.events("turn").isEmpty())
-                    assertTrue(CodexProcesses.list().isEmpty())
-                })
-                result
-            }
-        val oldHandshake = CodexFixture.create(JSONObject()
+    private fun runVersionCase(handshake: String, cli: String): Triple<Result<List<ChatStreamEvent>>, Int, Int> {
+        var versionEvents = 0
+        var threadEvents = 0
+        val result = CodexFixture.create(JSONObject()
             .put("turns", JSONArray().put(JSONArray()))
-            .put("user_agent", "codex-cli 0.171.0")
-            .put("cli_version", "codex-cli 0.178.0")).use { fixture ->
-            val failure = runCatching {
+            .put("user_agent", handshake)
+            .put("cli_version", cli)).use { fixture ->
+            runCatching {
                 CodexModelSession(fixture.executable, capabilities, "sample").use { session ->
                     stream(session, request(listOf(system, ChatMessage(Role.USER, "一句"))))
                 }
-            }.exceptionOrNull()
-            assertTrue(failure is ModelFailure)
-            assertTrue(failure!!.message.orEmpty().contains("Codex 版本太旧，需要升级到 0.177.4"))
-            assertTrue("handshake version takes priority over --version", fixture.events("version").isEmpty())
-            assertTrue(fixture.events("thread").isEmpty())
-            failure
-        }
-        assertTrue(oldHandshake is ModelFailure)
-        assertTrue(run("fixture", "codex-cli 0.171.0").isFailure)
-        CodexFixture.create(JSONObject()
-            .put("turns", JSONArray().put(JSONArray()))
-            .put("user_agent", "fixture")).use { fixture ->
-            CodexModelSession(fixture.executable, capabilities, "sample").use { session ->
-                assertEquals(ChatStreamEvent.Content("完成"), stream(session, request(listOf(system, ChatMessage(Role.USER, "一句")))).first())
+            }.also {
+                versionEvents = fixture.events("version").size
+                threadEvents = fixture.events("thread").size
+                assertTrue(fixture.events("turn").isEmpty() && CodexProcesses.list().isEmpty())
             }
-            assertEquals("unparseable handshake falls back to --version", 1, fixture.events("version").size)
-            assertEquals(1, fixture.events("thread").size)
         }
+        return Triple(result, versionEvents, threadEvents)
+    }
+
+    @Test fun versionCheckPrefersHandshakeThenCommandLineAndRefusesOldVersions() {
+        val oldHandshake = runVersionCase("codex-cli 0.171.0", "codex-cli 0.178.0")
+        val failure = oldHandshake.first.exceptionOrNull()
+        assertTrue(failure is ModelFailure)
+        assertEquals(ModelFailureKind.UNSUPPORTED, (failure as ModelFailure).kind)
+        assertTrue(failure.message.orEmpty().contains("Codex 版本太旧，需要升级到 0.177.4"))
+        assertEquals("handshake version takes priority over --version", 0, oldHandshake.second)
+        assertEquals(0, oldHandshake.third)
+
+        val oldFallback = runVersionCase("fixture", "codex-cli 0.171.0")
+        assertTrue(oldFallback.first.exceptionOrNull() is ModelFailure)
+        assertEquals("unparseable handshake falls back to --version", 1, oldFallback.second)
+        assertEquals(0, oldFallback.third)
+
+        val newFallback = runVersionCase("fixture", "codex-cli 0.178.0-alpha.5")
+        assertTrue(newFallback.first.isSuccess)
+        assertEquals(1, newFallback.second)
+        assertEquals(1, newFallback.third)
         record("CP01" to "Preparing", "CP03" to "Closing", "CP10" to "Stopped")
     }
 

@@ -122,7 +122,7 @@ class CodexModalitiesTest {
         }
         run("IO02")
         run("IO04", runCapabilities=ModelCapabilities.received(listOf("text"),"discovered"))
-        for(event in listOf("IO05","IO06","IO07"))run(event)
+        for(event in listOf("IO03","IO05","IO06","IO07"))run(event)
         run("IO07",request.copy(requirement=ToolRequirement.REQUIRED))
         run("IO08",request.copy(requirement=ToolRequirement.REQUIRED))
         run("IO04",request.copy(requiredOutput=ModelContent.IMAGE))
