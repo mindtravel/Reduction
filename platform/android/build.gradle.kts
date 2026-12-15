@@ -208,6 +208,7 @@ dependencies {
     implementation(project(":plugin:standard:tasks"))
     implementation(project(":plugin:standard:voice"))
     implementation(project(":plugin:standard:settings"))
+    implementation(project(":plugin:device:mika"))
     // The Android assembly root binds prompt data the way the desktop assembly does.
     implementation(project(":plugin:skill"))
     runtimeOnly(project(":plugin:model:deepseek"))
