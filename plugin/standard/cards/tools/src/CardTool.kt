@@ -64,6 +64,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         private val declaredActions = CardAction.declaredActions()
 
         private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
+            "要撤销助手对这张卡最近一次改动、把卡改回去时，用 {\"do\":{\"undo\":true}} 恢复改动前正文，不要重新编辑正文代替。" +
             CardReadTools.CARD_WRITING + "做卡内可播放、可编辑的演示卡（slides）时，用 {\"do\":{\"help\":true}} 看演示格式和挂载方法。", listOf(
             ToolParam("deliverable", "交付到任务指定成果时填写目标编号。", false),
             ToolParam("card", "卡片 ID 或用于查找的全名；列目录时可省略", required=false),
@@ -100,7 +101,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("folder","逻辑目录",false),
                 ToolParam("create","新卡的完整 HTML 或 Markdown 正文",false),
                 ToolParam("replace","替换整卡的 HTML 或 Markdown 正文，需要 source 返回的当前 revision。",false),
-                ToolParam("undo","撤销这张卡上助手最近一次改动：恢复为那次改动前的正文。卡片在这之后又被改过时不会覆盖，会说明无法撤销。",false,jsonType=JsonType.Boolean),
+                ToolParam("undo","撤销助手最近一次对这张卡的改动，恢复到改动前的正文；用户要改回去、恢复原样或撤回刚改的内容时用它，不要重新编辑正文。卡片在这之后又被别处改过时不覆盖，会说明无法撤销。",false,jsonType=JsonType.Boolean),
                 ToolParam("githubActivity","公开仓库 owner/repo。须启用 github_repository；将全部 Issue 和 PR 写入命名卡或按 ID 刷新同一卡的自动区，保留手写内容。",false),
                 ToolParam("action","表格先读 blocks。选区用 table.range.describe；table.merge / table.unmerge 使用 selection.start 与 end。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。整卡移动或删除传 lifecycleRevision，块移动用 block.move；删除附件用 attachment.delete，并传 attachments 中唯一条目的原文或 ID 和 lifecycleRevision。",false,
                     choices=declaredActions),
