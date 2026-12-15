@@ -87,10 +87,10 @@ class WorkspaceReadTool(
         require(view == "text" || !args.has("offset"))
         return try {
             when {
-                ref != null -> (filePdf ?: throw ToolProblem("permission", "本工单没有文件 PDF 读取入口")).invoke(ref) { source -> render(source, page, view, offset) }
-                args.has("card") -> render((attachment ?: throw ToolProblem("permission", "本工单没有卡片 PDF 读取授权")).invoke(
+                ref != null -> (filePdf ?: throw ToolProblem("permission", "本任务没有文件 PDF 读取入口")).invoke(ref) { source -> render(source, page, view, offset) }
+                args.has("card") -> render((attachment ?: throw ToolProblem("permission", "本任务没有卡片 PDF 读取授权")).invoke(
                     args.getString("card"), args.optString("attachment").ifEmpty { null }), page, view, offset)
-                else -> render((paper ?: throw ToolProblem("permission", "本工单没有 arXiv 读取授权")).invoke(args.getString("id")), page, view, offset)
+                else -> render((paper ?: throw ToolProblem("permission", "本任务没有 arXiv 读取授权")).invoke(args.getString("id")), page, view, offset)
             }
         } catch (failure: Exception) {
             picture = null
@@ -106,7 +106,7 @@ class WorkspaceReadTool(
                 val edge = maxOf(box.width,box.height)
                 require(edge.isFinite() && edge > 0)
                 val bitmap = PDFRenderer(doc).renderImage(page-1,minOf(3f,2400f/edge))
-                val encoder = imageEncoder ?: throw ToolProblem("permission", "本工单没有 PDF 页面图像编码入口")
+                val encoder = imageEncoder ?: throw ToolProblem("permission", "本任务没有 PDF 页面图像编码入口")
                 val pixels = bitmap.getRGB(0, 0, bitmap.width, bitmap.height, null, 0, bitmap.width)
                 var encoded = encoder.png(bitmap.width, bitmap.height, pixels)
                 var mime = "image/png"

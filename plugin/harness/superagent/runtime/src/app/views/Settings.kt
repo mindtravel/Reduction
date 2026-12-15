@@ -11,9 +11,9 @@ import org.json.JSONObject
 
 private val setupFields=mapOf("github" to listOf("repository","cli"),"feishu" to listOf("cli"))
 private val executorVariables=listOf(
-    obj("key" to "DSH_SUPERAGENT_DIR","ticket" to true,"description" to Localized("这个工单的执行目录；执行器 Session 在其中工作","This ticket's directory; the executor Session works in it")),
-    obj("key" to "DSH_SUPERAGENT_NAME","ticket" to true,"description" to Localized("工单的短名，也是执行目录的名字","The ticket's short name, also its directory's name")),
-    obj("key" to "DSH_SUPERAGENT_TICKET","ticket" to true,"description" to Localized("工单 id","The ticket id")),
+    obj("key" to "DSH_SUPERAGENT_DIR","ticket" to true,"description" to Localized("这个任务的执行目录；执行器 Session 在其中工作","This ticket's directory; the executor Session works in it")),
+    obj("key" to "DSH_SUPERAGENT_NAME","ticket" to true,"description" to Localized("任务的短名，也是执行目录的名字","The ticket's short name, also its directory's name")),
+    obj("key" to "DSH_SUPERAGENT_TICKET","ticket" to true,"description" to Localized("任务 id","The ticket id")),
     obj("key" to "DSH_SUPERAGENT_BLOCKED_COMMANDS","description" to Localized("这个执行环境禁止调用的命令，以空格分隔；不要运行它们","Commands blocked in this execution environment, separated by spaces; never run them"))
 )
 fun declaredVariables(sources:SourceRegistry,settings:SuperAgentSettings):List<JSONObject> {

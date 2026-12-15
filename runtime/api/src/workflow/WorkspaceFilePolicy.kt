@@ -65,7 +65,7 @@ fun ticketWorkspaceLayout(
             ?: throw IllegalArgumentException("工作区不存在或未授权：$name")
     fun at(mount: WorkspaceShellMount) =
         ShellWorkspace(mount.path, mount.access, mount.protectGit, mount.excluded)
-    require(workspaces.map { it.lowercase() }.toSet().size == workspaces.size) { "工单的工作区重名" }
+    require(workspaces.map { it.lowercase() }.toSet().size == workspaces.size) { "任务的工作区重名" }
     val primary = workspaces.firstOrNull()?.let { at(mount(it)) } ?: draft
     return TicketWorkspaceLayout(primary, workspaces.drop(1).map { at(mount(it)) })
 }

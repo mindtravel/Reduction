@@ -113,7 +113,7 @@ internal class WorkspaceBash(
         val folder = Files.createDirectories(ticketFolder.toPath()).toRealPath()
         discardInputs(folder.toFile())
         val work = Files.createDirectories(workingDirectory.toPath().toAbsolutePath().normalize())
-        require(Files.isDirectory(work, NOFOLLOW_LINKS) && work.toRealPath() == work) { "工单工作目录不可用" }
+        require(Files.isDirectory(work, NOFOLLOW_LINKS) && work.toRealPath() == work) { "任务工作目录不可用" }
         require(!folder.startsWith(work) && !work.startsWith(folder)) { "Private tool state cannot overlap the working root" }
         val input = Files.createDirectory(folder.resolve("input"))
         try {

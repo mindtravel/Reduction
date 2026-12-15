@@ -5285,7 +5285,7 @@
                   "key": "DSH_SUPERAGENT_DIR",
                   "ticket": true,
                   "description": {
-                    "zh": "这个工单的执行目录；执行器 Session 在其中工作",
+                    "zh": "这个任务的执行目录；执行器 Session 在其中工作",
                     "en": "This ticket's directory; the executor Session works in it"
                   }
                 },
@@ -5293,7 +5293,7 @@
                   "key": "DSH_SUPERAGENT_NAME",
                   "ticket": true,
                   "description": {
-                    "zh": "工单的短名，也是执行目录的名字",
+                    "zh": "任务的短名，也是执行目录的名字",
                     "en": "The ticket's short name, also its directory's name"
                   }
                 },
@@ -5301,7 +5301,7 @@
                   "key": "DSH_SUPERAGENT_TICKET",
                   "ticket": true,
                   "description": {
-                    "zh": "工单 id",
+                    "zh": "任务 id",
                     "en": "The ticket id"
                   }
                 },

@@ -92,12 +92,12 @@ data class TicketGrant(
         fun fromJson(value: JSONObject): TicketGrant {
             val current = JSONObject(value.toString())
             for (key in retiredKeys) current.remove(key)
-            require(keys.containsAll(current.keys().asSequence().toSet())) { "未知的工单授权字段" }
+            require(keys.containsAll(current.keys().asSequence().toSet())) { "未知的任务授权字段" }
             val workspace = current.optJSONObject("workspace")?.let(WorkspaceGrant::fromJson)
-                ?: throw IllegalArgumentException("工单授权缺少工作区字段")
+                ?: throw IllegalArgumentException("任务授权缺少工作区字段")
             val capabilities = current.optJSONArray("capabilities")?.let { array ->
                 (0 until array.length()).map { array.opt(it) as? String ?: throw IllegalArgumentException("能力名不是字符串") }.toSet()
-            } ?: throw IllegalArgumentException("工单授权缺少能力字段")
+            } ?: throw IllegalArgumentException("任务授权缺少能力字段")
             val groups = current.optJSONArray("groups")?.let { array ->
                 (0 until array.length()).map { array.opt(it) as? String ?: throw IllegalArgumentException("工具组名不是字符串") }.toSet()
             } ?: emptySet()

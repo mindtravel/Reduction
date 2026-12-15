@@ -49,13 +49,13 @@ async function readHarness(epoch) {
     showTaskModels(unresolved?null:value.configuration || {});
     const harnesses=value.providers.map(({id, label}) => ({
       id, kind:'harness', name:label, mark:'SA', readOnly:true,
-      description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。',
+      description:desktopClient?'按文件夹编排任务、派任务，并把结果送回原对话。':'按工作区编排任务、派任务，并把结果送回原对话。',
       availability:value.active === id ? '已运行' : value.kind === id ? '已选用，尚未启动' : '可选用',
       enabled:value.active === id,
     }));
     for(const tool of tools){
       const selected=Object.entries(roles || {}).filter(([,role])=>tool.provider && role.provider===tool.provider);
-      const jobs=selected.map(([id])=>id==='assistant'?'派工':'执行').join('、');
+      const jobs=selected.map(([id])=>id==='assistant'?'派任务':'执行').join('、');
       const models=[...new Set(selected.map(([,role])=>role.model))];
       const status=!tool.installed?'未配置 Windows 程序':tool.enabled?'已配置':'未启用';
       const active=selected.length && selected.every(([,role])=>role.configured);

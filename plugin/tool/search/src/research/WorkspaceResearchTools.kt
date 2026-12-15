@@ -39,7 +39,7 @@ class WorkspaceResearchTools(
     }
 
     fun paperSource(enabled: () -> Boolean, raw: String): PdfSource {
-        check(enabled()) { "本工单没有 arXiv 读取授权" }
+        check(enabled()) { "本任务没有 arXiv 读取授权" }
         val result = fetch(raw, enabled)
         val id = result.getString("arxivId")
         val sha = result.getString("pdfSha256")

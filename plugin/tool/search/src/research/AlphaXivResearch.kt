@@ -29,7 +29,7 @@ object AlphaXivResearch {
     }
 
     fun discover(input: JSONObject, token: String, cancellation: CancelSignal = CancelSignal()): String {
-        require(token.isNotBlank()) { "请在桌面设置的研究插件中配置 alphaXiv，再继续本工单" }
+        require(token.isNotBlank()) { "请在桌面设置的研究插件中配置 alphaXiv，再继续本任务" }
         return exchange(query(input), token, DesktopDefaults.localApi("alphaXiv"), cancellation)
     }
 

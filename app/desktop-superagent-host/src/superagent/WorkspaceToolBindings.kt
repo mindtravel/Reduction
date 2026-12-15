@@ -336,7 +336,7 @@ internal class WorkspaceToolBindings(
                 check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
                 fun deny(): HarnessToolResult {
                     val denied = HarnessToolResult(
-                        JSONObject().put("error", "工单未授权工具组 ${call.name}").toString(), false, "denied")
+                        JSONObject().put("error", "任务未授权工具组 ${call.name}").toString(), false, "denied")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
                     return denied
                 }

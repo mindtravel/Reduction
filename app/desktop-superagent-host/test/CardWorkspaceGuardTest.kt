@@ -295,6 +295,7 @@ class CardWorkspaceGuardTest {
         val read = named.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
         assertEquals(read.text, ToolExecution.Status.SUCCEEDED, read.status)
         assertTrue(JSONObject(read.text).getString("source").contains("alpha body"))
+        assertFalse(JSONObject(read.text).has("href"))
 
         val other = named.call(JSONObject().put("card", beta).put("do", JSONObject().put("source", true)))
         assertEquals(other.text, "permission", other.errorCode)

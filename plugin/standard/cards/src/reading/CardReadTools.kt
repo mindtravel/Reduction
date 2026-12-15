@@ -37,7 +37,7 @@ class CardReadTools(
             ToolParam("offset", "候选续页位置，首次为 0，后续使用 nextOffset", false, jsonType = JsonType.Integer)
         ))
         val readSpec = ToolSpec(ConversationToolProtocol.READ_CARD, "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。" + CARD_MEMORY, listOf(
-            ToolParam("card_ref", "卡片 ID、#card 链接、名称或关键词")
+            ToolParam("card_ref", "卡片 ID、名称或关键词")
         ))
         val names = ConversationToolProtocol.cardReadNames
         private const val PAGE_SIZE = 40
@@ -93,7 +93,7 @@ class CardReadTools(
     }
 
     private fun metadata(card: CardRepository.Info) = JSONObject().put("id", card.id).put("name", card.name)
-        .put("purpose", card.purpose).put("updatedAt", card.updatedAt).put("chars", card.chars).put("href", CardLinks.href(card.id))
+        .put("purpose", card.purpose).put("updatedAt", card.updatedAt).put("chars", card.chars)
         .apply { card.label?.let { put("label", it) } }
 
 
