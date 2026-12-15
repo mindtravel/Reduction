@@ -17,7 +17,7 @@ sealed class PetAnnotation {
   readonly Func<Drawing.Rectangle,BitmapSource> freeze;
   readonly Func<string,IPenAudio> recorder;
   readonly Action<string> notice;
-  Window drawing, reply;
+  volatile Window drawing, reply;
   InkCanvas ink;
   Grid layout;
   Border controls;
@@ -30,12 +30,13 @@ sealed class PetAnnotation {
   Border selectionBox;
   Point? dragStart;
   internal Int32Rect Selection {get;private set;}
-  internal bool PointerActive {get{return pointer.HasValue&&drawing!=null&&!confirming;}}
+  internal bool PointerActive {get{return pointerActive&&!confirming;}}
   IPenAudio audio;
   byte[] png, wav;
   string id, submittedText;
   int generation;
-  bool entering, started, confirming, sending, editBeforeRetry, pollOnly;
+  volatile bool entering, confirming, pointerActive;
+  bool started, sending, editBeforeRetry, pollOnly;
   readonly HashSet<IntPtr> heldPens=new HashSet<IntPtr>();
   struct InkSample { public Drawing.Point point; public bool down; }
   readonly List<InkSample> pendingInk=new List<InkSample>();
@@ -106,7 +107,7 @@ sealed class PetAnnotation {
   public void Open(Drawing.Rectangle monitor) { OpenCore(monitor,false); }
   internal void OpenPointer(Drawing.Rectangle monitor,Drawing.Point at) {
     if(Active||!monitor.Contains(at))return;
-    pointer=at;
+    pointer=at; pointerActive=true;
     OpenCore(monitor,false);
   }
   internal void ReleasePointer(){if(PointerActive&&started)Confirm();}
@@ -162,7 +163,7 @@ sealed class PetAnnotation {
         Close();return;
       }
       if(!Flag(cap,"enabled")) {
-        pointer=null;notice("请在设置的插件页启用屏幕圈画输入和圈画批注");return;
+        pointer=null; pointerActive=false; notice("请在设置的插件页启用屏幕圈画输入和圈画批注");return;
       }
       screen=monitor;frame=freeze(monitor);id=Guid.NewGuid().ToString();
       audio=recorder(id);started=false;confirming=false;sending=false;submittedText=null;
@@ -352,7 +353,7 @@ sealed class PetAnnotation {
   public void Close() {
     ++generation;entering=false;started=false;confirming=false;sending=false;editBeforeRetry=false;pollOnly=false;
     rawOwner=IntPtr.Zero;rawStroke=null;ignoreStroke=false;pendingInk.Clear();
-    pointer=null;selectionBox=null;dragStart=null;Selection=Int32Rect.Empty;
+    pointer=null; pointerActive=false; selectionBox=null;dragStart=null;Selection=Int32Rect.Empty;
     if(audio!=null) {
       var pending=audio.Stop(false);
       pending.ContinueWith(task=>{var ignored=task.Exception;},TaskContinuationOptions.OnlyOnFaulted);
