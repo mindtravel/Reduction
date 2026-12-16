@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.plugin.model.support.codex.CodexModelSession
+import com.mindtravel.reduction.plugin.model.codex.CodexModelSession
+import com.mindtravel.reduction.plugin.model.codex.CodexRole
 import com.mindtravel.reduction.runtime.api.model.*
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels

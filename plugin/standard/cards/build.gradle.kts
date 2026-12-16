@@ -20,6 +20,8 @@ dependencies {
     api(project(":plugin:standard:cards:privacy"))
     implementation(project(":plugin:standard:cards:format"))
     api(project(":data"))
+    implementation(project(":logging:diagnostics"))
+    implementation(project(":logging:runtime-adapter"))
 
     implementation("com.google.code.gson:gson:2.10.1")
     compileOnly("org.json:json:20240303")

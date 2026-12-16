@@ -9,8 +9,9 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.Native
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessions
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
-import com.mindtravel.reduction.plugin.model.support.codex.CodexModelSession
-import com.mindtravel.reduction.plugin.model.support.codex.CodexProcesses
+import com.mindtravel.reduction.plugin.model.codex.CodexModelSession
+import com.mindtravel.reduction.plugin.model.codex.CodexProcesses
+import com.mindtravel.reduction.plugin.model.codex.CodexRole
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ModelSession

@@ -20,7 +20,7 @@ val productionModules = listOf(
     ":data", ":logging:diagnostics", ":logging:audit",
     ":plugin:standard:cards:format", ":plugin:standard:cards", ":plugin:standard:chat",
     ":plugin:standard:tasks", ":plugin:standard:voice", ":plugin:standard:settings",
-    ":plugin:model:support", ":plugin:model:deepseek", ":plugin:model:completions",
+    ":plugin:model:support", ":plugin:model:deepseek", ":plugin:model:completions", ":plugin:model:codex",
     ":plugin:tool:search", ":plugin:tool:article",
     ":plugin:tool:github", ":plugin:tool:zhihu",
     ":plugin:device:mika", ":plugin:device:tailscale",

@@ -1,9 +1,8 @@
-package com.mindtravel.reduction.plugin.model.support.codex
+package com.mindtravel.reduction.plugin.model.codex
 
 import com.mindtravel.reduction.plugin.model.support.BoundModelSession
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.*
-import com.mindtravel.reduction.runtime.model.CodexSubscription
 import com.mindtravel.reduction.runtime.model.DiscoveredModels
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import org.json.JSONArray

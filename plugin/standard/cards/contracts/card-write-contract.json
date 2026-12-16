@@ -13,12 +13,11 @@
         "save"
       ]
     },
-    "saved-move-rejected": {
+    "renamed": {
       "kind": "success",
       "actions": [
-        "save"
-      ],
-      "retainDraft": true
+        "rename"
+      ]
     },
     "moved": {
       "kind": "success",
@@ -58,6 +57,9 @@
     },
     "limit": {
       "kind": "rejected"
+    },
+    "forbidden": {
+      "kind": "rejected"
     }
   },
   "parse": {
@@ -72,7 +74,8 @@
     "save",
     "move",
     "delete",
-    "restore"
+    "restore",
+    "rename"
   ],
   "additionalProperties": true,
   "fields": {

@@ -67,10 +67,12 @@ class WorkspaceRoleModels(
             }
             val profile = resolve(role, override)
             val local = profile.plugin == localModels.provider
+            val localReason = if (local) localModels.unavailableReason() else ""
             roles.put(key, JSONObject().put("provider", profile.plugin).put("model", profile.model())
-                .put("configured", if (local) localModels.installed else !profile.missingApi())
+                .put("configured", if (local) localModels.installed && localReason.isEmpty() else !profile.missingApi())
                 .put("capabilities", (if (local) localModels.capabilities(profile.model()) else
                     ModelSelections.capabilities(profile.plugin, profile.model(), profile.api()?.baseUrl.orEmpty())).toJson())
+                .put("reason", localReason)
                 .put("revision", revision))
             flags.put(key, JSONObject().put("locked", localModels.locked).put("override", local || override != null))
         }
@@ -90,6 +92,8 @@ class WorkspaceRoleModels(
             val profile = selected(runtime, role)
             if (profile.plugin == localModels.provider) {
                 if (!localModels.installed) return localModels.unavailable
+                val reason = localModels.unavailableReason()
+                if (reason.isNotBlank()) return reason
                 false
             } else profile.missingApi()
         }
@@ -110,7 +114,8 @@ class WorkspaceRoleModels(
                 put("available",false).put("reason",if (localModels.installed) "workspace_locked" else "not_installed")
             }
             if (localModels.installed && (provider == null || provider == localModels.provider)) {
-                put("known",true).put("available",true).put("reason","")
+                val unavailable = localModels.unavailableReason()
+                put("known",true).put("available",unavailable.isEmpty()).put("reason",unavailable)
                 getJSONArray("providers").put(JSONObject().put("id",localModels.provider).put("adapter","stdio"))
                 val options = localModels.choices()
                 for (role in SessionRole.entries) for (i in 0 until options.length()) {
@@ -118,6 +123,7 @@ class WorkspaceRoleModels(
                     getJSONArray("models").put(JSONObject().put("role",role.name).put("provider",localModels.provider)
                         .put("profile",localModels.provider).put("model",option.getString("model"))
                         .put("capabilities",option.getJSONObject("capabilities"))
+                        .put("available",option.opt("available") ?: true).put("reason",option.optString("reason"))
                         .put("source","local_cli").put("localReady",true).put("roleDefault",localModels.locked && i==0))
                 }
             }

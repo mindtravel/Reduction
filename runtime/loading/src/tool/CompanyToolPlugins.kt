@@ -8,6 +8,7 @@ interface CompanyToolPlugins {
     val packages: CapabilityPackages
     fun permits(tool: String): Boolean
     fun mcpGroups(): Set<String> = emptySet()
+    fun toolGroupsIn(exclusiveGroup: String): Set<String> = emptySet()
     fun registerNativeTools(catalog: CompanyToolCatalog)
     fun registerNativeTools(catalog: CompanyToolCatalog, signal: CancelSignal) = registerNativeTools(catalog)
     /** Closes connections held by this task and verifies their processes exited. */

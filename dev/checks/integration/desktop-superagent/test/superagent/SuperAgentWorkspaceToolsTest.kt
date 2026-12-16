@@ -235,7 +235,7 @@ class SuperAgentWorkspaceToolsTest {
     @Test fun lifecycleReplayUsesTheSameRealOperationReceipt() {
         val h=Fixture();val card=h.cards.create("Original","<p>Preserve</p>")
         val source=h.card(card.value,JSONObject().put("source",true))
-        val action=JSONObject().put("action","card.move").put("to","Moved").put("revision",JSONObject(source.text).getString("lifecycleRevision"))
+        val action=JSONObject().put("action","card.move").put("to","Moved").put("revision",JSONObject(source.text).getString("revision"))
         val first=h.card(card.value,action,"move-stable")
         assertTrue(first.text,first.succeeded)
         val second=h.card(card.value,action,"move-stable")

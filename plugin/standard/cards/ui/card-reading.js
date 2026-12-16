@@ -6,6 +6,7 @@ import { setLedgerView } from '../agents/activity.js';
 import { mountHtml } from '../../components/html/index.js';
 import { callBridge } from '../../core/bridge.js';
 import { bindSuggestions } from './suggestions.js';
+import { compareCardHtml } from './html-fields.js';
 import { storeTranslationParts } from './multilingual-pdf/pdf-translation-storage.js';
 import { mountCardPdfs } from './multilingual-pdf/pdf-inline-reader.js';
 import { hasPrivateHtml } from '../../../plugins/card/privacy.js';
@@ -469,6 +470,19 @@ export function createCardReading({
             localStorage.setItem(positionKey, String(viewport.scrollTop));
         }, {passive:true});
         doc.defaultView.addEventListener('pagehide', finish, {once:true});
+      }
+      if (target === ui.els.cardBody && typeof authored === 'string') {
+        const comparison = compareCardHtml(authored, doc.body);
+        if (!comparison.equal) {
+          try {
+            callBridge('cardEditDiagnostic', JSON.stringify({event:'card.open.diverged', data:{
+              screenLength: comparison.screenLength,
+              savedLength: comparison.savedLength,
+              blockCount: comparison.blockCount,
+              firstDifferentBlock: comparison.firstDifferentBlock,
+            }}));
+          } catch { /* Diagnostics never interrupt reading. */ }
+        }
       }
     }, card, {readCopy: () => ({
       card, source: state.cardName === card && editing() ? sourcePane.value : authored ?? text

@@ -207,7 +207,7 @@ try {
     note('CS04');
     results.assistantClean = assistantClean.revision;
 
-    // CS11: the user just typed and auto-saved (draft clean) but is still editing. An external
+    // CS23: the user just typed and auto-saved (draft clean) but is still editing. An external
     // change must not silently replace the screen, frame or caret; it opens the conflict bar and
     // keeps the screen text in a local draft.
     const activeText = replaceParagraph(text.value, '段落一 用户正在输入');
@@ -223,7 +223,7 @@ try {
     const activeDraft = JSON.parse(localStorage.getItem('reduction.card.draft.id:card-main') || 'null');
     if (activeDraft?.text !== activeText || activeDraft?.rejected !== 'version_conflict')
       throw Error('active input conflict did not keep the draft: ' + JSON.stringify(activeDraft));
-    note('CS11');
+    note('CS23');
     clickButton('用卡库里的');
     await waitFor(() => text.value === libText() && libText().includes('段落二 助手 输入中') && stateOf() === 'Clean', 'leave active conflict');
     note('CS08');
@@ -593,22 +593,302 @@ try {
   assert.deepEqual(imagePage.previewErrors, []);
   await imagePage.close();
 
+  // Typing state machine: composition defers autosave without rebuilding, an external change
+  // during composition only prompts, and own save receipts update only the baseline revision.
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const typingInitial = '<!doctype html><html><body>' +
+    '<p><span style="white-space-collapse: preserve;">在过去的几天里，<strong>第一点</strong>，目前看来：<strong>第二点</strong>。尽管这样，还是继续写。</span></p>' +
+    '<p>第二段内容</p></body></html>';
+  const focusTypingText = (page, needle, offset = 0) => page.evaluate(({needle, offset}) => {
+    const frame = document.querySelector('#cardLivePreview iframe');
+    const doc = frame.contentDocument;
+    window.__frame = frame;
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while (walker.nextNode()) if (walker.currentNode.data.includes(needle)) { node = walker.currentNode; break; }
+    if (!node) throw Error('typing text not found: ' + needle);
+    const range = doc.createRange();
+    range.setStart(node, node.data.indexOf(needle) + offset);
+    range.collapse(true);
+    const selection = doc.getSelection();
+    doc.body.focus();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }, {needle, offset});
+  const installTypingHost = () => {
+    window.__trace = [];
+    window.__note = (event, state) => window.__trace.push({event, state});
+    window.__composing = false;
+    window.__saving = false;
+    window.__writes = [];
+    window.__stateOf = () => {
+      const labels = [...document.querySelectorAll('#cardSaveState button')].map(button => button.textContent);
+      if (['看分歧', '用我的', '用卡库里的'].every(label => labels.includes(label))) return 'Rejected';
+      if (window.__saving) return 'Saving';
+      if (window.__composing) return 'Composing';
+      return document.getElementById('cardText').value === window.__cards['主卡'].text ? 'Clean' : 'Dirty';
+    };
+    const rawSubmit = window.__rawSubmit = window.Android.submitCardWrite;
+    window.Android.submitCardWrite = raw => {
+      const request = JSON.parse(raw);
+      window.__writes.push(request);
+      if (request.action === 'save') {
+        window.__saving = true;
+        window.__note('CS16', window.__stateOf());
+      }
+      if (window.__duringSubmit) window.__duringSubmit();
+      const reply = rawSubmit(raw);
+      window.__saving = false;
+      const receipt = JSON.parse(reply);
+      if (receipt.status === 'saved' || receipt.status === 'created') {
+        const id = receipt.cardId, revision = receipt.revision;
+        setTimeout(() => window.Native.onCardsChanged(JSON.stringify({[id]: revision})), 0);
+      }
+      return reply;
+    };
+  };
+
+  const typingPage = await preview.newPage();
+  await typingPage.setViewportSize({width: 1120, height: 900});
+  await typingPage.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+    '主卡': {id: 'card-main', purpose: '', text: typingInitial},
+  }, host: {}});
+  await typingPage.addInitScript(installPreviewCardWrites);
+  await typingPage.addInitScript(installTaskPreviewFixture);
+  await typingPage.addInitScript(installTypingHost);
+  await typingPage.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+  await enterCard(typingPage);
+  const typingCdp = await typingPage.context().newCDPSession(typingPage);
+  const noteTyping = event => typingPage.evaluate(event => window.__note(event, window.__stateOf()), event);
+  await focusTypingText(typingPage, '目前看来');
+  await typingCdp.send('Input.imeSetComposition', {text: 'kaishi', selectionStart: 6, selectionEnd: 6});
+  await typingPage.evaluate(() => { window.__composing = true; });
+  await noteTyping('CS11');
+  await typingCdp.send('Input.insertText', {text: '始'});
+  await typingPage.evaluate(() => { window.__composing = false; });
+  await noteTyping('CS14');
+  await typingPage.waitForFunction(() => window.__cards['主卡'].text.includes('始') &&
+    document.getElementById('cardSaveState').textContent.includes('已自动保存'), null, {timeout: 5000});
+  await noteTyping('CS17');
+  await typingCdp.send('Input.insertText', {text: '甲'});
+  await noteTyping('CS01');
+  await pause(250);
+  const writesBeforeDeferred = await typingPage.evaluate(() => window.__writes.length);
+  await typingCdp.send('Input.imeSetComposition', {text: 'jia', selectionStart: 3, selectionEnd: 3});
+  await typingPage.evaluate(() => { window.__composing = true; });
+  await noteTyping('CS12');
+  await pause(600);
+  await noteTyping('CS13');
+  assert.equal(await typingPage.evaluate(() => window.__writes.length), writesBeforeDeferred,
+    'autosave ran while composing');
+  await typingCdp.send('Input.insertText', {text: '加'});
+  await typingPage.evaluate(() => { window.__composing = false; });
+  await noteTyping('CS14');
+  await typingPage.waitForFunction(() => window.__cards['主卡'].text.includes('甲加') &&
+    document.getElementById('cardSaveState').textContent.includes('已自动保存'), null, {timeout: 5000});
+  await noteTyping('CS17');
+  await focusTypingText(typingPage, '目前看来');
+  await typingCdp.send('Input.imeSetComposition', {text: 'wai', selectionStart: 3, selectionEnd: 3});
+  await typingPage.evaluate(() => { window.__composing = true; });
+  await noteTyping('CS11');
+  const beforeExternal = await typingPage.evaluate(() => ({
+    frameSame: document.querySelector('#cardLivePreview iframe') === window.__frame,
+    source: document.getElementById('cardText').value,
+  }));
+  await typingPage.evaluate(() => {
+    const snapshot = JSON.parse(window.Android.cardEditorSnapshot('card-main'));
+    const reply = JSON.parse(window.__rawSubmit(JSON.stringify({scope: snapshot.scope, operationId: crypto.randomUUID(),
+      action: 'save', cardId: snapshot.cardId, revision: snapshot.revision,
+      content: snapshot.content.replace('<p>', '<p data-external="1">')})));
+    if (reply.status !== 'saved') throw Error('external edit failed: ' + reply.status);
+    window.Native.onCardsChanged(JSON.stringify({[snapshot.cardId]: reply.revision}));
+  });
+  await typingPage.waitForFunction(() => document.getElementById('cardSaveState').textContent.includes('这张卡在别处被改过'),
+    null, {timeout: 5000});
+  const afterExternal = await typingPage.evaluate(() => ({
+    frameSame: document.querySelector('#cardLivePreview iframe') === window.__frame,
+    source: document.getElementById('cardText').value,
+    composing: window.__composing,
+    trace: window.__trace,
+  }));
+  assert.equal(afterExternal.frameSame, true, 'external change rebuilt the frame during composition');
+  assert.equal(afterExternal.source, beforeExternal.source, 'external change rewrote the editor during composition');
+  await noteTyping('CS15');
+  await typingCdp.send('Input.insertText', {text: '外'});
+  await typingPage.evaluate(() => { window.__composing = false; });
+  await noteTyping('CS14');
+  await typingPage.waitForFunction(() => [...document.querySelectorAll('#cardSaveState button')]
+    .some(button => button.textContent === '用卡库里的'), null, {timeout: 5000});
+  await noteTyping('CS19');
+  const typingTrace = await typingPage.evaluate(() => window.__trace.slice());
+  assert.deepEqual(typingPage.previewErrors, []);
+  await typingCdp.detach();
+  await typingPage.close();
+
+  // A later edit made while the save request is in flight stays in the draft and is saved next.
+  const laterPage = await preview.newPage();
+  await laterPage.setViewportSize({width: 1120, height: 900});
+  await laterPage.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+    '主卡': {id: 'card-main', purpose: '', text: '<!doctype html><html><body><p><span>原文</span></p></body></html>'},
+  }, host: {}});
+  await laterPage.addInitScript(installPreviewCardWrites);
+  await laterPage.addInitScript(installTaskPreviewFixture);
+  await laterPage.addInitScript(installTypingHost);
+  await laterPage.addInitScript(() => {
+    window.__duringSubmit = () => {
+      window.__duringSubmit = null;
+      const doc = document.querySelector('#cardLivePreview iframe').contentDocument;
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      let node;
+      while (walker.nextNode()) if (walker.currentNode.data.includes('原文')) { node = walker.currentNode; break; }
+      if (!node) throw Error('later edit text missing');
+      node.data = node.data.replace('原文', '原文后');
+      const range = doc.createRange();
+      range.setStart(node, 3);
+      range.collapse(true);
+      const selection = doc.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      node.parentElement.dispatchEvent(new doc.defaultView.InputEvent('input', {bubbles: true, inputType: 'insertText', data: '后'}));
+    };
+  });
+  await laterPage.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+  await enterCard(laterPage);
+  const laterCdp = await laterPage.context().newCDPSession(laterPage);
+  const noteLater = event => laterPage.evaluate(event => window.__note(event, window.__stateOf()), event);
+  await focusTypingText(laterPage, '原文', 2);
+  await laterCdp.send('Input.insertText', {text: '先'});
+  await noteLater('CS01');
+  await laterPage.waitForFunction(() => window.__writes.length >= 1 &&
+    document.getElementById('cardSaveState').textContent.includes('上次已保存'), null, {timeout: 5000});
+  await noteLater('CS18');
+  await laterPage.waitForFunction(() => window.__writes.length >= 2 &&
+    window.__cards['主卡'].text.includes('原文后先') &&
+    document.getElementById('cardSaveState').textContent.includes('已自动保存'), null, {timeout: 5000});
+  await noteLater('CS17');
+  const laterTrace = await laterPage.evaluate(() => window.__trace.slice());
+  const laterFinal = await laterPage.evaluate(() => ({
+    screen: document.getElementById('cardText').value,
+    library: window.__cards['主卡'].text,
+    frameSame: document.querySelector('#cardLivePreview iframe') === window.__frame,
+  }));
+  assert.equal(laterFinal.frameSame, true, 'save receipt replaced the editor frame');
+  assert(laterFinal.screen.includes('原文后先') && laterFinal.library.includes('原文后先'));
+  assert.deepEqual(laterPage.previewErrors, []);
+  await laterCdp.detach();
+  await laterPage.close();
+
+  // CS20 / CS21 / CS22: a post-save text check catches a broken screen-to-source mapping,
+  // rebuilds once from the screen and saves again; a second mismatch keeps the draft and stops.
+  const divergenceInitial = '<!doctype html><html><body><p>第一段文字</p><p>第二段文字</p><p>第三段文字</p></body></html>';
+  async function divergencePage(persist) {
+    const page = await preview.newPage();
+    await page.setViewportSize({width: 1120, height: 900});
+    await page.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+      '主卡': {id: 'card-main', purpose: '', text: divergenceInitial},
+    }, host: {}});
+    await page.addInitScript(installPreviewCardWrites);
+    await page.addInitScript(installTaskPreviewFixture);
+    await page.addInitScript(persist => {
+      window.__trace = [];
+      window.__writes = [];
+      window.__saving = false;
+      window.__verifying = false;
+      window.__note = (event, state) => window.__trace.push({event, state});
+      window.__stateOf = () => {
+        if (window.__verifying) return 'Verifying';
+        if (window.__saving) return 'Saving';
+        return document.getElementById('cardText').value === window.__cards['主卡'].text ? 'Clean' : 'Dirty';
+      };
+      const rawSubmit = window.__rawSubmit = window.Android.submitCardWrite;
+      let calls = 0;
+      window.Android.submitCardWrite = raw => {
+        const request = JSON.parse(raw);
+        if (request.action === 'save') {
+          window.__writes.push(request);
+          if (calls === 0) { window.__saving = true; window.__note('CS16', window.__stateOf()); }
+          else if (calls === 1) { window.__saving = false; window.__verifying = true; window.__note('CS20', window.__stateOf()); }
+          calls++;
+        }
+        const reply = rawSubmit(raw);
+        const doc = document.querySelector('#cardLivePreview iframe')?.contentDocument;
+        const paragraph = doc?.querySelector('p');
+        if (paragraph && (persist || calls === 1)) paragraph.textContent += '漂' + (calls - 1);
+        window.__saving = false;
+        return reply;
+      };
+    }, persist);
+    await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+    await enterCard(page);
+    const cdp = await page.context().newCDPSession(page);
+    const note = event => page.evaluate(event => window.__note(event, window.__stateOf()), event);
+    await focusTypingText(page, '第一段文字', 0);
+    await cdp.send('Input.insertText', {text: '改'});
+    await note('CS01');
+    return {page, cdp, note};
+  }
+  const divergenceTrace = [];
+  {
+    const {page, cdp, note} = await divergencePage(false);
+    await page.waitForFunction(() => window.__cards['主卡'].text.includes('漂0') &&
+      document.getElementById('cardSaveState').textContent.includes('已自动保存'), null, {timeout: 5000});
+    await page.evaluate(() => { window.__verifying = false; });
+    await note('CS21');
+    divergenceTrace.push(...await page.evaluate(() => window.__trace.slice()));
+    assert.deepEqual(page.previewErrors, []);
+    await cdp.detach();
+    await page.close();
+  }
+  {
+    const {page, cdp, note} = await divergencePage(true);
+    await page.waitForFunction(() =>
+      document.getElementById('cardSaveState').textContent.includes('有内容没存上，草稿已保留'), null, {timeout: 5000});
+    await page.evaluate(() => { window.__verifying = false; });
+    await note('CS22');
+    assert.equal(await page.evaluate(() => window.__writes.length), 2, 'still-divergent card kept retrying');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('reduction.card.draft.id:card-main')).text.includes('漂1')), true);
+    divergenceTrace.push(...await page.evaluate(() => window.__trace.slice()));
+    assert.deepEqual(page.previewErrors, []);
+    await cdp.detach();
+    await page.close();
+  }
+
   const spec = new URL('../../../../../docs/plugin/standard/cards/card-page-mode.md', import.meta.url);
   const labels = {
     CS01: '用户改字或点撤销', CS02: '保存成功并更新基线', CS03: '收到自己保存的回声，丢弃',
     CS04: '别处改动且本机无稿，换成新正文和新基线', CS05: '别处改动但本机有稿，只提示不动字',
     CS06: '保存因基线不符被拒绝', CS07: '点看分歧', CS08: '点用卡库里的，旧稿进撤销栈',
     CS09: '点用我的并保存成功', CS10: '冲突中重新打开，仍在冲突',
-    CS11: '用户正在输入时卡库被别人改了，显示冲突条不动字',
+    CS11: '开始拼音组词', CS12: '已有改动时开始拼音组词',
+    CS13: '组词中自动保存延后且不重画', CS14: '组词提交为新草稿',
+    CS15: '组词中别处改动只提示不换字', CS16: '发出带基线版本的保存',
+    CS17: '自己的保存回执按版本更新基线且不重写编辑区',
+    CS18: '保存回执回来前又有输入，保留新草稿', CS19: '保存被拒且草稿保留',
+    CS20: '保存成功后核对发现屏幕文字与卡库正文不同',
+    CS21: '从屏幕全量重建源文并重存成功',
+    CS22: '重存后仍不一致，保留草稿并停止重试',
+    CS23: '用户正在输入时卡库被别人改了，显示冲突条不动字',
   };
   const {machine, location} = await readDocumentedMachine(spec, {section: '卡片正文和版本', labels});
-  const covered = machine.verifyCoverage([main.trace, ...reopenTraces]);
+  const covered = machine.verifyCoverage([main.trace, ...reopenTraces, typingTrace, laterTrace, divergenceTrace]);
   assert.deepEqual(covered.sort(), Object.keys(labels).sort());
   assert.throws(() => machine.verifyTrace([{event: 'CS06', state: 'Clean'}]), /CS06/);
   assert.throws(() => machine.verifyTrace([{event: 'CS01', state: 'Dirty'},
     {event: 'CS06', state: 'Rejected'}, {event: 'CS10', state: 'Clean'}]), /CS10/);
+  assert.throws(() => machine.verifyTrace([{event: 'CS11', state: 'Dirty'}]), /CS11/);
+  assert.throws(() => machine.verifyTrace([{event: 'CS23', state: 'Dirty'}]), /CS23/);
+  assert.throws(() => machine.verifyTrace([{event: 'CS01', state: 'Dirty'},
+    {event: 'CS12', state: 'Composing'}, {event: 'CS13', state: 'Dirty'}]), /CS13/);
+  assert.throws(() => machine.verifyTrace([{event: 'CS20', state: 'Clean'}]), /CS20/);
+  assert.throws(() => machine.verifyTrace([{event: 'CS01', state: 'Dirty'},
+    {event: 'CS16', state: 'Saving'}, {event: 'CS20', state: 'Verifying'},
+    {event: 'CS22', state: 'Clean'}]), /CS22/);
   report.negativeControl = {event: 'CS06', observed: 'Clean', detected: true,
-    reopen: {event: 'CS10', observed: 'Clean', detected: true}};
+    reopen: {event: 'CS10', observed: 'Clean', detected: true},
+    composition: {event: 'CS13', observed: 'Dirty', detected: true},
+    activeInput: {event: 'CS23', observed: 'Dirty', detected: true},
+    divergence: {event: 'CS20', observed: 'Clean', detected: true},
+    stillDiverged: {event: 'CS22', observed: 'Clean', detected: true}};
   report.edges = covered;
   report.scenarios.push({
     name: 'continuous-edit-notifications-and-rejection', ...main,
@@ -617,6 +897,9 @@ try {
   for (const item of reopenedCases) report.scenarios.push({name: 'conflict-reopen-' + item.tag, ...item});
   report.scenarios.push({name: 'image-save-receipt-reopen', imageDraft,
     writes: imageSaved.writes, draft: imageSaved.draft, reopened: imageReopened});
+  report.scenarios.push({name: 'typing-composition-and-receipt', trace: typingTrace});
+  report.scenarios.push({name: 'later-edit-during-save', trace: laterTrace});
+  report.scenarios.push({name: 'divergence-check-and-still-diverged', trace: divergenceTrace});
   console.log('card one truth: ' + JSON.stringify({
     writes: main.writeCount, versions: main.committedVersions,
     snapshotFailures: main.snapshotFailures, snapshotCalls: main.snapshotCalls,
@@ -905,6 +1188,102 @@ try {
     'comparison showed presentation content instead of raw bodies: ' + conflictText.slice(0, 300));
   assert.deepEqual(phonePage.previewErrors, []);
   await phonePage.close();
+
+  // Rename is its own request through the card library: a rejected name leaves the saved body
+  // intact and explains the reason next to the name; a later valid rename advances the same card.
+  const renamePage = await preview.newPage();
+  await renamePage.setViewportSize({width: 1120, height: 900});
+  await renamePage.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+    '主卡': {id: 'card-main', purpose: '', text: mainInitial},
+    '别的卡': {id: 'card-other', purpose: '', text: '<!doctype html><html><body><p>别的正文</p></body></html>'},
+  }, host: {}});
+  await renamePage.addInitScript(installPreviewCardWrites);
+  await renamePage.addInitScript(installTaskPreviewFixture);
+  await renamePage.addInitScript(() => {
+    const rawSubmit = window.Android.submitCardWrite;
+    const rawRename = window.Android.renameCard;
+    window.__renameSaves = [];
+    window.__renameCalls = [];
+    window.Android.submitCardWrite = raw => {
+      const request = JSON.parse(raw);
+      const reply = rawSubmit(raw);
+      window.__renameSaves.push({request, receipt: JSON.parse(reply)});
+      return reply;
+    };
+    window.Android.renameCard = raw => {
+      const request = JSON.parse(raw);
+      const reply = rawRename(raw);
+      window.__renameCalls.push({request, receipt: JSON.parse(reply)});
+      return reply;
+    };
+  });
+  await renamePage.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+  await enterCard(renamePage);
+  const renameScenario = await renamePage.evaluate(async () => {
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const waitFor = async (check, label, timeout = 5000) => {
+      const end = performance.now() + timeout;
+      while (performance.now() < end) {
+        if (check()) return;
+        await sleep(20);
+      }
+      throw Error('timed out: ' + label);
+    };
+    const text = document.getElementById('cardText');
+    const nameInput = document.getElementById('cardNameInput');
+    const state = () => document.getElementById('cardNameState').textContent;
+    text.value = '<!doctype html><html><body><p>改名时的正文已保存</p></body></html>';
+    text.dispatchEvent(new Event('input', {bubbles: true}));
+    nameInput.value = '别的卡';
+    nameInput.dispatchEvent(new Event('input', {bubbles: true}));
+    await waitFor(() => window.__renameCalls.length === 1 && state().includes('已有卡片'), 'rejected rename');
+    const rejected = {
+      body: window.__cards['主卡'].text,
+      path: JSON.parse(window.Android.cardEditorSnapshot('card-main')).path,
+      other: window.__cards['别的卡'].text,
+      nameState: state(),
+      call: window.__renameCalls[0],
+      saves: window.__renameSaves.slice(),
+    };
+    nameInput.value = '新目录/新名';
+    nameInput.dispatchEvent(new Event('input', {bubbles: true}));
+    await waitFor(() => window.__renameCalls.length === 2 && state() === '' &&
+      JSON.parse(window.Android.cardEditorSnapshot('card-main')).path === '新目录/新名', 'valid rename');
+    const renamed = {
+      path: JSON.parse(window.Android.cardEditorSnapshot('card-main')).path,
+      nameState: state(),
+      call: window.__renameCalls[1],
+      saves: window.__renameSaves.slice(),
+      list: JSON.parse(window.Android.listCards()),
+      crumb: document.querySelector('#cardCrumbs .crumb.here')?.textContent,
+      body: JSON.parse(window.Android.cardEditorSnapshot('card-main')).content,
+      linkedId: window.Android.resolveCardLink('card-main'),
+      pathId: window.Android.resolveCardLink('新目录/新名'),
+    };
+    return {rejected, renamed};
+  });
+  assert.equal(renameScenario.rejected.body.includes('改名时的正文已保存'), true);
+  assert.equal(renameScenario.rejected.path, '主卡');
+  assert.equal(renameScenario.rejected.other.includes('别的正文'), true);
+  assert.match(renameScenario.rejected.nameState, /已有卡片/);
+  assert.match(renameScenario.rejected.nameState, /别的卡/);
+  assert.equal(renameScenario.rejected.call.receipt.status, 'path_conflict');
+  assert.deepEqual(renameScenario.rejected.saves.map(row => 'path' in row.request), [false]);
+  assert.equal(renameScenario.rejected.call.request.revision, renameScenario.rejected.saves[0].receipt.revision);
+  assert.equal(renameScenario.renamed.path, '新目录/新名');
+  assert.equal(renameScenario.renamed.nameState, '');
+  assert.equal(renameScenario.renamed.call.receipt.status, 'renamed');
+  assert.deepEqual(renameScenario.renamed.saves.map(row => 'path' in row.request), [false, false]);
+  assert.equal(renameScenario.renamed.saves.at(-1).request.content.includes('改名时的正文已保存'), true);
+  assert.equal(renameScenario.renamed.call.request.revision, renameScenario.renamed.saves.at(-1).receipt.revision);
+  assert.equal(renameScenario.renamed.body.includes('改名时的正文已保存'), true);
+  assert.equal(renameScenario.renamed.crumb, '新名');
+  assert.equal(renameScenario.renamed.list.find(row => row.id === 'card-main').name, '新目录/新名');
+  assert.equal(renameScenario.renamed.linkedId, 'card-main');
+  assert.equal(renameScenario.renamed.pathId, 'card-main');
+  assert.deepEqual(renamePage.previewErrors, []);
+  await renamePage.close();
+  report.scenarios.push({name: 'rename-separate-from-save', ...renameScenario});
 
   report.status = 'passed';
 } catch (error) {

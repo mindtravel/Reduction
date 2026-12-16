@@ -167,7 +167,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
     private fun cardById(id: String): Card? = cards.cardTransaction { card(CardId(id)) }
 
     private fun editReceipt(before: Card?, after: Card?): List<ToolReceipt> {
-        if (before == null || after == null || CardDocument.from(before.document) == CardDocument.from(after.document))
+        if (before == null || after == null || before.lifecycleRevision() == after.lifecycleRevision())
             return emptyList()
         cards.recordAssistantUndo(before, after, replyKey())
         return listOf(ToolReceipt("card_edit", after.id.value, after.lifecycleRevision(),
@@ -242,7 +242,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
         val request = ManagedCardRequest.parse(args,op)
         if (request == null) {
             val action = CardAction.decode(op)
-            if (action == CardAction.RENAME || action == CardAction.DELETE) throw ToolProblem("invalid_arguments","请使用 card.move 或 card.delete 与 lifecycleRevision")
+            if (action == CardAction.DELETE) throw ToolProblem("invalid_arguments","请使用 card.delete 与读卡得到的 revision")
             val raw = args.optString("card")
             val source = if (!action.needsTarget || raw.isBlank() || action == CardAction.CREATE) raw else resolve(raw)?.path ?: raw
             policy.check(args,source)

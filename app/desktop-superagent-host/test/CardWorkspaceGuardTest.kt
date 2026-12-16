@@ -165,6 +165,8 @@ class CardWorkspaceGuardTest {
                 .put("revision", revision(cards, alpha))
             CardAction.CARD_DELETE -> JSONObject().put("action", "card.delete").put("revision", revision(cards, alpha))
             CardAction.CARD_RESTORE -> JSONObject().put("action", "card.restore").put("trashId", "missing-trash")
+            CardAction.RENAME -> JSONObject().put("rename", "Moved").put("revision", revision(cards, alpha))
+            CardAction.MOVE_FOLDER -> JSONObject().put("moveFolder", "QA").put("revision", revision(cards, alpha))
             else -> if ('.' in action.field) JSONObject().put("action", action.field)
             else JSONObject().put(action.field, if (action == CardAction.CREATE) "draft body" else true)
         }
@@ -193,8 +195,8 @@ class CardWorkspaceGuardTest {
 
         for (action in actions) {
             val result = fixture.call(argumentsFor(action, cards))
-            // The legacy single-action rename/delete are refused in favour of card.move/card.delete.
-            val expected = if (action in setOf(CardAction.RENAME, CardAction.DELETE)) "invalid_arguments" else "permission"
+            // The legacy single-action delete is refused in favour of card.delete.
+            val expected = if (action == CardAction.DELETE) "invalid_arguments" else "permission"
             assertEquals("${action.field} was not refused without edit: ${result.text}", expected, result.errorCode)
             assertEquals("${action.field} changed the personal library", before, snapshot(cards))
         }
@@ -259,6 +261,53 @@ class CardWorkspaceGuardTest {
             .put("trashId", trashId)))
         assertEquals(restore.text, ToolExecution.Status.SUCCEEDED, restore.status)
         assertEquals(moved, cards.pathOf(moved))
+    }
+
+    @Test fun modelRenameAndFolderMoveUseOneReadRevisionAndRecordReplyUndo() {
+        val cards = cardsFor(temporary.newFolder("model-rename-library"))
+        val grant = WorkspaceGrant(card = setOf("read", "edit", "deliver"))
+        val fixture = fixture("model-rename", "personal", grant, cards)
+
+        val read = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
+        assertEquals(read.text, ToolExecution.Status.SUCCEEDED, read.status)
+        val source = JSONObject(read.text)
+        val revision = source.getString("revision")
+        assertFalse("模型只拿一个读卡版本", source.has("lifecycleRevision"))
+        val renamed = fixture.call(JSONObject().put("card", alpha).put("do",
+            JSONObject().put("rename", "Renamed").put("revision", revision)))
+        assertEquals(renamed.text, ToolExecution.Status.SUCCEEDED, renamed.status)
+        assertEquals("renamed", JSONObject(renamed.text).getString("status"))
+        assertEquals("QA/Renamed", cards.pathOf("QA/Renamed"))
+        assertEquals("alpha body", cards.read("QA/Renamed"))
+        val id = cards.idOf("QA/Renamed").value
+        val undo = requireNotNull(cards.assistantUndoRecord(id))
+        assertEquals("QA/Alpha", undo.getString("beforePath"))
+        val undoReceipt = JSONObject(cards.undoCard(JSONObject().put("cardId", id)
+            .put("beforeRevision", undo.getString("beforeRevision"))
+            .put("operationId", java.util.UUID.randomUUID().toString()).toString()))
+        assertEquals("saved", undoReceipt.getString("status"))
+        assertEquals("QA/Alpha", cards.pathOf(id))
+
+        val moveRead = fixture.call(JSONObject().put("card", id).put("do", JSONObject().put("source", true)))
+        val moveRevision = JSONObject(moveRead.text).getString("revision")
+        val moved = fixture.call(JSONObject().put("card", id).put("do",
+            JSONObject().put("moveFolder", "Archive").put("revision", moveRevision)))
+        assertEquals(moved.text, ToolExecution.Status.SUCCEEDED, moved.status)
+        assertEquals("Archive/Alpha", cards.pathOf(id))
+        val oldName = fixture.call(JSONObject().put("card", "QA/Alpha").put("do", JSONObject().put("source", true)))
+        assertEquals("not_found", oldName.errorCode)
+        assertTrue(oldName.text, oldName.text.contains("已改名为") && oldName.text.contains("Archive/Alpha"))
+
+        val conflict = fixture.call(JSONObject().put("card", id).put("do",
+            JSONObject().put("rename", "Beta2").put("revision", cards.lifecycleRevision(id))))
+        assertEquals("renamed", JSONObject(conflict.text).getString("status"))
+        assertEquals("Archive/Beta2", cards.pathOf(id))
+        cards.create("Archive/Beta", "occupied body")
+        val occupiedRead = JSONObject(fixture.call(JSONObject().put("card", id).put("do", JSONObject().put("source", true))).text)
+        val occupied = fixture.call(JSONObject().put("card", id).put("do",
+            JSONObject().put("rename", "Beta").put("revision", occupiedRead.getString("revision"))))
+        assertEquals(occupied.text, "path_conflict", occupied.errorCode)
+        assertTrue(occupied.text, occupied.text.contains("重名") && occupied.text.contains("Archive/Beta"))
     }
 
     @Test fun deliverDoesNotChangeTheLibrary() {
@@ -329,7 +378,7 @@ class CardWorkspaceGuardTest {
 
         for (action in mutatingActions().filter { it != CardAction.CARD_RESTORE }) {
             val result = fixture.call(argumentsFor(action, cards))
-            val expected = if (action in setOf(CardAction.RENAME, CardAction.DELETE)) "invalid_arguments" else "permission"
+            val expected = if (action == CardAction.DELETE) "invalid_arguments" else "permission"
             assertEquals("${action.field} was not refused outside the folder prefix: ${result.text}", expected, result.errorCode)
             assertEquals("${action.field} changed the library outside the folder prefix", before, snapshot(cards))
         }

@@ -81,19 +81,44 @@ export function installPreviewCardWrites() {
       return {status:'deleted', cardId, trashId};
     }
     if (action !== 'move' && action !== 'save') return receipt('invalid');
-    const blocked = path !== undefined && path !== card.path && occupied(path, card.id);
-    if (action === 'move' && blocked) return receipt('path_conflict');
     if (action === 'save') {
-      if (typeof content !== 'string') return receipt('invalid');
+      if (request.path !== undefined || typeof content !== 'string') return receipt('invalid');
       card.text = content;
       if (purpose !== undefined) card.purpose = purpose;
+      return receipt('saved', card);
     }
-    if (path && !blocked && path !== card.path) {
+    if (path === undefined) return receipt('invalid');
+    if (path !== card.path && occupied(path, card.id)) return receipt('path_conflict');
+    if (path !== card.path) {
       delete state.cards[entry.key];
       card.path = path;
       insert(card);
     }
-    return receipt(blocked ? 'saved-move-rejected' : action === 'save' ? 'saved' : 'moved', card);
+    return receipt('moved', card);
+  }
+
+  function applyRename(request) {
+    const {cardId, path: rawPath} = request;
+    const path = cleanName(rawPath);
+    if (!path) return receipt('invalid');
+    const entry = find(cardId);
+    if (!entry || entry.card.id !== cardId) return receipt('not_found');
+    const card = entry.card;
+    if (card.locked === true || program(card.id) || program(card.path) || program(path))
+      return {status:'forbidden', cardId:card.id, reason:'内置卡片不能改名'};
+    if (revision(card) !== request.revision) return receipt('version_conflict');
+    if (path !== card.path && occupied(path, card.id)) {
+      const other = catalog().find(({card: candidate}) => candidate.path === path && candidate.id !== card.id)?.card;
+      return {status:'path_conflict', cardId:card.id, to:path, existingPath:other?.path ?? path,
+        ...(other ? {existingCardId:other.id} : {})};
+    }
+    const from = card.path;
+    if (path !== card.path) {
+      delete state.cards[entry.key];
+      card.path = path;
+      insert(card);
+    }
+    return {...receipt('renamed', card), from, to:path};
   }
 
   function publicCardCopy(raw) {
@@ -209,6 +234,20 @@ export function installPreviewCardWrites() {
       const previous = state.receipts[request.operationId];
       if (previous) return previous.raw === raw ? previous.reply : JSON.stringify(receipt('operation_conflict'));
       const reply = JSON.stringify(apply(request));
+      state.receipts[request.operationId] = {raw, reply};
+      localStorage.setItem(key, JSON.stringify({...state,
+        cards:Object.fromEntries(catalog().filter(({card}) => card.locked !== true).map(({key, card}) => [key, card])),
+      }));
+      return reply;
+    },
+    renameCard: raw => {
+      let request;
+      try { request = JSON.parse(raw); } catch { return JSON.stringify(receipt('invalid')); }
+      if (!request || !/^[0-9a-f-]{36}$/.test(request.operationId ?? '')) return JSON.stringify(receipt('invalid'));
+      if (request.scope !== scope) return JSON.stringify(receipt('scope_changed'));
+      const previous = state.receipts[request.operationId];
+      if (previous) return previous.raw === raw ? previous.reply : JSON.stringify(receipt('operation_conflict'));
+      const reply = JSON.stringify(applyRename(request));
       state.receipts[request.operationId] = {raw, reply};
       localStorage.setItem(key, JSON.stringify({...state,
         cards:Object.fromEntries(catalog().filter(({card}) => card.locked !== true).map(({key, card}) => [key, card])),

@@ -173,7 +173,7 @@ object CardExportLifecycleFixtures {
                         record("addOriginal", "attachments" to JSONArray(cards.listAttachments(id).map { it.filename }))
                     }
                     "card-made-private" -> {
-                        check(cards.rename(id, "个人/稿件"))
+                        check(cards.rename(id, "个人/稿件").status == "renamed")
                         record("makePrivate", "shareable" to runCatching { cards.requireShareable(id) }.isSuccess)
                     }
                     "permission-revoked" -> {

@@ -12,6 +12,7 @@ stateDiagram-v2
     state "候选已返回" as Candidates
     state "正文已读取" as Read
     state "未找到" as Missing
+    state "已改名" as Renamed
     state "访问被拒绝" as Denied
     [*] --> Ready
     Ready --> Candidates: CL01 搜索候选
@@ -21,19 +22,22 @@ stateDiagram-v2
     Ready --> Missing: CL05 未找到返回元数据空表
     Candidates --> Denied: CL06 授权变化拒绝
     Read --> Read: CL07 同名改动保持ID
+    Ready --> Renamed: CL08 按旧名字读取只指出当前名字
     Missing --> [*]
+    Renamed --> [*]
     Denied --> [*]
 ```
 
 | 边 | 实际观测 |
 | --- | --- |
 | CL01 | `search_cards` 返回匹配候选的 ID、全名、用途、更新时间，正文未包含在查询结果中。 |
-| CL02 | `read_card` 对唯一 ID 或唯一名称返回该卡正文，`revision` 沿用卡片编辑的版本算法，`sha256` 和来源回执保存完整内容摘要。 |
+| CL02 | `read_card` 对唯一 ID 或唯一名称返回该卡正文，`revision` 是读卡得到的卡片版本（用于改名、换文件夹、替换和删除），`sha256` 和来源回执保存完整内容摘要。 |
 | CL03 | 同名或关键词命中多张卡时返回 `choose` 和候选列表，未读取任意一张正文。 |
 | CL04 | 使用候选 ID 调用 `read_card` 后，只返回对应卡片的正文。 |
 | CL05 | 无匹配时返回 `not_found` 和空候选表。 |
 | CL06 | 查询后撤销宿主读取授权，后续读取失败且不返回正文。 |
 | CL07 | 卡片改名后，原 ID 读取仍指向同一卡片；另一张同名卡不替代它。 |
+| CL08 | 用卡库已有路径记录里的旧名字读取时，返回 `status=renamed` 和当前名字，不当作卡片不存在。 |
 
 关键词仅用于只读查询与定位。写入仍按宿主确认的 ID 和修订执行，查询命中不创建写入授权。精确 ID 不存在时不回退为关键词搜索。每次查询和读取前后复查宿主授权。
 

@@ -8,6 +8,7 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.model.TestChatGateway
 import org.json.JSONObject
+import com.mindtravel.reduction.plugin.model.codex.CodexRole
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

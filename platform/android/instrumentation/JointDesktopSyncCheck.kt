@@ -78,7 +78,7 @@ internal fun checkJointDesktopSync(context: Context, args: Bundle): JSONObject {
         check(incoming.contentEquals(ByteArray(320137) { (it * 37 + 11).toByte() }))
 
         val renamed = "Renamed-$run"
-        check(cards.rename(desktopCard.value, renamed))
+        check(cards.rename(desktopCard.value, renamed).status == "renamed")
         val phoneCard = cards.create("Phone-$run", "<p>from-phone-$run</p>")
         val outgoing = ByteArray(210071) { (it * 19 + 7).toByte() }
         val phoneAttachment = cards.attach(phoneCard.value, "phone.bin", "application/octet-stream", outgoing.inputStream())

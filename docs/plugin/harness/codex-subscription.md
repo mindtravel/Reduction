@@ -2,6 +2,8 @@
 
 你在手机上说「让电脑改一处代码」。电脑先查选定的 Codex 是否用 ChatGPT 登录。若显示 API 密钥、未登录或检查失败，本次订阅模式就停在这里，现有账号不变。调度者和执行者都应在实际接单前检查各自选择的环境。Windows 的登录不能代替 WSL 的登录。
 
+Codex 的登录检查、程序查找、版本探测、隔离参数、会话和角色都收在 `plugin/model/codex` 插件里，经 PluginHost 清单注册为 `SubscriptionModelPlugin`。通用模型层和桌面宿主只通过这个接口读取安装、登录、模型和能力，不在源码里写 Codex 分支；`verifyPluginBoundaries` 的 BM15 检查会拒绝通用模块或宿主重新写回 Codex 标识。
+
 ## 登录检查
 
 ```mermaid
@@ -65,7 +67,7 @@ stateDiagram-v2
 
 在「常规」展开助手或执行者，在同一个下拉框选 DeepSeek、Codex 或其他模型。选 Codex 时用电脑上的订阅，隐藏 API 字段。选回 DeepSeek 时显示原来的地址和密钥。两个角色各选各的，点保存后生效。「插件 → Agent」只展示程序和承担的角色。
 
-同一订阅下的模型各占一项。选中后，下方显示本机的登录状态和能收发的内容。模型支持看图并不代表它能生成图片。电脑未能确认时显示「待确认」。切回 API 或换了地址后，旧订阅的登录状态和能力立即消失。
+同一订阅下的模型各占一项。选中后，下方显示本机的登录状态和能收发的内容。模型支持看图并不代表它能生成图片。电脑未能确认时显示「待确认」。找不到程序、未登录或版本太旧时，同一行显示不可用及插件报告的原因。切回 API 或换了地址后，旧订阅的登录状态和能力立即消失。
 
 在手机上，普通聊天所选服务与电脑任务分别显示。展开助手时，「电脑分配任务」只说明配对电脑用什么模型分配任务。展开执行者时，「电脑执行」说明工单实际使用的模型。这两行只读，失去连接或授权时隐藏，不改变手机的选择。
 
@@ -235,4 +237,4 @@ stateDiagram-v2
 
 协议依据仍是 App Server 0.177.4 的 `thread/start.dynamicTools`、服务端 `item/tool/call` 和 `DynamicToolCallResponse.contentItems`；0.178.0-alpha.5 的实际协议和只读核对已按上面的流程通过。收到任何未声明的内置工具或本机操作请求仍立即停止本轮，登录和密钥规则不变：启动进程时移除 `CODEX_API_KEY`、`OPENAI_API_KEY`、`OPENAI_BASE_URL`，只接受 `account/read` 的 `chatgpt`，运行中改用 API 密钥立即失败并退出。
 
-版本升级后要重新核对协议字段与功能列表。隔离测试覆盖：`./gradlew :plugin:model:support:test --tests '*Codex*'`，`./gradlew :app:desktop-superagent-host:test --tests '*Codex*'`，以及 `:plugin:model:support:verifyCodexSession`（核对本页常驻会话状态图与基准）。夹具覆盖 0.177 与 0.178 两种键集合、缺少必关项时拒绝启动、应关未关时失败，以及 `removed` 能力依据。
+版本升级后要重新核对协议字段与功能列表。Codex 专属代码和夹具都在 `plugin/model/codex`；隔离测试覆盖：`./gradlew :plugin:model:codex:test`，`./gradlew :app:desktop-superagent-host:test --tests '*Codex*'`，以及 `:plugin:model:codex:verifyCodexSession`（核对本页常驻会话状态图与基准）、`:plugin:model:codex:verifyModalities`（核对多模态状态图）。夹具覆盖 0.177 与 0.178 两种键集合、缺少必关项时拒绝启动、应关未关时失败，以及 `removed` 能力依据。

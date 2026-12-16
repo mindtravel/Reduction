@@ -12,3 +12,7 @@ val installedPlugins: Plugins get() = pluginHost.plugins
 /** The model vendors installed on this host. */
 val installedModelPlugins: List<com.mindtravel.reduction.runtime.model.ModelPlugin>
     get() = pluginHost.all(com.mindtravel.reduction.runtime.model.ModelPlugin::class.java)
+
+/** The subscription-backed local programs installed on this host. */
+val installedSubscriptionModelPlugins: List<com.mindtravel.reduction.runtime.model.SubscriptionModelPlugin>
+    get() = pluginHost.all(com.mindtravel.reduction.runtime.model.SubscriptionModelPlugin::class.java)

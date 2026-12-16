@@ -57,6 +57,8 @@ export const bridgeMethods = {
   cardWriteScope: ['string'],
   cardEditorSnapshot: ['string', 'string'],
   submitCardWrite: ['string', 'string'],
+  cardEditDiagnostic: ['boolean', 'string'],
+  renameCard: ['string', 'string'],
   undoCard: ['string', 'string'],
   resolveCardLink: ['string', 'string'],
   deleteCardFolder: ['string', 'string'],
