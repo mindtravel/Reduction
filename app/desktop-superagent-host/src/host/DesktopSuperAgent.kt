@@ -168,7 +168,12 @@ internal class DesktopSuperAgent(
     private val manager = DesktopWorkspaces(File(data, "native-runtime"), ::createHost,
         { SuperAgentSettings(sources = mapOf("assistant" to SourceInstance(true, emptyMap())),
             policy = PolicyConfig(sources = mapOf("assistant" to SourcePolicy(allowed = listOf(AllowedSender("person")))))) }, io,
-        { beta.stateDirectory })
+        { beta.stateDirectory }, { beta.workRoot },
+        { binding, stateDirectory, taskRoot, store ->
+            TaskWorkMigration(stateDirectory, data, taskRoot,
+                File(data, "native-runtime/task-work-migration.json"), binding.workspace.bindingId,
+                { message -> diagnostics.warning(message) }).run(store)
+        })
     /** One host-owned authorization sidecar per ticket; no second copy lives in the engine Ticket. */
     private val ticketGrants = TicketGrantStore(File(data, "native-runtime/ticket-grants.json"))
     /** The ticket's workspaces live beside its grant in the same host-owned sidecar pattern. */
@@ -179,7 +184,7 @@ internal class DesktopSuperAgent(
     /** Tickets created after this build started get a fresh allow-list; older ones keep the old gate. */
     private val grantsInstalledAt = java.time.Instant.now()
     private val workspaceAccessLock = Any()
-    private val workRoot = File(beta.stateDirectory, "work")
+    private val taskWorkRoot = File(beta.workRoot, "work")
     /** The authorization snapshot the native launcher already reconciled; null means it has not run. */
     private var reconciledWorkspaceAccess: List<WorkspaceAccess>? = null
 
@@ -428,7 +433,11 @@ internal class DesktopSuperAgent(
                     }
                     val primary = ticket?.let { ticketWorkspaces.read(it.id) }?.firstOrNull()
                         ?.let { name -> settings().agentDirectories.firstOrNull { it.projectId == name } }
-                    val protectedPaths = beta.protectedRoots(data, config)
+                    // The work root itself stays visible so a task can stat every parent; other
+                    // tasks' folders below it are masked for this command only.
+                    val siblingTasks = taskWorkRoot.listFiles()
+                        ?.filter { it.canonicalFile != root } ?: emptyList()
+                    val protectedPaths = (beta.protectedRoots(data, config) + siblingTasks).distinct()
                     desktopCommandAccess(emptyList(), root, protectedPaths,
                         stateRoot = File(execution.platform.configDir, "native-workspace"),
                         identityRoot = root,
@@ -652,16 +661,18 @@ internal class DesktopSuperAgent(
     }
     /** Settings changes wake work here, so a withdrawn folder is cleaned up before the next command. */
     private fun reconcileWorkspaceAccess(snapshot: AppSettings) = synchronized<Unit>(workspaceAccessLock) {
-        Files.createDirectories(workRoot.toPath())
-        require(workRoot.toPath().toRealPath() == workRoot.toPath()) { "任务草稿根目录不可用" }
+        Files.createDirectories(taskWorkRoot.toPath())
+        require(taskWorkRoot.toPath().toRealPath() == taskWorkRoot.toPath()) { "任务草稿根目录不可用" }
         val authorized = WorkspaceAccess.readAll(snapshot, execution.platform::localPath)
             .filterNot { it.root == beta.root.canonicalPath } +
-            WorkspaceAccess(workRoot.path, access = WorkspacePermission.WRITE, excluded = emptyList(), protectGit = true)
+            WorkspaceAccess(taskWorkRoot.path, access = WorkspacePermission.WRITE, excluded = emptyList(), protectGit = true)
         if (reconciledWorkspaceAccess == authorized) return@synchronized
         // A failed reconciliation may have changed the helper's denied roots.
         // Returning to the last successful configuration must run the check again.
         reconciledWorkspaceAccess = null
         val protectedPaths = beta.protectedRoots(data, config)
+        // The task work root is not an application private path; a task's own command masks the
+        // sibling task folders instead, so every parent of the task directory stays stat-able.
         runCatching {
             execution.platform.workspaceSandbox().reconcile(
                 authorized.map { AuthorizedRoot(File(it.root), it.access, it.protectGit) },

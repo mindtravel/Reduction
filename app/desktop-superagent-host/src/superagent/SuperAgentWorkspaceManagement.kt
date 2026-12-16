@@ -161,7 +161,7 @@ class SuperAgentWorkspaceManagement(
         }
         return JSONObject().put("revision",runtime.store.get("settings-revision") ?: 0).put("policyVersion",policyVersion(settings))
             .put("blocks",blocks).put("sources",JSONArray(sources))
-            .put("environment",JSONObject().put("root",settings.executor.directory.ifEmpty { File(runtime.config.stateDirectory,"work").path })
+            .put("environment",JSONObject().put("root",settings.executor.directory.ifEmpty { File(runtime.config.taskRoot,"work").path })
                 .put("variables",environmentDeclarations()))
     }
     /** Upstream executor declarations; values are only included when the native host actually supplied them. */

@@ -24,7 +24,7 @@ data class ApiResponse(val status: Int, val body: Any?, val headers: Map<String,
     "content-type" to "application/json; charset=utf-8", "cache-control" to "no-store", "x-content-type-options" to "nosniff")) {
     fun jsonText(): String = if(body==null) "" else PolicyJson.stringify(wire(body))
 }
-data class HttpMachine(val stateDir: String, val promptMaxChars: Int, val admissionContextMaxPages: Int, val admissionContextTimeoutMs: Long)
+data class HttpMachine(val stateDir: String, val promptMaxChars: Int, val admissionContextMaxPages: Int, val admissionContextTimeoutMs: Long, val taskRoot: String = stateDir)
 class ApiSetupError(val problem: NativeData, message: String): IllegalStateException(message)
 data class ApiIssue(val path: String, val message: String)
 class ApiValidationError(val issues: List<ApiIssue>): IllegalArgumentException("Invalid settings: "+issues.joinToString(", "){it.path})

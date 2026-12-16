@@ -49,7 +49,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 data class WorkspaceRuntimeConfig(val workspace:WorkspaceRef,val stateDirectory:File,
-    val initialSettings:SuperAgentSettings,val admissionContextTimeoutMs:Long=15_000,val admissionContextMaxPages:Int=5)
+    val initialSettings:SuperAgentSettings,val admissionContextTimeoutMs:Long=15_000,val admissionContextMaxPages:Int=5,
+    /** Base folder for task work directories, artifact drafts and command staging; defaults to the state folder. */
+    val taskRoot:File=stateDirectory, val prepare:((Store)->Unit)?=null)
 
 /** Reduction's model/tool, Source I/O, native capability and logging adapters. No alternative task scheduler. */
 interface WorkspaceRuntimeHost {
@@ -103,6 +105,7 @@ class WorkspaceRuntime private constructor(
     init {
         val cleanup=mutableListOf<()->Unit>({control.shutdownNow()})
         try {
+        config.prepare?.invoke(store)
         if(store.get("settings-revision")==null)store.saveSettings(config.initialSettings)
         masterId=store.get("master-id") as? String ?: ("orchestrator-"+key(lease.directory.path)).also {store.set("master-id",it)}
         sources=SourceRegistry(store::settings,board)
@@ -123,6 +126,7 @@ class WorkspaceRuntime private constructor(
             override val lifetime get()=runtime.lifetime
             override val health=board.claim("worker")
             override val stateDirectory=lease.directory.path
+            override val taskRoot=config.taskRoot.path
             override val directories=host.directories(runtime)
             override val background=host.background(runtime)
             override fun settings()=store.settings()

@@ -88,6 +88,7 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
     }
     if(!ticket.ended && ticket.worker?.turnStatus?.state==='failed' && ticket.worker.lastError?.message)
       item.append(node('p',ticket.worker.lastError.message,'chief-error'));
+    if(ticket.migrationFailure?.message)item.append(node('p',ticket.migrationFailure.message,'chief-error'));
     if(ticket.preview)item.append(node('p',ticket.preview));
     if(ticket.attention?.question)item.append(node('p',ticket.attention.question));
     const actions=node('div',undefined,'chief-actions');

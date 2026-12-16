@@ -72,7 +72,7 @@ class SuperAgentExecutionDirectories(
         fun checkDirectory(directory:String) {
             checkWorkspace()
             val configured=runtime.store.settings().executor.directory
-            val base=if(configured.isEmpty())File(runtime.config.stateDirectory,"work") else executionFile(configured)
+            val base=if(configured.isEmpty())File(runtime.config.taskRoot,"work") else executionFile(configured)
             if(configured.isNotEmpty()) {
                 require(base.canonicalFile.toPath().startsWith(root.toPath())) { "Worker root is outside this workspace" }
                 check(settings().agentDirectories.single{it.projectId==project}.writable) { "Worker root is not writable" }

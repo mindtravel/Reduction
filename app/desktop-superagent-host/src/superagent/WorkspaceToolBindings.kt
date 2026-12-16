@@ -209,7 +209,7 @@ internal class WorkspaceToolBindings(
                         started: (() -> Unit)? = null, trace: DiagnosticSpan? = null,
                         validation: (() -> Validation)? = null,
                         outcome: (ToolInvocation, ToolExecution, List<ToolCardSnapshot>, List<ChatImage>) -> Unit): SuperAgentWorkspaceTools {
-            val execution = if (main) File(runtime.config.stateDirectory, "orchestrator-work") else executionFile(info.directory)
+            val execution = if (main) File(runtime.config.taskRoot, "orchestrator-work") else executionFile(info.directory)
             Files.createDirectories(execution.toPath())
             val access = workspace()
             val artifactOwner = initial?.id ?: info.id

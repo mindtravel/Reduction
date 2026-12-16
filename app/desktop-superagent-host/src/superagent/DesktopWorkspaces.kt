@@ -4,6 +4,8 @@ package com.mindtravel.reduction.app.desktopsuperagent.superagent
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Receipt
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.app.desktopsuperagent.host.TaskWorkMigration
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeConfig
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.preview
@@ -38,7 +40,11 @@ class DesktopWorkspaces(
      * One binding's state directory. The default keeps the historical per-workspace layout; a
      * harness with one global runtime can pass one fixed directory instead.
      */
-    private val directoryFor:(String)->File = { identity -> File(File(stateRoot.canonicalFile,"superagent-workspaces"),identity) }
+    private val directoryFor:(String)->File = { identity -> File(File(stateRoot.canonicalFile,"superagent-workspaces"),identity) },
+    /** The base folder for task work directories, artifact drafts and staging; default follows the state directory. */
+    private val taskRootFor:(DesktopWorkspaceBinding)->File = { binding -> directoryFor(identity(binding)) },
+    /** Runs once before the runtime starts, after the store is open and before any ticket resumes. */
+    private val prepare:(DesktopWorkspaceBinding,File,File,Store)->Unit = { _,_,_,_-> }
 ) : AutoCloseable {
     private class Entry(val identity:String,val host:BoundWorkspaceHost,val opened:CompletableFuture<WorkspaceRuntime>,val token:Any)
     private val entries=mutableMapOf<String,Entry>()
@@ -86,8 +92,11 @@ class DesktopWorkspaces(
                         host.checkWorkspace(workspace)
                         Files.createDirectories(stateRoot.toPath())
                         val directory=stateDirectory(host.binding)
+                        val taskRoot=taskRootFor(host.binding).canonicalFile
+                        val bound=host.binding
                         Files.createDirectories(directory.toPath())
-                        WorkspaceRuntime.open(WorkspaceRuntimeConfig(workspace,directory,initialSettings(host.binding)),host)
+                        WorkspaceRuntime.open(WorkspaceRuntimeConfig(workspace,directory,initialSettings(bound),taskRoot=taskRoot,
+                            prepare={ store->prepare(bound,directory,taskRoot,store) }),host)
                     },io)
                     Entry(identity,host,opened,token).also { entries[workspace.id]=it;registered.complete(Unit) }
                 }
@@ -218,6 +227,11 @@ class DesktopWorkspaces(
                 .put("user_message",failure.optString("user_message"))
                 .put("detail_read","ticket/${ticket.id}/failure-detail"))
         }
+        (runtime.store.get(TaskWorkMigration.MIGRATION_FAILURE_PREFIX + ticket.id) as? JSONObject)
+            ?.takeIf { it.optString("status") == "failed" }?.let { failure->
+                card.put("migrationFailure",JSONObject().put("message",failure.optString("message"))
+                    .put("detail_read","ticket/${ticket.id}/migration-detail"))
+            }
         if(panel) {
             card.put("origin_trigger_id",ticket.origin.triggerId)
                 .put("inputs",JSONArray(ticket.inputs.map { inputLine(ticket,it,worker=true) }))
@@ -274,6 +288,8 @@ class DesktopWorkspaces(
                     "attention"->ticket.attention?.question.orEmpty()
                     "end-reason"->ticket.ended?.let{it.reason ?: it.outcome}.orEmpty()
                     "failure-detail"->HostFailures.read(runtime,ticket)?.optString("detail").orEmpty()
+                    "migration-detail"->((runtime.store.get(TaskWorkMigration.MIGRATION_FAILURE_PREFIX + ticket.id) as? JSONObject)
+                        ?.optString("detail").orEmpty())
                     else->throw IllegalArgumentException("Unknown ticket resource")
                 }
             }

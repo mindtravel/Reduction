@@ -30,7 +30,7 @@ fun mandateInstructions(mandate: Mandate): String = if (mandate.strength == "inf
         "internal to one module within the accepted rule scope. If it requires public-interface or behavior changes, new interaction, product " +
         "decisions or clarification, stop and report dropped; do not expand scope." else ""
 
-fun ticketExecution(ticket: Ticket, outcome: Outcome.Accept, settings: SuperAgentSettings, stateDir: String): Execution {
+fun ticketExecution(ticket: Ticket, outcome: Outcome.Accept, settings: SuperAgentSettings, taskRoot: String): Execution {
     val shortName = outcome.name ?: ""
     require(shortName.length <= 32 && Regex("[a-z]+(?:-[a-z0-9]+){0,3}").matches(shortName)) {
         "Use 1–4 short English words in lowercase kebab-case, at most 32 characters"
@@ -43,7 +43,7 @@ fun ticketExecution(ticket: Ticket, outcome: Outcome.Accept, settings: SuperAgen
     val precedence = if (rules.isNotEmpty()) "\nMatched rules; their procedure and communication instructions take precedence over the default acknowledgement and messaging policy for this ticket:$rules" else ""
     val assignment = if (ticket.mandate.strength == "inferred" && ruleIds != null)
         "Proactively accepted under ${ruleIds.joinToString(", ")}. Scope: ${outcome.scope}.$precedence$note" else note.trim()
-    val root = settings.executor.directory.ifEmpty { File(stateDir, "work").path }
+    val root = settings.executor.directory.ifEmpty { File(taskRoot, "work").path }
     return Execution(name, File(root, name).path, assignment)
 }
 internal const val ASSIGNMENT_CHARS = 1500
