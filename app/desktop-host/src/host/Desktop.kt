@@ -135,9 +135,20 @@ class Desktop(
     private val personalWorkspace = DesktopBetaWorkspace(data)
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
         AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), scope)
+    private var maintenanceThread: Thread? = null
     internal fun serverReady() {
         workspaceStartup.serverReady()
         relayTunnel?.start()
+        if (maintenanceThread == null) {
+            maintenanceThread = Thread({
+                runCatching { DesktopStartupTiming.measure("dataMaintenance") { dataMaintenance.cleanup() } }
+                    .onFailure { Logs.add("数据清理失败：" + (it.message ?: it.javaClass.simpleName)) }
+            }, "reduction-data-maintenance").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+                start()
+            }
+        }
     }
 
     internal fun setExitHandler(handler: () -> Unit) { exitHandler = handler }
@@ -224,6 +235,14 @@ class Desktop(
     private val scope = CoroutineScope(SupervisorJob() + main.asCoroutineDispatcher())
 
     private val page: PageLink = PageLink(playingId = { speech.playingId })
+    private val dataMaintenance = DataDirectoryMaintenance(data,
+        activePaths = {
+            listOf(
+                ".reduction-desktop.lock", "personal.sqlite3", "personal.sqlite3-wal", "personal.sqlite3-shm",
+                "personal.sqlite3-journal", "chat_history.json.context"
+            ).map { File(data, it).toPath().toAbsolutePath().normalize() }.toSet()
+        },
+        activeTraceIds = { diagnosticLog.activeTraceIds() })
     private val diagnosticLog = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
         build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
         recoveryExecutor = java.util.concurrent.Executor { task ->
@@ -426,6 +445,7 @@ class Desktop(
                 Logs.add("退出清理失败（$name）：${failure.message ?: failure.javaClass.simpleName}")
             }
         }
+        step("数据清理") { dataMaintenance.close() }
         step("对话") { chat.cancel() }
         step("卡片任务") { cardJobs.close() }
         step("录音") { captures.close() }
@@ -829,6 +849,14 @@ class Desktop(
         }
     }
 
+    internal fun dataUsage(): String = dataMaintenance.usage().toString()
+    internal fun cleanupDataNow(): String = dataMaintenance.cleanup().toString()
+    internal fun openExportsFolder(): Boolean {
+        val folder = File(data, "exports")
+        if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) return false
+        return runCatching { DesktopRuntime.platform.files.openFolder(folder); true }.getOrDefault(false)
+    }
+
     // ── the web server ──────────────────────────────────────────────────────
 
 
@@ -855,7 +883,10 @@ class Desktop(
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,
             modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText,
             captureTrace = { captures.submissionTrace(it) },
-            startupNotice = { startupNotice }
+            startupNotice = { startupNotice },
+            dataUsage = ::dataUsage,
+            cleanupDataNow = ::cleanupDataNow,
+            openExportsFolder = ::openExportsFolder
         )
     }
     private val http by lazy {

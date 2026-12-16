@@ -55,7 +55,10 @@ internal class DesktopBridge(
     private val modelSettingsConflict: (() -> String) -> String,
     private val resourceText: (String) -> String,
     private val captureTrace: (String) -> String? = { null },
-    private val startupNotice: () -> String? = { null }
+    private val startupNotice: () -> String? = { null },
+    private val dataUsage: () -> String = { "" },
+    private val cleanupDataNow: () -> String = { "" },
+    private val openExportsFolder: () -> Boolean = { false }
 ) {
     fun handle(exchange: HttpExchange, body: ByteArray) {
         val path = exchange.requestURI.path
@@ -190,6 +193,9 @@ internal class DesktopBridge(
         "clearAudioCache" -> speech.clearCache()
         "getAppInfo" -> "Reduction 电脑端 · %s · 朗读缓存 %.1f MB".format(desktopDisplayVersion(), speech.cacheSizeMb()) +
             (startupNotice()?.let { "\n" + it } ?: "")
+        "dataUsage" -> dataUsage()
+        "cleanupDataNow" -> cleanupDataNow()
+        "openExportsFolder" -> openExportsFolder()
         // Sound and microphone belong to this machine when it has them; the page asks before using its own.
         "nativeAudio" -> nativeAudio()
         "requestMicPermission" -> page.onMicPermission(true)
@@ -257,7 +263,8 @@ internal class DesktopBridge(
             "addCardSuggestion", "resolveCardSuggestion", "speak", "stopSpeaking",
             "attachCardFile", "attachTextFile", "stageCardAttachment",
             "saveCardPage", "exportCard", "floatCard", "setMemoDone",
-            "checkUpdate", "installUpdate", "importCard", "showCardSource", "setWakeWordEnabled"
+            "checkUpdate", "installUpdate", "importCard", "showCardSource", "setWakeWordEnabled",
+            "cleanupDataNow", "openExportsFolder"
         )
 
     }

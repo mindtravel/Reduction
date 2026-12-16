@@ -126,6 +126,24 @@
         <div class="catalog-actions"><select id="skinSelect" aria-describedby="skinStatus"></select></div>
         <small id="skinStatus" role="status" hidden></small>
       </section>
+      <fieldset class="settings-group" data-platform="desktop" id="dataUsageSettings">
+        <legend>数据占用</legend>
+        <dl class="data-usage-list" id="dataUsageList">
+          <div><dt>库</dt><dd id="dataUsageLibrary">—</dd></div>
+          <div><dt>历史</dt><dd id="dataUsageHistory">—</dd></div>
+          <div><dt>诊断</dt><dd id="dataUsageDiagnostics">—</dd></div>
+          <div><dt>任务工作目录</dt><dd id="dataUsageWork">—</dd></div>
+          <div><dt>导出</dt><dd id="dataUsageExports">—</dd></div>
+          <div><dt>待删除</dt><dd id="dataUsageRetired">—</dd></div>
+        </dl>
+        <p class="settings-help" id="dataUsageLastCleanup">上次清理：尚未清理</p>
+        <p class="settings-help" id="dataUsageWorkNote" hidden></p>
+        <div class="settings-actions">
+          <button type="button" class="secondary-btn" id="cleanupDataNow">现在清理</button>
+          <button type="button" class="secondary-btn" id="openExportsFolder">打开导出文件夹</button>
+        </div>
+        <p class="settings-help" id="cleanupDataStatus" role="status" aria-live="polite"></p>
+      </fieldset>
       <fieldset class="settings-group" data-platform="desktop">
         <legend>退出</legend>
         <div class="settings-actions">

@@ -508,6 +508,9 @@ class DiagnosticLog private constructor(
         }
         return JSONObject().put("sha256", hash).put("bytes", bytes.size).put("traceId", traceId)
     }
+    /** Traces this process is still appending to; maintenance never moves their directories. */
+    fun activeTraceIds(): Set<String> = synchronized(lock) { segments.keys.toSet() }
+
     fun status(): JSONObject = synchronized(lock) {
         space()
         JSONObject().put("schemaVersion", VERSION).put("directory", directory.absolutePath).put("storageDirectory", storageDirectory.absolutePath)
