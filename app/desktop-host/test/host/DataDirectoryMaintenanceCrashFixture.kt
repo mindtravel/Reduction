@@ -9,7 +9,8 @@ object DataDirectoryMaintenanceCrashFixture {
         val now = args[1].toLong()
         var moves = 0
         val lease = DataDirectoryLock.acquire(data)
-        val maintenance = DataDirectoryMaintenance(data, clock = { now }, libraryOpened = { true }, lease = lease, onMoved = {
+        val maintenance = DataDirectoryMaintenance(data, clock = { now }, libraryOpened = { true }, lease = lease,
+            unfinishedTraceIds = { emptySet() }, onMoved = {
             moves++
             if (moves >= 1) Runtime.getRuntime().halt(77)
         })

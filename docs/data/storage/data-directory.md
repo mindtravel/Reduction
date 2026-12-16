@@ -16,7 +16,7 @@ Reduction 把运行数据放在一个数据目录里。旧版本留下的文件�
 | 本机上下文检查点 | `chat_history.json.context` | HistoryRepository / ContextCheckpoint | 是，本机模型上下文 | 不自动清理 | 历史 |
 | 卡片历史 | `card-history.git/`、`card-history-empty/` | CardVersionStore | 是，卡片历史读写 | 另任务处理，本任务不清理 | 历史 |
 | 私有操作日志与录音 | `personal-log/` | PersonalLog | 是，用户私有日志 | 不自动清理；清空聊天记录只删除消息行 | 库 |
-| 诊断 | `diagnostics/v1/`、`diagnostics/v2/traces/`、`diagnostics/v2/reports/`、`diagnostics/v2/evidence/` | DiagnosticLog（v1 历史只读，新记录写 v2） | 是，诊断查询与核验 | `v1` 原件和 `v2/evidence` 不动；`v2/traces` 与同名 `v2/reports` 按目录时间滚动：超过 14 天或总量超过 500 MB 时从最旧的 trace 开始移入 `retired/`，30 天后删除；正在写的 trace 不碰；单次最多检查 500 个 trace，其余下次继续 | 诊断 |
+| 诊断 | `diagnostics/v1/`、`diagnostics/v2/traces/`、`diagnostics/v2/reports/`、`diagnostics/v2/evidence/` | DiagnosticLog（v1 历史只读，新记录写 v2） | 是，诊断查询与核验 | `v1` 原件和 `v2/evidence` 不动；`v2/traces` 与同名 `v2/reports` 按目录时间滚动：超过 14 天或总量超过 500 MB 时从最旧的 trace 开始移入 `retired/`，30 天后删除；正在写的 trace 不碰；属于还没结束的任务或对话的 trace 也不碰——主程序内存里没有 trace 与任务的对应关系时按「说不清」处理，整轮不清 trace；单次最多检查 500 个 trace，其余下次继续 | 诊断 |
 | 导出文件 | `exports/` | CardFileOperations / CardFiles | 是，用户成果 | 不自动删除；设置页显示占用并提供「打开文件夹」 | 导出 |
 | 导出暂存 | `.card-export-*` | CardFileOperations 导出期间的暂存目录 | 仅导出期间使用 | 导出结束后自行删除，本模块不碰 | 导出 |
 | 朗读缓存 | `tts_cache/` | TtsCache | 是，朗读缓存 | 自带上限 50 MB，超过时清到 40 MB；本模块不碰 | 库 |

@@ -247,7 +247,15 @@ class Desktop(
         },
         activeTraceIds = { diagnosticLog.activeTraceIds() },
         libraryOpened = { libraryHealth.isOpen },
-        lease = dataLock)
+        lease = dataLock,
+        // The host has no trace-to-task map, so any unfinished work means "cannot say": no trace
+        // is cleaned while it runs.
+        unfinishedTraceIds = {
+            val busy = conversation.isBusy() ||
+                (workspacesOwner.currentOrNull()?.pendingWork()?.length() ?: 0) > 0 ||
+                captures.holders().length() > 0
+            if (busy) null else emptySet()
+        })
     private val diagnosticLog = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
         build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
         recoveryExecutor = java.util.concurrent.Executor { task ->

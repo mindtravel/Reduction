@@ -69,6 +69,11 @@ class DataDirectoryMaintenance(
      * second holder; without a valid lease it runs nothing at all.
      */
     private val lease: DataDirectoryLock?,
+    /**
+     * Traces that belong to a task or conversation that has not ended, from the host's in-memory
+     * state. Null means the host cannot say, and then no trace is cleaned.
+     */
+    private val unfinishedTraceIds: () -> Set<String>?,
     private val onMoved: (String) -> Unit = {},
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
@@ -337,6 +342,12 @@ class DataDirectoryMaintenance(
         val tracesRoot = safeCandidate(root, tracesRelative.dropLast(1)) ?: return
         if (!Files.isDirectory(tracesRoot, NOFOLLOW_LINKS) || Files.isSymbolicLink(tracesRoot)) return
         val reportsRoot = reportsRelative?.let { safeCandidate(root, it.dropLast(1)) }
+        // A trace of an unfinished task or conversation is never touched; when the host cannot say
+        // which traces those are, nothing here is cleaned.
+        val unfinished = unfinishedTraceIds() ?: run {
+            skip("diagnostics-trace", "unfinished_unknown", 1)
+            return
+        }
         val activeIds = activeTraceIds()
         val active = activePaths().map { it.toAbsolutePath().normalize() }.toSet()
         val traceDirectories = runCatching { Files.newDirectoryStream(tracesRoot).use { it.toList() } }.getOrDefault(emptyList())
@@ -356,7 +367,7 @@ class DataDirectoryMaintenance(
             val newest = newestModified(directory)
             val traceId = directory.fileName.toString()
             val reportDirectory = reportsRoot?.resolve(traceId)?.takeIf { Files.isDirectory(it, NOFOLLOW_LINKS) && !Files.isSymbolicLink(it) }
-            val isActive = traceId in activeIds || active.any { directory == it || directory.startsWith(it) || it.startsWith(directory) }
+            val isActive = traceId in activeIds || traceId in unfinished || active.any { directory == it || directory.startsWith(it) || it.startsWith(directory) }
             if (isActive) {
                 skip("diagnostics-trace", "active", 1)
                 continue
