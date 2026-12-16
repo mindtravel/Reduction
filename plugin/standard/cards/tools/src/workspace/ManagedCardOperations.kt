@@ -256,8 +256,9 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
         cards.cardTransaction { verify(request,target(request,lifecycleReceipt(operationId))) }
     }
 
-    fun execute(request: ManagedCardRequest, operationId: String, checkActive: () -> Unit = {}): ToolExecution =
-        cards.withChangeSource(CardChangeSource.assistant(taskTitle())) {
+    fun execute(request: ManagedCardRequest, operationId: String, checkActive: () -> Unit = {}): ToolExecution {
+        val changeSource = CardChangeSource.assistant(taskTitle())
+        return cards.withChangeSource(changeSource) {
         var firstCommit = false
         val (receipt, source) = try {
             cards.cardTransaction {
@@ -276,12 +277,14 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                 policy.requireBinding()
                 verify(request,target)
                 firstCommit = previous == null
+                cards.recordChangeSource(listOf(receipt.cardId.value), changeSource)
                 receipt to target.path
             }
         } catch (e: CardLifecycleException) { throw ToolProblem(e.code,e.message.orEmpty()) }
         if (firstCommit) runCatching { cards.notifyChanges(listOf(receipt.cardId.value)) }
         ToolExecution(receipt.proof(source).toString(),receipts=listOf(
             ToolReceipt("card_action",receipt.cardId.value,operationId,CardOperationProof(receipt,source))))
+        }
     }
 }
 

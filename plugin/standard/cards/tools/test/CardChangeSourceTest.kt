@@ -96,6 +96,44 @@ class CardChangeSourceTest {
         } finally { f.close() }
     }
 
+    @Test fun assistantGeneratedCardAndRenameAndMoveFolderCarryTaskTitle() {
+        val title = "整理这次旅行资料和照片并制作一张完整的回顾卡片"
+        val short = title.codePoints().limit(20).toArray().let { String(it, 0, it.size) }
+        val f = Fixture(title)
+        try {
+            val events = mutableListOf<String>()
+            f.cards.onChange = { events += it }
+            f.cards.withChangeSource(CardChangeSource.assistant(title)) {
+                f.cards.writeProgramCard("程序/卡片", "<p>生成</p>", "生成内容")
+            }
+            val generated = JSONObject(events.last()).getJSONObject("程序/卡片").getJSONObject("source")
+            assertEquals("assistant", generated.getString("kind"))
+            assertEquals(short, generated.getString("label"))
+
+            val id = f.cards.create("卡片", body).value
+            val revision = f.cards.lifecycleRevision(id)
+            events.clear()
+            f.cards.withChangeSource(CardChangeSource.assistant(title)) {
+                f.tool.execute(JSONObject().put("card", id)
+                    .put("do", JSONObject().put("rename", "新名字").put("revision", revision)).toString())
+            }
+            val renamed = JSONObject(events.last()).getJSONObject(id).getJSONObject("source")
+            assertEquals("assistant", renamed.getString("kind"))
+            assertEquals(short, renamed.getString("label"))
+
+            val movedRevision = f.cards.lifecycleRevision(id)
+            events.clear()
+            f.cards.withChangeSource(CardChangeSource.assistant(title)) {
+                f.tool.execute(JSONObject().put("card", id)
+                    .put("do", JSONObject().put("moveFolder", "文件夹").put("revision", movedRevision)).toString())
+            }
+            val moved = JSONObject(events.last()).getJSONObject(id).getJSONObject("source")
+            assertEquals("assistant", moved.getString("kind"))
+            assertEquals(short, moved.getString("label"))
+            assertEquals("文件夹/新名字", f.cards.pathOf(id))
+        } finally { f.close() }
+    }
+
     @Test fun importToolWriteCarriesImportKindWithoutLabel() {
         val f = Fixture()
         try {
