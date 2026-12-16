@@ -50,12 +50,14 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
 
     fun accept(request: JSONObject): Result {
         val sharesModels = request.has("modelSettings")
-        PersonalWire.fields(request, *if (sharesModels)
-            arrayOf("protocol", "peer", "device", "sequence", "ack", "base", "snapshot", "modelSettings", "modelBase")
-            else arrayOf("protocol", "peer", "device", "sequence", "ack", "base", "snapshot"))
+        PersonalWire.fieldsAllowing(request, setOf("device"), *if (sharesModels)
+            arrayOf("protocol", "peer", "sequence", "ack", "base", "snapshot", "modelSettings", "modelBase")
+            else arrayOf("protocol", "peer", "sequence", "ack", "base", "snapshot"))
         require(request.get("protocol") == PersonalWire.PROTOCOL) { "请升级两端 Reduction" }
         val peer = BlobHash(request.get("peer") as String).value
-        val incomingDevice = request.get("device") as String
+        val incomingDevice = if (request.has("device"))
+            request.get("device") as? String ?: throw IllegalArgumentException("Invalid device name")
+        else ""
         val sequence = request.getLong("sequence")
         val ack = request.getLong("ack")
         require(ack >= 0 && sequence > ack)
@@ -85,8 +87,7 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
                 setMeta("sync.lastPhone", PersonalBaseline.from(incoming).encode().toString())
                 merged
             }
-            val changedCards = (current.cards.keys + result.cards.keys)
-                .filter { current.cards[it] != result.cards[it] }.map { it.value }
+            val changedCards = cardsFromPeer(current, result)
             val resultModels = if (currentModels == null || sequence == previous) currentModels else {
                 val modelBase = if (previous > ack)
                     ModelSettingsSync.baseline(meta(ModelSettingsSync.LAST_PHONE)?.let(::JSONObject) ?: JSONObject())
@@ -106,11 +107,14 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
     }
 
     fun finish(pending: Pending, response: JSONObject, stillPaired: () -> Boolean): Applied {
-        PersonalWire.fields(response, *if (pending.models != null)
-            arrayOf("protocol", "peer", "device", "sequence", "snapshot", "modelSettings")
-            else arrayOf("protocol", "peer", "device", "sequence", "snapshot"))
+        PersonalWire.fieldsAllowing(response, setOf("device"), *if (pending.models != null)
+            arrayOf("protocol", "peer", "sequence", "snapshot", "modelSettings")
+            else arrayOf("protocol", "peer", "sequence", "snapshot"))
         require(response.get("protocol") == PersonalWire.PROTOCOL && response.get("peer") == pending.request.get("peer")
             && response.getLong("sequence") == pending.sequence) { "个人库回执与请求不匹配" }
+        val remoteDevice = if (response.has("device"))
+            response.get("device") as? String ?: throw IllegalArgumentException("Invalid device name")
+        else ""
         val remote = PersonalWire.decodeCatalog(response.getJSONObject("snapshot"))
         require(remote.libraryId == pending.sent.libraryId)
         val remoteModels = if (pending.models != null) ModelSettingsState.decode(response.getJSONObject("modelSettings")) else null
@@ -126,8 +130,7 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
             val merged = if (current == pending.sent) remote else
                 PersonalMerge.mergeCatalog(PersonalBaseline.from(pending.sent), current, remote, otherIsPromptAuthority = true)
             replaceCatalog(merged)
-            val changedCards = (current.cards.keys + merged.cards.keys)
-                .filter { current.cards[it] != merged.cards[it] }.map { it.value }
+            val changedCards = cardsFromPeer(current, merged)
             val currentModels = modelSettings.forSync()
             require((pending.models != null) == (currentModels != null)) { "模型配置同步状态已变化" }
             val mergedModels = if (currentModels == null) null else
@@ -142,7 +145,17 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
             require(stillPaired()) { "提交时配对电脑已变化" }
             Applied(current != merged || currentModels != mergedModels, merged != remote || mergedModels != remoteModels,
                 merged.conflicts.filterKeys { it !in current.conflicts }.values.toList(),
-                changedCards, response.get("device") as String)
+                changedCards, remoteDevice)
         }
+    }
+
+    /** Cards whose new content actually came from the peer; conflict artifacts stay unattributed. */
+    private fun cardsFromPeer(before: PersonalSnapshot, after: PersonalSnapshot): List<String> {
+        val conflictCards = after.conflicts.values
+            .flatMap { listOfNotNull(it.entityId, it.copyId) }.toSet()
+        return (before.cards.keys + after.cards.keys)
+            .filter { before.cards[it] != after.cards[it] }
+            .map { it.value }
+            .filterNot { it in conflictCards }
     }
 }

@@ -247,6 +247,54 @@ class SyncExchangeTest {
         assertEquals("desktop edit", phone.card(desktopCard)?.document)
     }
 
+    @Test fun oldPhoneWithoutDeviceFieldStillSyncsToNewDesktop() {
+        val id = CardId.new()
+        phone.transaction { put(Card(id, "旧手机卡", document = "from old phone")) }
+        val pending = PersonalExchange(phone, "我的手机").begin(desktop.libraryId, pairing.identity, peer)
+        val oldRequest = JSONObject(pending.request.toString()); oldRequest.remove("device")
+        val accepted = PersonalExchange(desktop, "书房电脑").accept(oldRequest)
+        assertEquals("", accepted.device)
+        assertTrue(id.value in accepted.cards)
+        assertEquals("from old phone", desktop.card(id)?.document)
+    }
+
+    @Test fun oldDesktopWithoutDeviceFieldStillSyncsToNewPhone() {
+        val id = CardId.new()
+        desktop.transaction { put(Card(id, "旧电脑卡", document = "from old desktop")) }
+        val pending = PersonalExchange(phone, "我的手机").begin(desktop.libraryId, pairing.identity, peer)
+        val accepted = PersonalExchange(desktop, "书房电脑").accept(pending.request)
+        val oldResponse = JSONObject(accepted.payload.toString()); oldResponse.remove("device")
+        val applied = PersonalExchange(phone, "我的手机").finish(pending, oldResponse) { true }
+        assertEquals("", applied.device)
+        assertTrue(id.value in applied.cards)
+        assertEquals("from old desktop", phone.card(id)?.document)
+    }
+
+    @Test fun conflictCardsAndLocalChangesAreNotAttributedToThePeer() {
+        val conflict = CardId.new()
+        val remote = CardId.new()
+        val local = CardId.new()
+        phone.transaction {
+            put(Card(conflict, "同一张", document = "base"))
+            put(Card(remote, "只改远程", document = "base"))
+        }
+        roundTrip()
+        phone.transaction {
+            put(card(conflict)!!.copy(document = "phone edit"))
+            put(card(remote)!!.copy(document = "phone edit"))
+        }
+        desktop.transaction {
+            put(card(conflict)!!.copy(document = "desktop edit"))
+            put(Card(local, "只在电脑改", document = "local edit"))
+        }
+        val pending = PersonalExchange(phone, "我的手机").begin(desktop.libraryId, pairing.identity, peer)
+        val accepted = PersonalExchange(desktop, "书房电脑").accept(pending.request)
+        assertTrue(remote.value in accepted.cards)
+        assertFalse(conflict.value in accepted.cards)
+        assertFalse(local.value in accepted.cards)
+        for (entry in accepted.conflicts) entry.copyId?.let { assertFalse(it in accepted.cards) }
+    }
+
     @Test fun mismatchedIdentityAndStaleReplyCannotChangeTheClientsStore() {
         roundTrip()
         val pending = begin()
