@@ -1,11 +1,11 @@
-import {existsSync, readFileSync, unlinkSync} from 'node:fs';
-import {dirname, join} from 'node:path';
+import {accessSync, constants, existsSync, readFileSync, statSync, unlinkSync} from 'node:fs';
+import {dirname, isAbsolute, join} from 'node:path';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {Worker} from 'node:worker_threads';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
-import {getDefaultEnvironment} from '@modelcontextprotocol/sdk/client/stdio.js';
+import {getDefaultEnvironment, StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {contentPictures} from './media.mjs';
 const adapters = new Map();
@@ -48,6 +48,7 @@ function workerTransport(home, launch) {
   return {transport, dispose: () => worker.terminate()};
 }
 class MissingKey extends Error {}
+class NotInstalled extends Error {}
 
 function resolveKey(server) {
   const rule = server.key;
@@ -94,6 +95,17 @@ async function openSession(server, context) {
     if (key && !key.header) throw Error('http key must be a request header');
     return httpTransport(launch.url, key ? {[key.header.name]: key.header.value} : {});
   }
+  if (launch.type === 'stdio') {
+    if (key && !key.environment) throw Error('stdio key must be an environment variable');
+    const executable = isAbsolute(launch.file || '') ? launch.file : join(context.home, launch.file || '');
+    try { if (!statSync(executable).isFile()) throw Error(); accessSync(executable, constants.X_OK); }
+    catch { throw new NotInstalled(); }
+    const env = environment(server, launch);
+    if (key?.environment) env[key.environment.name] = key.environment.value;
+    const transport = new StdioClientTransport({command: executable, args: launch.arguments || [], cwd: context.home, env, stderr: 'pipe'});
+    transport.stderr?.resume?.();
+    return {transport, dispose: () => transport.close()};
+  }
   throw Error('unknown launch');
 }
 async function connect(server, context) {
@@ -105,10 +117,11 @@ async function connect(server, context) {
     do { const page = await client.listTools({cursor}, options);
       available.push(...page.tools.filter(tool => server.methods.includes(tool.name))); cursor = page.nextCursor;
     } while (cursor && !options.signal.aborted);
-    return {client, session, available, options};
+    return {client, session, available};
   } catch (error) {
     if (session?.transport?.sessionId) await session.transport.terminateSession().catch(() => {});
-    await client.close().catch(() => {}); await session?.dispose?.(); throw error;
+    await client.close().catch(() => {}); await session?.dispose?.();
+    throw server.launch?.type === 'stdio' ? new NotInstalled() : error;
   }
 }
 async function close(session) {
@@ -147,18 +160,24 @@ async function queryResult(request, config, cache) {
     events.push('M01'); failure = 'M05';
     const modelArgs = {...(server.defaults?.[request.method] || {}), ...(request.arguments || {})}, args = {...modelArgs};
     for (const key of server.localArguments?.[request.method] || []) delete args[key];
-    const result = await connected.client.callTool({name: request.method, arguments: args}, undefined, connected.options);
+    const result = await connected.client.callTool({name: request.method, arguments: args}, undefined,
+      {timeout: 60000, signal: AbortSignal.timeout(60000)});
     const selected = server.adapter ? await adapter(server.adapter) : null;
     let output = {pictures: contentPictures(result.content), textSuffix: ''};
     if (selected?.result) output = await selected.result({server, declaration: server, method: request.method, arguments: modelArgs, content: result.content || [], context: contextOf(config, server)});
     let text = (result.content || []).filter(item => item.type === 'text').map(item => item.text).join('\n');
     const pictures = output.pictures || [];
+    if (server.includeStructured && result.structuredContent !== undefined) {
+      const structured = JSON.stringify(result.structuredContent);
+      if (structured && structured !== '{}' && structured !== 'null') text += (text ? '\n' : '') + structured;
+    }
     if (result.isError || (!text && pictures.length === 0)) throw Error('empty result');
     text = text.slice(0, 32000) + (text.length > 32000 ? '\n[内容已截断]' : '') + (output.textSuffix || '');
     events.push('M02');
     return {code: 0, value: {ok: true, events, text, pictures}};
   } catch (error) {
     if (error instanceof MissingKey) return {code: 1, value: {ok: false, events: [...events, 'M06'], code: 'M06'}};
+    if (error instanceof NotInstalled) return {code: 1, value: {ok: false, events: [...events, 'M07'], code: 'M07'}};
     return {code: 1, value: {ok: false, events: [...events, failure], code: failure}};
   }
 }
@@ -175,6 +194,7 @@ async function listResult(request, config, cache) {
     return {code: 0, value: {ok: true, tools: connected.available.map(({name, inputSchema, annotations}) =>
       ({name, inputSchema, annotations: annotations || {}}))}};
   } catch (error) {
+    if (error instanceof NotInstalled) return {code: 1, value: {ok: false, code: 'M07'}};
     return {code: 1, value: {ok: false, code: error instanceof MissingKey ? 'M06' : 'M04'}};
   }
 }

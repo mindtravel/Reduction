@@ -26,8 +26,8 @@ try {
       observer.observe(document,{childList:true});
     });
     const plugins = (await (await fetch(preview.origin+'/plugins/tool-catalog.json')).json())
-      .map(item=>({...item,enabled:true,installed:true,kind:'tool',mcp:Boolean(item.mcp),
-        accountMode:item.id==='mcp-rss'?'connection':item.mcp&&item.id!=='mcp-demo'?'login':''}));
+      .map(item=>({...item,enabled:item.id!=='mcp-cua',installed:true,kind:'tool',mcp:Boolean(item.mcp),
+        accountMode:item.id==='mcp-rss'?'connection':['mcp-xhs','mcp-outlook'].includes(item.id)?'login':''}));
     plugins.push({id:'tailscale',kind:'device',enabled:true,name:'Tailscale',mark:'TS',description:'fixture'});
     const privacy = (await (await fetch(preview.origin+'/plugins/privacy-catalog.json')).json())
       .map((item, index)=>({...item,kind:'privacy',enabled:index===0}));
@@ -73,7 +73,7 @@ try {
   const tools = page.locator('#toolPlugins');
   const ids = await page.locator('#toolPlugins [data-tool-plugin]').evaluateAll(rows=>rows.map(r=>r.dataset.toolPlugin));
   assert.equal(new Set(ids).size,ids.length,location('PC01'));
-  assert.equal(await tools.locator('.catalog-actions a.catalog-tag[data-mcp]').count(),4,location('PC01'));
+  assert.equal(await tools.locator('.catalog-actions a.catalog-tag[data-mcp]').count(),5,location('PC01'));
   const xhs = tools.locator('[data-tool-plugin="mcp-xhs"]');
   assert.equal(await xhs.locator('[role=switch]').count(),0,location('PC01'));
   const link = xhs.locator('.catalog-actions a');
@@ -116,6 +116,13 @@ try {
     });
     assert.equal(style.border,'solid',location('PC01'));
     await page.click('input[name="pluginGroup"][value="tools"]');
+    const computerUse = page.locator('[data-exclusive-group="computer-use"]');
+    await computerUse.waitFor({state:'visible'});
+    assert.equal(await computerUse.locator('input[type=radio]').count(),1,location('PC01'));
+    assert.equal(await computerUse.locator('input[type=radio]:checked').count(),0,location('PC01'));
+    await computerUse.locator('input[value="mcp-cua"]').check();
+    await page.waitForFunction(()=>document.querySelector('[data-exclusive-group="computer-use"] input[value="mcp-cua"]')?.checked);
+    assert.equal(await computerUse.locator('input[type=radio]:checked').count(),1,location('PC01'));
     const keyed = tools.locator('[data-tool-plugin="mcp-keyed"]');
     await keyed.locator('.mcp-key-status').filter({hasText:'需要填写密钥'}).waitFor();
     await keyed.locator('summary').click();

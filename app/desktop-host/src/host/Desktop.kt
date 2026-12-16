@@ -166,7 +166,7 @@ class Desktop(
     private val apiCredentialCipher by lazy { DesktopSettingsKey.locked(configDir.toPath(), DesktopSettingsKey::read) }
     private val integrationConfig = IntegrationConfig(File(configDir,"integrations.json"), { apiCredentialCipher.seal(it) }, { apiCredentialCipher.open(it) })
     private val toolPlugins = ToolPlugins(configDir, DesktopMcp.windows(data, { company.workspaceSandbox() }) { title, message, callback ->
-        requestToolApproval(title, message, callback)
+        requestToolApproval(title, message) { allowed -> callback(if (allowed) McpApproval.ALLOW else McpApproval.DENY) }
     },
         com.mindtravel.reduction.app.desktopcommon.host.DesktopSearch(integrationConfig) { settings.load() }) {
         val connection=integrationConfig.localApi("mika")

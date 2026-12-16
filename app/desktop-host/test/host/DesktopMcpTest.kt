@@ -171,7 +171,6 @@ class DesktopMcpTest {
     private fun tool(name: String, method: String, description: String = "", risk: String? = null,
                      idempotent: Boolean? = null): JSONObject {
         val item = JSONObject().put("method", method).put("description", description)
-            .put("inputs", JSONObject().put("note", "内容"))
         if (risk != null) item.put("risk", risk)
         if (idempotent != null) item.put("idempotent", idempotent)
         return item
@@ -179,7 +178,7 @@ class DesktopMcpTest {
 
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
-                        approval: ((String, String, (Boolean) -> Unit) -> Unit)? = null): FakeMcp {
+                        approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -202,7 +201,8 @@ const tools = [
   {name:'write_note', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:false, destructiveHint:false, idempotentHint:false}},
   {name:'delete_note', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{destructiveHint:true}},
   {name:'bare_tool', inputSchema:{type:'object',properties:{note:{type:'string'}}}},
-  {name:'slow', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:true}}
+  {name:'slow', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:true}},
+  {name:'rich_tool', inputSchema:{type:'object', additionalProperties:false, properties:{flag:{type:'boolean'}, amount:{type:'number'}, tags:{type:'array', items:{type:'string'}}, target:{type:'object', additionalProperties:false, properties:{name:{type:'string'}, count:{type:'integer'}}, required:['name']}, mode:{type:'string', enum:['one','two']}}, required:['flag','amount','tags','target','mode']}, annotations:{readOnlyHint:true, idempotentHint:true}}
 ];
 function record(value) { appendFileSync(log, JSON.stringify(value) + '\n'); }
 function write(value) { process.stdout.write(JSON.stringify(value) + '\n'); }
@@ -246,6 +246,10 @@ function session() {
       if (request.method === 'slow') return;
       calls++;
       record({kind:'query', method:request.method, arguments:request.arguments, pid:process.pid, child:child.pid, calls});
+      if (request.method === 'rich_tool' && request.arguments?.target?.name === 'explode') {
+        write({id, ok:false, code:'M05'});
+        return;
+      }
       write({id, ok:true, events:['M01','M02'], text:'done:' + request.method + ':' + JSON.stringify(request.arguments || {}) + ':' + child.pid + ':' + calls, pictures:[]});
       return;
     }
@@ -264,18 +268,23 @@ if (process.argv.includes('--session')) session(); else oneShot();
             .put("id", "mcp-fake").put("kind", "tool").put("name", "Fake").put("mark", "F")
             .put("description", "fake mcp service")
             .put("tools", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool")
-                .put("read_override").put("slow_tool"))
+                .put("read_override").put("slow_tool").put("rich_tool"))
             .put("mcp", JSONObject()
                 .put("read_note", tool("read_note", "read_note", "读取内容"))
-                .put("write_note", tool("write_note", "write_note", "写入内容"))
+                .put("write_note", tool("write_note", "write_note", "写入内容").apply { if (mayCommit) put("mayCommit", true) })
                 .put("delete_note", tool("delete_note", "delete_note", "删除内容"))
                 .put("bare_tool", tool("bare_tool", "bare_tool", "没有声明"))
                 .put("read_override", tool("read_override", "write_note", "清单覆盖为只读", "read", true))
-                .put("slow_tool", tool("slow_tool", "slow", "不会回应")))
+                .put("slow_tool", tool("slow_tool", "slow", "不会回应"))
+                .put("rich_tool", tool("rich_tool", "rich_tool", "完整参数", "read", true)))
             .put("mcpServer", JSONObject()
-                .put("methods", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool").put("slow"))
+                .put("methods", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool").put("slow").put("rich_tool"))
                 .put("defaults", JSONObject())
-                .put("launch", JSONObject().put("type", "http").put("url", "http://127.0.0.1:1/mcp")))
+                .put("launch", JSONObject().put("type", "http").put("url", "http://127.0.0.1:1/mcp"))
+                .apply {
+                    if (consentScope != null) put("consentScope", consentScope)
+                    if (cleanupTool != null) put("cleanupTool", cleanupTool)
+                })
         val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft,
             approval = approval, approvalTimeoutMillis = approvalTimeoutMillis,
             queryTimeoutMillis = queryTimeoutMillis, closeTimeoutMillis = closeTimeoutMillis)
@@ -284,6 +293,46 @@ if (process.argv.includes('--session')) session(); else oneShot();
     }
 
     private fun alive(pid: Long): Boolean = ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
+
+    @Test fun mcpSchemasPassThroughAndAreValidatedAsDeclared() {
+        val fake = fakeMcp()
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        val rich = tools.getValue("rich_tool")
+        val expected = JSONObject("""
+            {"type":"object","additionalProperties":false,"properties":{
+              "flag":{"type":"boolean"},"amount":{"type":"number"},
+              "tags":{"type":"array","items":{"type":"string"}},
+              "target":{"type":"object","additionalProperties":false,
+                "properties":{"name":{"type":"string"},"count":{"type":"integer"}},"required":["name"]},
+              "mode":{"type":"string","enum":["one","two"]}},
+             "required":["flag","amount","tags","target","mode"]}
+        """.trim())
+        val declared = rich.spec.toJson().getJSONObject("function").getJSONObject("parameters")
+        assertTrue("model must see the service inputSchema unchanged", declared.similar(expected))
+        println("MCP_SCHEMA_TRACE success S01=Declared S02=Called S04=Returned")
+        val valid = """{"flag":true,"amount":1.5,"tags":["a","b"],"target":{"name":"ok","count":2},"mode":"one"}"""
+        val result = rich.execute(valid)
+        assertTrue(result.startsWith("done:rich_tool:"))
+        val arguments = fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments")
+        assertTrue("valid values reach the service unchanged", arguments.similar(JSONObject(valid)))
+
+        val queries = fake.log().count { it.optString("kind") == "query" }
+        for (invalid in listOf(
+            """{"flag":true,"tags":["a"],"target":{"name":"ok","count":1},"mode":"one"}""",
+            """{"flag":"yes","amount":1.5,"tags":["a"],"target":{"name":"ok"},"mode":"one"}""",
+            """{"flag":true,"amount":1.5,"tags":["a"],"target":{"name":"ok"},"mode":"three"}""")) {
+            assertThrows(Exception::class.java) { rich.execute(invalid) }
+        }
+        assertEquals("invalid arguments must not reach the service", queries, fake.log().count { it.optString("kind") == "query" })
+        println("MCP_SCHEMA_TRACE invalid S01=Declared S03=Rejected")
+
+        val failed = """{"flag":true,"amount":2,"tags":[],"target":{"name":"explode"},"mode":"two"}"""
+        assertEquals("unavailable", assertThrows(ToolProblem::class.java) { rich.execute(failed) }.code)
+        println("MCP_SCHEMA_TRACE failure S01=Declared S02=Called S05=Failed")
+        mcp.closeTask(signal)
+    }
 
     @Test fun mcpSideEffectDeclarationsDriveConfirmationAndInvalidation() {
         var allow = false
@@ -294,7 +343,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
             asks++
             title = requestedTitle
             message = requestedMessage
-            callback(allow)
+            callback(if (allow) McpApproval.ALLOW else McpApproval.DENY)
         })
         val mcp = fake.desktop
         val signal = CancelSignal()
@@ -335,7 +384,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals(asksBeforeOverride, asks)
         assertEquals(3, fake.log().count { it.optString("kind") == "query" })
 
-        var late: ((Boolean) -> Unit)? = null
+        var late: ((McpApproval) -> Unit)? = null
         val expiring = fakeMcp(approvalTimeoutMillis = 80, approval = { _, _, callback -> late = callback })
         val expiringSignal = CancelSignal()
         val expiringTools = expiring.desktop.tools(expiringSignal, true, { it }, { true }).associateBy { it.spec.name }
@@ -343,12 +392,12 @@ if (process.argv.includes('--session')) session(); else oneShot();
         val queriesBeforeExpiry = expiring.log().count { it.optString("kind") == "query" }
         val expired = assertThrows(ToolProblem::class.java) { expiringTools.getValue("write_note").execute("""{"note":"late"}""") }
         assertEquals("expired", expired.code)
-        late?.invoke(true)
+        late?.invoke(McpApproval.ALLOW)
         assertEquals(queriesBeforeExpiry, expiring.log().count { it.optString("kind") == "query" })
         println("MCP_CAP_TRACE confirm expire C03=Confirming C07=Expired")
 
         var permitted = true
-        val changing = fakeMcp(approval = { _, _, callback -> permitted = false; callback(true) })
+        val changing = fakeMcp(approval = { _, _, callback -> permitted = false; callback(McpApproval.ALLOW) })
         val changingSignal = CancelSignal()
         val changingTools = changing.desktop.tools(changingSignal, true, { it }, { permitted }).associateBy { it.spec.name }
         changingTools.getValue("read_note").execute("""{"note":"open"}""")
@@ -367,8 +416,131 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertTrue(expiring.desktop.closeTask(expiringSignal).getJSONArray("closed").length() >= 1)
     }
 
+    @Test fun mcpConsentRemembersScopeAndForgetsItAtTaskEnd() {
+        var asks = 0
+        var message = ""
+        val allow = fakeMcp(consentScope = "note", approval = { _, text, callback -> asks++; message = text; callback(McpApproval.ALLOW) })
+        val signal = CancelSignal()
+        val tools = allow.desktop.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        fun write(scope: String) = tools.getValue("write_note").execute(JSONObject().put("note", scope).toString())
+        write("alpha")
+        assertEquals(1, asks)
+        write("alpha")
+        assertEquals("same scope does not ask again", 1, asks)
+        write("beta")
+        assertEquals("changed scope asks again", 2, asks)
+        assertTrue("change message names the new scope", message.contains("范围已变化") && message.contains("beta") && message.contains("alpha"))
+        write("beta")
+        assertEquals(2, asks)
+        assertTrue(allow.log().any { it.optString("method") == "write_note" && it.getJSONObject("arguments").getString("note") == "beta" })
+        allow.desktop.closeTask(signal)
+        println("MCP_CONSENT_TRACE scope G01=Idle G03=Confirm G05=Idle G02=Execute G09=Idle G03=Confirm G05=Idle G02=Execute G09=Idle G11=Cleared")
+        val next = fakeMcp(consentScope = "note", approval = { _, _, callback -> asks++; callback(McpApproval.ALLOW) })
+        val nextSignal = CancelSignal()
+        val nextTool = next.desktop.tools(nextSignal, true, { it }, { true }).single { it.spec.name == "write_note" }
+        val asksBefore = asks
+        nextTool.execute("""{"note":"alpha"}""")
+        assertEquals("a new task asks for the same scope again", asksBefore + 1, asks)
+        next.desktop.closeTask(nextSignal)
+        println("MCP_CONSENT_TRACE reset G01=Idle G03=Confirm G05=Idle G11=Cleared")
+
+        var wideAsks = 0
+        var wideTitle = ""
+        var wideMessage = ""
+        val wide = fakeMcp(consentScope = "note", approval = { title, text, callback ->
+            wideAsks++; wideTitle = title; wideMessage = text
+            callback(if (wideAsks == 1) McpApproval.ALLOW_TASK else McpApproval.ALLOW)
+        })
+        val wideSignal = CancelSignal()
+        val wideTools = wide.desktop.tools(wideSignal, true, { it }, { true }).associateBy { it.spec.name }
+        wideTools.getValue("write_note").execute("""{"note":"alpha"}""")
+        assertEquals(1, wideAsks)
+        val titleBefore = wideTitle
+        wideTools.getValue("write_note").execute("""{"note":"beta"}""")
+        assertEquals("do not ask me lifts asking again on a changed scope", 1, wideAsks)
+        assertEquals(titleBefore, wideTitle)
+        wideTools.getValue("delete_note").execute("""{"note":"beta"}""")
+        assertEquals("irreversible calls still ask after do not ask me", 2, wideAsks)
+        assertTrue(wideTitle.contains("不可逆"))
+        assertTrue(wideMessage.contains("delete_note") && wideMessage.contains("beta"))
+        wideTools.getValue("delete_note").execute("""{"note":"beta"}""")
+        assertEquals("irreversible calls ask every time", 3, wideAsks)
+        wide.desktop.closeTask(wideSignal)
+        println("MCP_CONSENT_TRACE taskwide G01=Idle G03=Confirm G05=Idle G10=Execute G09=Idle G04=Irreversible G07=Idle G04=Irreversible G07=Idle G11=Cleared")
+
+        val denied = fakeMcp(consentScope = "note", approval = { _, _, callback -> callback(McpApproval.DENY) })
+        val deniedSignal = CancelSignal()
+        val deniedTools = denied.desktop.tools(deniedSignal, true, { it }, { true }).associateBy { it.spec.name }
+        assertEquals("denied", assertThrows(ToolProblem::class.java) { deniedTools.getValue("write_note").execute("""{"note":"alpha"}""") }.code)
+        assertEquals(0, denied.log().count { it.optString("kind") == "query" })
+        denied.desktop.closeTask(deniedSignal)
+        println("MCP_CONSENT_TRACE denied G01=Idle G03=Confirm G06=Denied")
+
+        val irreversible = fakeMcp(approval = { _, _, callback -> callback(McpApproval.DENY) })
+        val irreversibleSignal = CancelSignal()
+        val irreversibleTool = irreversible.desktop.tools(irreversibleSignal, true, { it }, { true }).single { it.spec.name == "delete_note" }
+        assertEquals("denied", assertThrows(ToolProblem::class.java) { irreversibleTool.execute("""{"note":"alpha"}""") }.code)
+        irreversible.desktop.closeTask(irreversibleSignal)
+        println("MCP_CONSENT_TRACE irreversibleDenied G01=Idle G04=Irreversible G08=Denied")
+    }
+
+    @Test fun mcpMayCommitAddsRequiredDeclarationAndIrreversibleConfirmation() {
+        var asks = 0
+        var title = ""
+        var message = ""
+        var first = true
+        var decision = McpApproval.ALLOW
+        val fake = fakeMcp(consentScope = "note", mayCommit = true, approval = { requestedTitle, requestedMessage, callback ->
+            asks++; title = requestedTitle; message = requestedMessage
+            val choice = if (first) McpApproval.ALLOW_TASK.also { first = false } else decision
+            callback(choice)
+        })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tool = mcp.tools(signal, true, { it }, { true }).single { it.spec.name == "write_note" }
+        val schema = tool.spec.toJson().getJSONObject("function").getJSONObject("parameters")
+        val commits = schema.getJSONObject("properties").getJSONObject("commits")
+        assertEquals("boolean", commits.getString("type"))
+        assertTrue(schema.getJSONArray("required").toList().contains("commits"))
+        val description = commits.getString("description")
+        for (word in listOf("发送", "保存", "删除", "关闭", "读回", "停下")) assertTrue("missing $word in $description", description.contains(word))
+
+        val queriesBefore = fake.log().count { it.optString("kind") == "query" }
+        assertThrows(Exception::class.java) { tool.execute("""{"note":"alpha"}""") }
+        assertThrows(Exception::class.java) { tool.execute("""{"note":"alpha","commits":"yes"}""") }
+        assertEquals(queriesBefore, fake.log().count { it.optString("kind") == "query" })
+        println("MCP_COMMIT_TRACE rejected T03=Denied")
+
+        assertTrue(tool.execute("""{"note":"alpha","commits":false}""").startsWith("done:write_note"))
+        assertEquals(1, asks)
+        assertTrue(title.contains("修改"))
+        val sent = fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments")
+        assertEquals(setOf("note"), sent.keySet())
+        assertEquals("alpha", sent.getString("note"))
+        assertTrue(tool.execute("""{"note":"beta","commits":false}""").startsWith("done:write_note"))
+        assertEquals("do not ask me covers the changed scope for commits=false", 1, asks)
+        println("MCP_COMMIT_TRACE mutate T01=Mutating T04=Executed")
+
+        assertTrue(tool.execute("""{"note":"beta","commits":true}""").startsWith("done:write_note"))
+        assertEquals("commits=true asks even inside the approved scope", 2, asks)
+        assertTrue(title.contains("不可逆"))
+        assertTrue(message.contains("write_note") && message.contains("beta"))
+        assertEquals(setOf("note"), fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments").keySet())
+        assertTrue(tool.execute("""{"note":"beta","commits":true}""").startsWith("done:write_note"))
+        assertEquals("commits=true asks every time", 3, asks)
+        println("MCP_COMMIT_TRACE commit T02=Confirm T05=Executed")
+
+        decision = McpApproval.DENY
+        val queries = fake.log().count { it.optString("kind") == "query" }
+        assertEquals("denied", assertThrows(ToolProblem::class.java) { tool.execute("""{"note":"beta","commits":true}""") }.code)
+        assertEquals(4, asks)
+        assertEquals(queries, fake.log().count { it.optString("kind") == "query" })
+        println("MCP_COMMIT_TRACE commitRejected T02=Confirm T06=Denied")
+        mcp.closeTask(signal)
+    }
+
     @Test fun mcpTaskReusesOneConnectionAndClosesItsTree() {
-        val fake = fakeMcp(approval = { _, _, callback -> callback(true) })
+        val fake = fakeMcp(approval = { _, _, callback -> callback(McpApproval.ALLOW) })
         val mcp = fake.desktop
         val signal = CancelSignal()
         val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
@@ -433,6 +605,91 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertFalse(alive(sessionPid))
         assertFalse(alive(childPid))
         println("MCP_CAP_TRACE connect timeout L01=Open L05=Closed")
+    }
+
+    @Test fun localProgramUsesRelativePathAndReportsNotInstalled() {
+        val dir = root.newFolder()
+        val home = File(dir, "install").apply { mkdirs() }
+        val accounts = File(dir, "accounts").apply { mkdirs() }
+        val draft = File(dir, "draft").apply { mkdirs() }
+        val node = listOf("/usr/bin/node", "/usr/local/bin/node").map(::File).firstOrNull(File::isFile)
+            ?: File(System.getenv("NODE") ?: "node")
+        File(home, "mcp.mjs").writeText("fixture")
+        File(home, "node_modules/@modelcontextprotocol/sdk/package.json").apply { parentFile.mkdirs(); writeText("{}") }
+        val program = File(dir, "tools/fake-mcp").apply {
+            parentFile.mkdirs(); writeText("#!/bin/sh\nexit 0\n"); setExecutable(true)
+        }
+        val plugin = JSONObject()
+            .put("id", "mcp-local").put("kind", "tool").put("name", "Local").put("mark", "L")
+            .put("description", "local fixture").put("tools", JSONArray().put("ping"))
+            .put("mcp", JSONObject().put("ping", tool("ping", "ping", "本地程序", "read", true)))
+            .put("mcpServer", JSONObject().put("methods", JSONArray().put("ping"))
+                .put("launch", JSONObject().put("type", "stdio").put("file", "../tools/fake-mcp")
+                    .put("arguments", JSONArray().put("mcp"))))
+        val mcp = DesktopMcp(home = home, accountRoot = accounts, node = node, draft = draft)
+        mcp.configure(listOf(plugin))
+        assertTrue(mcp.installed("local"))
+        program.delete()
+        assertFalse("missing local program must not appear installed", mcp.installed("local"))
+        program.writeText("#!/bin/sh\nexit 0\n")
+        if (File.separatorChar != '\\') {
+            assertFalse("non-executable local program must not appear installed", mcp.installed("local"))
+            program.setExecutable(true)
+            assertTrue(mcp.installed("local"))
+        }
+        File(home, "mcp.mjs").writeText("""
+import {createInterface} from 'node:readline';
+const input = createInterface({input:process.stdin});
+input.on('line', line => {
+  const document = JSON.parse(line);
+  const reply = document.request?.action === 'close'
+    ? {id:document.id, ok:true}
+    : {id:document.id, ok:false, code:'M07'};
+  process.stdout.write(JSON.stringify(reply) + '\n');
+  if (document.request?.action === 'close') process.exit(0);
+});
+""".trimStart())
+        val broken = mcp.tools(CancelSignal(), false, { it }, { true }).single { it.spec.name == "ping" }
+        val failure = assertThrows(ToolProblem::class.java) { broken.execute("""{"note":"x"}""") }
+        assertEquals("not_installed", failure.code)
+        assertTrue(failure.message.orEmpty().contains("没装好"))
+        mcp.closeTask(CancelSignal())
+    }
+
+    @Test fun mcpCancelCallsDeclaredCleanupBeforeClosingTheTree() {
+        val fake = fakeMcp(cleanupTool = "wrapup", approval = { _, _, callback -> callback(McpApproval.ALLOW) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        tools.getValue("write_note").execute("""{"note":"x"}""")
+        val sessionPid = fake.pid(fake.sessionPid)
+        val childPid = fake.pid(fake.childPid)
+        signal.cancel()
+        val closed = mcp.closeTask(signal)
+        val evidence = closed.getJSONArray("closed").getJSONObject(0)
+        assertTrue(evidence.getBoolean("treeExited"))
+        assertEquals("wrapup", evidence.getJSONObject("cleanup").getString("tool"))
+        assertTrue(evidence.getJSONObject("cleanup").getBoolean("ok"))
+        assertFalse(alive(sessionPid))
+        assertFalse(alive(childPid))
+        assertEquals(1, fake.log().count { it.optString("method") == "wrapup" && it.optString("kind") == "query" })
+        println("MCP_CLEANUP_TRACE declared E01=Cancelled E02=Wrapped E04=Closed")
+
+        val plain = fakeMcp(approval = { _, _, callback -> callback(McpApproval.ALLOW) })
+        val plainSignal = CancelSignal()
+        val plainTool = plain.desktop.tools(plainSignal, true, { it }, { true }).single { it.spec.name == "write_note" }
+        plainTool.execute("""{"note":"x"}""")
+        val plainSession = plain.pid(plain.sessionPid)
+        val plainChild = plain.pid(plain.childPid)
+        plainSignal.cancel()
+        val plainClosed = plain.desktop.closeTask(plainSignal)
+        val plainEvidence = plainClosed.getJSONArray("closed").getJSONObject(0)
+        assertTrue(plainEvidence.getBoolean("treeExited"))
+        assertFalse(plainEvidence.has("cleanup"))
+        assertFalse(alive(plainSession))
+        assertFalse(alive(plainChild))
+        assertEquals(0, plain.log().count { it.optString("method") == "wrapup" })
+        println("MCP_CLEANUP_TRACE undeclared E01=Cancelled E03=Skipped E05=Closed")
     }
 
     @Test fun mcpDeclarationsFeedWorkspaceRepeatSemantics() {

@@ -38,6 +38,53 @@ const receipt = await readDocumentedMachine(document, {
     R07: '按读回状态继续'
   }
 });
+const schema = await readDocumentedMachine(document, {
+  section: '工具参数说明',
+  labels: {
+    S01: '服务返回的 inputSchema 原样给模型',
+    S02: '布尔、数字、数组、对象和枚举原样传给服务',
+    S03: '缺少必填项、类型或枚举不符，不调用服务',
+    S04: '服务返回结果',
+    S05: '服务调用失败'
+  }
+});
+const consent = await readDocumentedMachine(document, {
+  section: '按任务记住同意过的对象',
+  labels: {
+    G01: '任务开始，没有同意过的范围',
+    G02: '已同意同一范围，直接执行',
+    G03: '首次调用或换了范围，等待同意',
+    G04: '不可逆调用，每次都问',
+    G05: '用户同意当前范围并记住',
+    G06: '用户拒绝、超时或已失效',
+    G07: '用户每次单独同意并执行',
+    G08: '用户拒绝或超时',
+    G09: '同范围会修改调用完成',
+    G10: '已选不用问我，换范围也直接执行',
+    G11: '任务结束或取消，清掉同意'
+  }
+});
+const commit = await readDocumentedMachine(document, {
+  section: '可能提交的工具',
+  labels: {
+    T01: '声明不提交，按会修改处理',
+    T02: '声明会提交，按不可逆每次确认',
+    T03: '缺少提交声明或不是布尔值，不调用服务',
+    T04: '同意后执行并去掉提交声明',
+    T05: '用户同意具体内容后执行',
+    T06: '用户拒绝、超时或已失效'
+  }
+});
+const cleanup = await readDocumentedMachine(document, {
+  section: '叫停后的收尾工具',
+  labels: {
+    E01: '用户叫停任务',
+    E02: '按清单调用声明的收尾工具',
+    E03: '清单没有声明收尾工具',
+    E04: '收尾后连接进程树退出并有回执',
+    E05: '连接进程树退出并有回执'
+  }
+});
 const desktop = await readFile(new URL(
   'app/desktop-host/build/test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.DesktopMcpTest.xml', root), 'utf8');
 const sessions = await readFile(new URL(
@@ -54,13 +101,45 @@ const traces = name => [...all.matchAll(/MCP_CAP_TRACE (\w+) (\w+) ([A-Za-z0-9= 
 const confirmed = traces('confirm');
 const connected = traces('connect');
 const recovered = traces('receipt');
+const schemas = [...all.matchAll(/MCP_SCHEMA_TRACE (\w+) ([A-Za-z0-9= ]+)/g)]
+  .map(match => match[2].trim().split(' ').map(pair => {
+    const [event, state] = pair.split('=');
+    return {event, state};
+  }));
+const consents = [...all.matchAll(/MCP_CONSENT_TRACE (\w+) ([A-Za-z0-9= ]+)/g)]
+  .map(match => match[2].trim().split(' ').map(pair => {
+    const [event, state] = pair.split('=');
+    return {event, state};
+  }));
+const commits = [...all.matchAll(/MCP_COMMIT_TRACE (\w+) ([A-Za-z0-9= ]+)/g)]
+  .map(match => match[2].trim().split(' ').map(pair => {
+    const [event, state] = pair.split('=');
+    return {event, state};
+  }));
+const cleanups = [...all.matchAll(/MCP_CLEANUP_TRACE (\w+) ([A-Za-z0-9= ]+)/g)]
+  .map(match => match[2].trim().split(' ').map(pair => {
+    const [event, state] = pair.split('=');
+    return {event, state};
+  }));
 assert.equal(confirmed.length, 5, 'expected confirm scenario traces');
 assert.equal(connected.length, 4, 'expected connection scenario traces');
 assert.equal(recovered.length, 3, 'expected receipt scenario traces');
+assert.equal(schemas.length, 3, 'expected schema pass-through scenario traces');
+assert.equal(consents.length, 5, 'expected consent scenario traces');
+assert.equal(commits.length, 4, 'expected commit scenario traces');
+assert.equal(cleanups.length, 2, 'expected cleanup scenario traces');
 confirm.machine.verifyCoverage(confirmed);
 connect.machine.verifyCoverage(connected);
 receipt.machine.verifyCoverage(recovered);
+schema.machine.verifyCoverage(schemas);
+consent.machine.verifyCoverage(consents);
+commit.machine.verifyCoverage(commits);
+cleanup.machine.verifyCoverage(cleanups);
 assert.throws(() => confirm.machine.verifyTrace([{event: 'C03', state: 'Returned'}]), /C03/);
 assert.throws(() => connect.machine.verifyTrace([{event: 'L01', state: 'Closed'}]), /L01/);
 assert.throws(() => receipt.machine.verifyTrace([{event: 'R03', state: 'Confirmed'}]), /R03/);
+assert.throws(() => schema.machine.verifyTrace([{event: 'S03', state: 'Called'}]), /S03/);
+assert.throws(() => consent.machine.verifyTrace([{event: 'G03', state: 'Execute'}]), /G03/);
+assert.throws(() => commit.machine.verifyTrace([{event: 'T03', state: 'Mutating'}]), /T03/);
+assert.throws(() => cleanup.machine.verifyTrace([{event: 'E03', state: 'Wrapped'}]), /E03/);
 console.log('MCP capability state machines verified');
