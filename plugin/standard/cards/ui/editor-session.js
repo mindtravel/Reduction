@@ -9,8 +9,8 @@ export const normalizedCardName = value => value.trim().replace(/\s*\/\s*/g,'/')
  * but never reads DOM, chooses a merge, or writes a card outside the host protocol.
  */
 export class CardEditorSession {
-  constructor({storage,writes,snapshot,decodeDraft=JSON.parse,settle=()=>{},observe=()=>{}}) {
-    Object.assign(this,{storage,writes,snapshot,decodeDraft,settle,observe});
+  constructor({storage,writes,decodeDraft=JSON.parse,settle=()=>{},observe=()=>{}}) {
+    Object.assign(this,{storage,writes,decodeDraft,settle,observe});
     this.base={text:'',path:''};this.rejected=undefined;this.undoStack=[];this.current=null;this.state='Draft';
   }
   event(event,state) { this.state=state;this.observe({event,state}); }
@@ -110,18 +110,29 @@ export class CardEditorSession {
       this.event('CE05','Conflict');
       return result;
     }
-    const id=result.cardId,live=this.snapshot(id);
-    if(!live&&status==='created')return {...result,applied:false,missingCurrent:true};
+    if(typeof result.revision!=='string'||!result.revision){
+      if(request){
+        try {this.persist(fields,'invalid');this.writes.forget(key,request);}
+        catch {this.state='StorageBlocked';return {...result,status:'storage_error'};}
+        this.rejected='invalid';
+      }
+      this.event('CE05','Conflict');
+      return {...result,status:'invalid'};
+    }
+    const id=result.cardId;
     const savedPath=result.path??this.base.path;
-    const laterEdit=text!==request.content;
+    const latest=this.current;
+    const laterEdit=text!==request.content ||
+      Boolean(latest&&latest.text!==fields.text);
     const namePending=!creating && normalizedCardName(name)!==savedPath;
     const retainDraft=laterEdit||namePending;
-    const base=live&&(!retainDraft||live.revision===result.revision)?editorBase(live):
-      {text:request.content,path:savedPath,revision:result.revision,scope:request.scope};
+    const retained=retainDraft&&latest?latest:fields;
+    const previousPath=this.base.path;
+    const base={text:request.content,path:savedPath,revision:result.revision,scope:request.scope};
     try {
-      if(retainDraft)this.persist({...fields,name,text},undefined,CARD_DRAFT_PREFIX+id,base);
+      if(retainDraft)this.persist(retained,undefined,CARD_DRAFT_PREFIX+id,base);
       else this.storage().removeItem(CARD_DRAFT_PREFIX+id);
-      this.settle(this.retainedTexts(text),result.attachmentIds,request.scope);
+      this.settle(this.retainedTexts(retained.text),result.attachmentIds,request.scope);
       if(id!==this.id)this.storage().removeItem(key);
       // Consume only after the current draft/baseline has been preserved.
       this.writes.forget(key,request);
@@ -131,7 +142,7 @@ export class CardEditorSession {
     if(!retainDraft)this.current={...fields,name:base.path,text:base.text};
     this.event(retainDraft?'CE10':'CE02',retainDraft?'Draft':'Saved');
     return {...result,applied:true,base,fields:this.current,retainDraft,laterEdit,namePending,
-      reopen:creating||Boolean(live&&live.path!==savedPath)};
+      reopen:creating||savedPath!==previousPath};
   }
   applyRename({path,revision}) {
     if(!this.base)return;

@@ -160,6 +160,7 @@ internal class DesktopBridge(
         "cardPurpose" -> cards.purpose(args.getString(0))
         "cardWriteScope" -> cards.cardWriteScope()
         "cardEditorSnapshot" -> cards.cardEditorSnapshot(args.getString(0))
+        "cardEditDiagnostic" -> com.mindtravel.reduction.plugin.standard.cards.recordCardEditDiagnostic(args.getString(0))
         "submitCardWrite" -> cards.submitCardWrite(args.getString(0)).also { result ->
             val receipt = JSONObject(result)
             if (receipt.optString("status") == "saved") {
