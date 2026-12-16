@@ -22,11 +22,11 @@ internal object SpokenConfirmation {
         return when (plain) { in no -> false; in yes -> true; else -> null }
     }
 
-    /** The one sentence the assistant says before a step that cannot be undone. */
+    /** The one sentence the assistant says before a step that cannot be undone goes ahead. */
     fun question(request: McpApprovalRequest): String {
         val what = request.description.substringBefore('。').trim().ifEmpty { request.tool }
         val content = request.content.trim().takeIf(String::isNotEmpty)?.let { "，内容是「$it」" }.orEmpty()
-        return "这一步做了就收不回来：$what$content。要继续吗？"
+        return "这一步做了就收不回来：$what$content。几秒后继续，说「等等」就停。"
     }
 
     /** Shown once when the assistant starts operating something the user asked it to operate. */

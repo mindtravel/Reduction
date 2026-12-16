@@ -87,6 +87,7 @@ internal class DesktopHttpRoutes(
     private val appearance: LibraryAppearance,
     private val pageSpeech: PageSpeech,
     private val answerApproval: (String, Boolean) -> JSONObject,
+    private val stopDesktop: () -> Boolean = { false },
     private val firstPaint: () -> Unit,
     private val taskHarnessSettings: (JSONObject) -> JSONObject,
     private val saveRoleModels: (JSONObject) -> JSONObject,
@@ -569,6 +570,7 @@ internal class DesktopHttpRoutes(
                 val observed = runCatching { pageSpeech.observed(JSONObject(String(body, Charsets.UTF_8))) }.getOrDefault(false)
                 replyJson(exchange, if (observed) 200 else 409, JSONObject().put("accepted", observed).toString())
             }
+            path == "/stop-desktop" -> replyJson(exchange, 200, JSONObject().put("stopped", stopDesktop()).toString())
             path == "/approve" -> {
                 val answer = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrElse { return replyJson(exchange, 400, "Invalid approval") }
                 val id = answer.opt("id") as? String

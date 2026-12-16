@@ -28,6 +28,7 @@ class SpokenConfirmationTest {
             irreversible = true, content = "爸妈晚上好")
         val question = SpokenConfirmation.question(request)
         assertTrue(question, question.contains("收不回来"))
+        assertTrue("it says how to stop it", question.contains("等等"))
         assertTrue(question, question.contains("向窗口或控件输入文字"))
         assertTrue(question, question.contains("爸妈晚上好"))
         assertTrue(question, !question.contains("get_window_state"))

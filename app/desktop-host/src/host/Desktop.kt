@@ -693,10 +693,12 @@ class Desktop(
         val line = synchronized(petWait) {
             if (after != null) {
                 val deadline = System.currentTimeMillis() + 25_000L
-                while (petLine.id == after) {
+                // The stop key follows whether the assistant is operating the desktop, so that is looked at every few seconds.
+                val acting = toolPlugins.desktopActing()
+                while (petLine.id == after && toolPlugins.desktopActing() == acting) {
                     val left = deadline - System.currentTimeMillis()
                     if (left <= 0) break
-                    petWait.wait(left)
+                    petWait.wait(minOf(left, 3_000L))
                 }
             }
             petLine
@@ -705,6 +707,7 @@ class Desktop(
         val skin = currentPetSkin
         val undos = cards.availableUndos(line.undos)
         return JSONObject().put("choices", JSONArray())
+        .put("acting", toolPlugins.desktopActing())
         .put("exiting", exitStarted)
         .put("state", when {
             petListening -> "listening"
@@ -732,8 +735,9 @@ class Desktop(
     }
 
     /**
-     * What the user asked the assistant to operate is not asked again. Only a step that cannot be
-     * undone is, and it is asked aloud; the dialog is the fallback for no voice or no answer.
+     * What the user asked the assistant to operate is not asked again. A step that cannot be undone
+     * is announced aloud and then goes ahead after a few seconds unless the user says to wait or
+     * presses the stop key. Without voice the dialog asks instead, and nothing goes ahead by itself.
      */
     private fun askConfirmation(request: McpApprovalRequest, answer: (McpApproval) -> Unit) {
         if (!request.irreversible) {
@@ -747,8 +751,12 @@ class Desktop(
         petSays(question)
         runCatching { speech.speak(request.id, question) }
         scope.launch {
-            kotlinx.coroutines.delay(CONFIRMATION_DIALOG_DELAY_MILLIS)
-            if (pendingConfirmationIds().contains(request.id)) page.askApproval(request.id, request.title, request.message)
+            kotlinx.coroutines.delay(CONFIRMATION_COUNTDOWN_MILLIS)
+            // Someone who has started to speak is heard out first; what they said decides.
+            var spoke = false
+            while (petListening && pendingConfirmationIds().contains(request.id)) { spoke = true; kotlinx.coroutines.delay(200) }
+            if (spoke) kotlinx.coroutines.delay(CONFIRMATION_HEARD_OUT_MILLIS)
+            if (pendingConfirmationIds().contains(request.id)) toolPlugins.answerConfirmation(request.id, "allow")
         }
     }
 
@@ -757,10 +765,15 @@ class Desktop(
         return (0 until pending.length()).map { pending.getJSONObject(it).optString("id") }
     }
 
-    /** A short spoken yes or no answers the oldest waiting confirmation instead of becoming a message. */
+    /**
+     * A short spoken yes or no answers the oldest waiting confirmation instead of becoming a message.
+     * Anything else said while a step is waiting stops that step and goes on as an ordinary message,
+     * so the step never goes ahead over something the user was saying about it.
+     */
     private fun answerSpokenConfirmation(text: String): Boolean {
         val id = pendingConfirmationIds().firstOrNull() ?: return false
-        val allowed = SpokenConfirmation.decision(text) ?: return false
+        val allowed = SpokenConfirmation.decision(text)
+        if (allowed == null) { toolPlugins.answerConfirmation(id, "deny"); return false }
         toolPlugins.answerConfirmation(id, if (allowed) "allow" else "deny")
         petSays(if (allowed) "好，继续。" else "好，这一步不做。")
         return true
@@ -910,6 +923,9 @@ class Desktop(
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
             answerApproval = { id, allowed -> toolPlugins.answerConfirmation(id, if (allowed) "allow" else "deny") },
+            stopDesktop = {
+                toolPlugins.stopDesktop().also { stopped -> if (stopped) petSays("好，停下了。说一声我再继续。") }
+            },
             firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = { workspacesOwner.currentOrNull()?.saveRoleModels(it) ?: error("当前工作区尚未启动") }, asrReady = ::asrReady,
             onPhonePaired = { pair -> relayTunnel?.allow(pair.phone, pair.relayCredential()) },
             onPhoneRemoved = { phone -> relayTunnel?.revoke(phone) },
@@ -961,8 +977,10 @@ class Desktop(
         WavPcm.parse(javaClass.classLoader.getResourceAsStream(name)!!.use { it.readBytes() }).data
 
     private companion object {
-        /** How long a spoken confirmation waits for a spoken answer before the dialog is shown as well. */
-        const val CONFIRMATION_DIALOG_DELAY_MILLIS = 12_000L
+        /** Time to say the announcement plus about three seconds in which the user can say to wait. */
+        const val CONFIRMATION_COUNTDOWN_MILLIS = 7_000L
+        /** After the user stops speaking, how long their words get to arrive before the step goes ahead. */
+        const val CONFIRMATION_HEARD_OUT_MILLIS = 4_000L
         const val SAMPLE_RATE = 24_000
 
         /** What the model is asked to do with a dictation. */
