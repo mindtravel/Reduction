@@ -162,12 +162,13 @@ internal class DesktopBridge(
         "cardEditorSnapshot" -> cards.cardEditorSnapshot(args.getString(0))
         "submitCardWrite" -> cards.submitCardWrite(args.getString(0)).also { result ->
             val receipt = JSONObject(result)
-            if (receipt.optString("status") in setOf("saved", "saved-move-rejected")) {
+            if (receipt.optString("status") == "saved") {
                 val request = JSONObject(args.getString(0))
                 cardFiles.clearCommittedDraft(receipt.getString("cardId"), receipt.getString("revision"),
                     request.getString("content"))
             }
         }
+        "renameCard" -> cards.renameCard(args.getString(0))
         "undoCard" -> cards.undoCard(args.getString(0))
         "resolveCardLink" -> cards.resolveLink(args.getString(0))
         "deleteCardFolder" -> cards.deleteFolderRequest(args.getString(0))
@@ -206,7 +207,7 @@ internal class DesktopBridge(
     }
 
     private fun dispatchBridge(method: String, args: JSONArray): Any? {
-        if (method == "submitCardWrite" || method == "undoCard") {
+        if (method == "submitCardWrite" || method == "renameCard" || method == "undoCard") {
             return personalLog.traceOperation("app.$method", ::cardWriteOutcome) { bridge(method, args) }
         }
         logBridge(method, args)
@@ -217,7 +218,7 @@ internal class DesktopBridge(
         when ((result as? String)?.let { JSONObject(it).optString("status") }) {
             "created" -> "created"
             "saved" -> "saved"
-            "saved-move-rejected" -> "saved-move-rejected"
+            "renamed" -> "renamed"
             "moved" -> "moved"
             "deleted" -> "deleted"
             "restored" -> "restored"

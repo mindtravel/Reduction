@@ -146,6 +146,23 @@ class ConversationHistoryTest {
         assertFalse(reopenedPlain.has("cards"))
     }
 
+    @Test fun oldReplyCardLinkStillOpensTheRenamedCardById() {
+        val dir = temp.newFolder()
+        seed(dir, JSONArray().put(line("source", "整理卡片")))
+        val cards = CardRepository(testLibrary(dir), File(dir, ".cards-render"))
+        val id = cards.create("原目录/旧名", "<p>正文</p>").value
+        val conversation = open(dir, runEngine = { _, _ -> })
+        assertTrue(conversation.acceptStandingReply("rename-link", "摘要", "口播", 2, "正文",
+            cards = listOf(CardLinks.link(id, "旧名"))))
+        assertEquals("renamed", cards.rename(id, "归档/新名", cards.lifecycleRevision(id)).status)
+        val row = JSONArray(open(dir).historyJson()).getJSONObject(1)
+        val link = row.getJSONArray("cards").getJSONObject(0)
+        assertEquals("旧名", link.getString("title"))
+        assertEquals("#card=$id", link.getString("href"))
+        assertEquals(id, cards.resolveLink(link.getString("href").removePrefix("#card=")))
+        assertEquals("归档/新名", cards.pathOf(id))
+    }
+
     @Test fun replyUndoEntriesPersistOnceAndReadBack() {
         val dir = temp.newFolder()
         seed(dir, JSONArray().put(line("source", "改短这一段")))

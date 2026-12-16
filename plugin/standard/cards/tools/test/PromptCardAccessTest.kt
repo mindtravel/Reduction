@@ -100,7 +100,7 @@ class PromptCardAccessTest {
         val cards = cards()
         assertTrue(cards.save(draft, "draft"))
         val id = cards.idOf(draft).value
-        assertTrue(cards.rename(id, "提示词/草稿/renamed"))
+        assertEquals("renamed", cards.rename(id, "提示词/草稿/renamed").status)
         assertEquals("提示词/草稿/renamed", cards.pathOf(id))
         assertEquals("draft", cards.read(id))
     }
@@ -151,7 +151,7 @@ class PromptCardAccessTest {
         val cards = cards()
         cards.publishTaskLedger("<p>ledger</p>", "系统账本")
         assertFalse(cards.save(CardRepository.TASK_LEDGER_ID, "overwritten"))
-        assertFalse(cards.rename(CardRepository.TASK_LEDGER_ID, "别处/ledger"))
+        assertEquals("forbidden", cards.rename(CardRepository.TASK_LEDGER_ID, "别处/ledger").status)
         assertFalse(cards.delete(CardRepository.TASK_LEDGER_ID))
         assertEquals("<p>ledger</p>", cards.read(CardRepository.TASK_LEDGER_ID))
     }

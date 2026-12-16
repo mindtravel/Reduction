@@ -21,7 +21,7 @@ internal fun verifyPersonalCardHistory(temp: File) {
     store.transaction { put(PersonalMessage(MessageId.new(),"user","private conversation",1)) }
     val first = history.checkpoint("initial")
     check(!File(directory,"cards").exists())
-    check(cards.rename(id.value,"new title"))
+    check(cards.rename(id.value,"new title").status == "renamed")
     check(cards.delete(id.value))
     val final = history.checkpoint("after deletion")
     check(first != final && history.checkpoint("repeat") == final)

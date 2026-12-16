@@ -5,7 +5,10 @@ import { CardWriteQueue } from './card-write-queue.js';
 export const cardWriteQueue = new CardWriteQueue({
   storage: () => localStorage,
   scope: () => callBridge('cardWriteScope'),
-  submit: raw => callBridge('submitCardWrite',raw),
+  submit: raw => {
+    const request = JSON.parse(raw);
+    return callBridge(request.action === 'rename' ? 'renameCard' : 'submitCardWrite', raw);
+  },
 });
 export const currentCardWriteScope = () => cardWriteQueue.currentScope();
 export const pendingCardWrite = key => cardWriteQueue.pending(key);

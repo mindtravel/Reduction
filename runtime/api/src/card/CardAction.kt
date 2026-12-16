@@ -24,7 +24,7 @@ enum class CardAction(
     TABLE_RECONCILE("table.reconcile",CardEffect.READ,"operationId"),
     DELIVER("deliver", CardEffect.DELIVER),
     LIST("list", CardEffect.READ, "folder", needsTarget = false),
-    CREATE("create", CardEffect.EDIT), RENAME("rename", CardEffect.EDIT),
+    CREATE("create", CardEffect.EDIT), RENAME("rename", CardEffect.EDIT, "revision"), MOVE_FOLDER("moveFolder", CardEffect.EDIT, "revision"),
     DELETE("delete", CardEffect.EDIT), REPLACE("replace", CardEffect.EDIT, "revision"), UNDO("undo", CardEffect.EDIT), GITHUB_ACTIVITY("githubActivity", CardEffect.EDIT),
     MOVE("move", CardEffect.EDIT, "at"), HELP("help", CardEffect.READ, needsTarget = false), BLOCKS("blocks", CardEffect.READ),
     COMMENT("comment", CardEffect.EDIT, "quote", "pdf", "page"),
@@ -56,7 +56,7 @@ enum class CardAction(
 
     fun modelArguments(): Set<String> = when (this) {
         MOVE -> setOf("action", "ref", "at")
-        RENAME, DELETE, SHARE -> emptySet()
+        DELETE, SHARE -> emptySet()
         else -> arguments
     }
 
@@ -65,7 +65,7 @@ enum class CardAction(
 
         /** Dotted actions are declared once here and projected into every tool/policy surface. */
         fun declaredActions(effect: CardEffect? = null): List<String> {
-            val dotted = entries.filter { '.' in it.field && (effect == null || it.effect == effect) }.map { it.field }
+            val dotted = entries.filter { '.' in it.field && it != CARD_MOVE && (effect == null || it.effect == effect) }.map { it.field }
             return dotted + if (effect == null || effect == CardEffect.EDIT) listOf("block.move") else emptyList()
         }
 

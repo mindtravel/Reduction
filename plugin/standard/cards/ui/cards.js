@@ -11,7 +11,7 @@ import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAtta
 import { createCardConflict } from './card-conflict.js';
 import { createCardHostSync } from './card-host-sync.js';
 import { createCardReading } from './card-reading.js';
-import { currentCardWriteScope, pendingCardWrite, cardWriteQueue, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, forgetCardSnapshot, needsCardDisplay } from './card-write.js';
+import { currentCardWriteScope, pendingCardWrite, cardWriteQueue, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, forgetCardSnapshot, forgetCardWrite, needsCardDisplay, runCardWrite } from './card-write.js';
 import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
 import { chooseCard, readCardDirectory } from './folder-menu.js';
@@ -229,6 +229,7 @@ function setTitle(reference, instead = '') {
         if (!value || value === name || state.cardName !== reference) return;
         editCard();
         if (pageMode.state !== 'edit') return;
+        setNameStatus('');
         ui.els.cardNameInput.value = value;
         recordInput();
         autoSave();
@@ -436,6 +437,8 @@ function render() {
     crumbs.classList.toggle('hidden', crumbsHidden);
     if (!crumbsHidden) crumbs.scrollLeft = 1e6;
   }
+  const nameState = document.getElementById('cardNameState');
+  if (nameState && crumbsHidden) nameState.classList.add('hidden');
   const plan = state.cardName === PLAN_CARD && mode === 'read';
   const ledger = mode === 'read' && state.cardName === LEDGER_CARD && pane;
   const liveLedger = setLedgerView(ledger);
@@ -762,6 +765,7 @@ export function openDocument(reference, options = {}) {
   }
   clearPointerContext();
   clearEditNotice();
+  setNameStatus('');
   state.cardName = name;
   if (name === PLAN_CARD) syncMemoView();
   if (name !== PLAN_CARD) {
@@ -813,6 +817,52 @@ const editing = () => pageMode.state === 'edit' || pageMode.state === 'new';
 const draftKey = () => CARD_DRAFT_PREFIX + state.cardName;
 const saveStatus = (message) => { const area=document.getElementById('cardSaveState'); delete area.dataset.conflict; area.textContent = message; };
 const normalizedName = normalizedCardName;
+function setNameStatus(message = '') {
+  const area = document.getElementById('cardNameState');
+  if (!area) return;
+  area.textContent = message;
+  area.classList.toggle('hidden', !message || !ui.cardPaneActive());
+}
+function renameReason(result, path) {
+  if (result.status === 'path_conflict') {
+    const existing = result.existingPath || result.to || path;
+    return '这个名称已有卡片：' + existing;
+  }
+  if (result.status === 'forbidden') return result.reason || '这张卡片不能改名';
+  if (result.status === 'not_found') return result.renamedTo ? '卡片已改名为「' + result.renamedTo + '」' : '卡片不存在';
+  if (result.status === 'version_conflict') return '卡片已改过，请重新读取后再改名';
+  if (result.status === 'operation_conflict') return '改名请求冲突，请重试';
+  if (result.status === 'invalid') return '卡片名称无效';
+  if (result.status === 'scope_changed') return '个人库已变化，改名未完成';
+  if (result.status === 'pending') return '改名结果待核对，稍后会重试';
+  if (result.status === 'storage_error') return '无法在本机保存改名记录，请重试';
+  if (result.status === 'unavailable') return '个人库暂未就绪，改名尚未提交';
+  return '改名未完成，请重试';
+}
+function applyCardRename(cardId, targetPath) {
+  const base = editor.base;
+  const path = normalizedName(targetPath);
+  if (!base?.revision || !path || path === base.path) { setNameStatus(''); return true; }
+  setNameStatus('');
+  const key = 'rename:' + cardId;
+  const result = runCardWrite(key, {action:'rename', cardId, revision:base.revision, path}, base.scope);
+  if (result.status === 'renamed') {
+    forgetCardWrite(key, result.request);
+    const next = {...base, path:result.to || result.path || path, revision:result.revision || base.revision};
+    editor.applyRename({path:next.path, revision:next.revision});
+    rememberCardSnapshot({cardId, path:next.path, revision:next.revision, scope:next.scope, content:next.text});
+    ui.els.cardNameInput.value = next.path;
+    setNameStatus('');
+    if (workspaceDialog.open) refreshWorkspace(new Set([cardId]));
+    if (state.cardName === cardId) { load(); renderList(); if (editing()) startEditing(); else render(); }
+    return true;
+  }
+  if (result.request && result.status !== 'pending' && result.status !== 'scope_changed') {
+    forgetCardWrite(key, result.request);
+  }
+  setNameStatus(renameReason(result, path));
+  return false;
+}
 const { refreshWindow, renderOpenCard, clearEditNotice, renderHtmlCard } = createCardReading({
   pageMode, planCard: PLAN_CARD, editor, livePane, sourcePane, presentCard, suggestionsButton,
   getHtmlEditor: () => htmlEditor,
@@ -840,7 +890,6 @@ function showWriteRejection(status, name, text) {
     limit: '用途说明过长，草稿已保留。',
     not_found: '找不到原卡，草稿已保留。',
     storage_error: '无法在本机保存提交记录，请保留当前内容。',
-    'saved-move-rejected': '名称不可用，正文已保存。',
   };
   saveStatus(messages[status] || '写入失败，草稿已保留。');
 }
@@ -983,13 +1032,14 @@ function autoSave(retry = false) {
   // The receipt is what moves the stored version and body forward for every view of this card.
   if (result.cardId && result.base) rememberCardSnapshot({cardId:result.cardId, path:result.base.path, revision:result.base.revision, scope:result.base.scope, content:result.base.text});
   if (result.cardId && workspaceDialog.open) refreshWorkspace(new Set([result.cardId]));
+  if (result.cardId && normalizedName(value.name) !== editor.base.path)
+    applyCardRename(result.cardId, normalizedName(value.name));
   if (result.reopen) {
     state.cardName = result.cardId;load();renderList();startEditing();
   }
   if (result.retainDraft && document.documentElement.classList.contains('desktop-client'))
     notifyDesktopDraft(result.cardId,editor.base.text,value.text);
-  if (result.moveRejected) saveStatus('名称不可用，正文已保存');
-  else if (result.laterEdit) {
+  if (result.laterEdit) {
     saveStatus('上次已保存，新修改保留在草稿中');saveTimer = setTimeout(autoSave,700);
   } else { resetUndo();refreshDraftPreview();saveStatus('已自动保存'); }
 }
@@ -1052,6 +1102,7 @@ function recordInput(remember = true, undo = false) {
 }
 
 ui.els.cardNameInput.addEventListener('input', () => {
+  setNameStatus('');
   if (pageMode.state === 'read') {
     const value = ui.els.cardNameInput.value;
     editCard();
@@ -1084,6 +1135,7 @@ export function editCard(heading) {
 
 export function newCard() {
   if (!canLeaveDocument(true)) return;
+  setNameStatus('');
   state.cardName = '';
   setTitle('', '新卡片');
   ui.els.cardNameInput.value = '';
@@ -1140,6 +1192,7 @@ function returnToCardList() {
 export function back() {
   if (pageMode.state === 'closed') return false;
   if (!canLeaveDocument(true)) return true;
+  setNameStatus('');
   if (pageMode.state === 'source') {
     state.cardName = '';
     returnToCardList();

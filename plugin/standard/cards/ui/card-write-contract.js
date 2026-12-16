@@ -14,12 +14,11 @@ export const cardWriteSchema = Object.freeze({
         "save"
       ]
     },
-    "saved-move-rejected": {
+    "renamed": {
       "kind": "success",
       "actions": [
-        "save"
-      ],
-      "retainDraft": true
+        "rename"
+      ]
     },
     "moved": {
       "kind": "success",
@@ -59,6 +58,9 @@ export const cardWriteSchema = Object.freeze({
     },
     "limit": {
       "kind": "rejected"
+    },
+    "forbidden": {
+      "kind": "rejected"
     }
   },
   "parse": {
@@ -73,7 +75,8 @@ export const cardWriteSchema = Object.freeze({
     "save",
     "move",
     "delete",
-    "restore"
+    "restore",
+    "rename"
   ],
   "additionalProperties": true,
   "fields": {

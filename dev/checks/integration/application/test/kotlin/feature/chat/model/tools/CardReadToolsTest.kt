@@ -55,7 +55,7 @@ class CardReadToolsTest {
         assertEquals(second, selected.getJSONObject("card").getString("id"))
         assertFalse(selected.toString().contains("#card="))
         assertEquals("SECOND_BODY", selected.getString("text"))
-        assertEquals(com.mindtravel.reduction.plugin.standard.cards.format.CardComponents.revision("SECOND_BODY"), selected.getString("revision"))
+        assertEquals(repository.lifecycleRevision(second), selected.getString("revision"))
         assertTrue(selected.getString("sha256").matches(Regex("[a-f0-9]{64}")))
         val sourceReceipt = call("read_card", "card_ref", second).receipts.single()
         assertEquals(selected.getString("sha256"), sourceReceipt.revision)
@@ -71,11 +71,18 @@ class CardReadToolsTest {
         assertEquals(original, repository.list())
 
         assertEquals("FIRST_BODY", read("#card=" + first).getString("text"))
-        assertTrue(repository.rename(first, "Reduction/归档/短期需求", repository.lifecycleRevision(first)))
+        assertEquals("renamed", repository.rename(first, "Reduction/归档/短期需求", repository.lifecycleRevision(first)).status)
         repository.create(name, "REPLACEMENT_BODY")
         assertEquals("FIRST_BODY", read(first).getString("text"))
         assertEquals("Reduction/归档/短期需求", read(first).getJSONObject("card").getString("name"))
         traces.put(JSONArray().put(step("CL02", "Read")).put(step("CL07", "Read")))
+
+        val historic = repository.create("历史/旧名", "HISTORY_BODY").value
+        assertEquals("renamed", repository.rename(historic, "历史/新名", repository.lifecycleRevision(historic)).status)
+        val renamedRead = read("历史/旧名")
+        assertEquals("renamed", renamedRead.getString("status"))
+        assertEquals("历史/新名", renamedRead.getString("renamedTo"))
+        traces.put(JSONArray().put(step("CL08", "Renamed")))
 
         val missing = read("完全不存在的卡片")
         assertEquals("not_found", missing.getString("status"))
@@ -133,7 +140,10 @@ class CardReadToolsTest {
         val original = repository.create("原目录/需求", "ORIGINAL_BODY").value
         val registry = ToolRegistry(CardReadTools({ repository }).tools())
         fun read(ref: String) = JSONObject(registry.execute("read_card", JSONObject().put("card_ref", ref).toString()))
-        assertTrue(repository.rename(original, "归档/原需求", repository.lifecycleRevision(original)))
+        assertEquals("renamed", repository.rename(original, "归档/原需求", repository.lifecycleRevision(original)).status)
+        val oldName = read("原目录/需求")
+        assertEquals("renamed", oldName.getString("status"))
+        assertEquals("归档/原需求", oldName.getString("renamedTo"))
         repository.create("原目录/需求", "REPLACEMENT_BODY", original)
         assertEquals("ORIGINAL_BODY", read("#card=原目录%2F需求").getString("text"))
         assertTrue(repository.delete(original, repository.lifecycleRevision(original)))

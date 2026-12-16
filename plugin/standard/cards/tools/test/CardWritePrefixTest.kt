@@ -80,7 +80,7 @@ class CardWritePrefixTest {
         assertRefused { policy.check(JSONObject().put("card", outside).put("do", JSONObject().put("replace", "body").put("revision", "r")), outside) }
         assertRefused { policy.check(JSONObject().put("card", outside).put("do", JSONObject().put("import", "a.md").put("source", "mount")), outside) }
         assertRefused { policy.check(JSONObject().put("card", outside).put("do", JSONObject().put("importMarkdown", "a.md").put("source", "mount")), outside) }
-        assertRefused { policy.check(JSONObject().put("card", inside).put("do", JSONObject().put("rename", outside)), inside) }
+        assertRefused { policy.check(JSONObject().put("card", inside).put("do", JSONObject().put("moveFolder", outside)), inside) }
         assertRefused { policy.check(JSONObject().put("card", outside).put("do", JSONObject().put("action", "card.delete").put("revision", "r")), outside) }
         assertRefused { policy.check(JSONObject().put("card", outside).put("do", JSONObject().put("action", "table.cells.replace").put("tableRef", "t").put("changes", JSONArray()).put("revision", "r")), outside) }
         assertRefused { policy.check(JSONObject().put("card", outside).put("do", JSONObject().put("action", "attachment.delete").put("id", "a").put("revision", "r")), outside) }

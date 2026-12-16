@@ -1,7 +1,10 @@
 package com.mindtravel.reduction.checks.application.feature.chat.data
 
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards
 import com.mindtravel.reduction.plugin.standard.cards.path
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
+import com.mindtravel.reduction.runtime.api.card.CardLinks
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,30 +50,78 @@ class CardRepositoryTest {
         assertEquals(edited,copy.read("长文"))
     }
 
-    @Test fun existingMoveAndDeleteEntryPointsHonorRevisionAndRestoreTheOriginalCardId() {
+    @Test fun renameEntryReportsExplicitOutcomesAndKeepsStableIdentityAndLinks() {
         val repository = cards()
         val path = "原目录/掌握"
-        assertTrue(repository.save(path,"旧版","用途"))
+        assertTrue(repository.save(path, "<!doctype html><html><body><p>旧版</p></body></html>", "用途"))
         val id = repository.idOf(path).value
         val first = repository.lifecycleRevision(id)
-        assertTrue(repository.rename(id,"新目录/掌握",first))
-        assertEquals(id,repository.idOf("新目录/掌握").value)
-        org.junit.Assert.assertThrows(com.mindtravel.reduction.data.storage.library.CardLifecycleException::class.java) { repository.delete(id,first) }
+        val link = "<!doctype html><html><body><p><a href=\"#card=$path\">旧名</a></p></body></html>"
+        assertTrue(repository.save("引用/其他", link))
+        assertEquals("renamed", repository.rename(id, "新目录/掌握", first).status)
+        assertEquals(id, repository.idOf("新目录/掌握").value)
+        val renamed = repository.resolve(id)!!
+        assertEquals("新目录/掌握", renamed.path)
+        assertTrue(requireNotNull(repository.read(id)).contains("旧版"))
+        assertEquals("<!doctype html><html><body><p>旧版</p></body></html>", repository.read(id))
+        // A card link keeps the stable ID, and the old path still resolves to the same card.
+        val linked = requireNotNull(repository.read("引用/其他"))
+        assertTrue(linked.contains("#card=$id") && linked.contains("旧名"))
+        assertEquals("#card=$id", CardLinks.href(id))
+        assertEquals(id, repository.resolveLink(id))
+        assertEquals(id, repository.resolveLink(path))
+        assertEquals(id, repository.idOf("新目录/掌握").value)
+        assertEquals("新目录/掌握", repository.renamedPathOf(path))
+        assertEquals("新目录/掌握", repository.resolve(id)!!.path)
+        org.junit.Assert.assertThrows(com.mindtravel.reduction.data.storage.library.CardLifecycleException::class.java) { repository.delete(id, first) }
         val current = repository.lifecycleRevision(id)
-        assertTrue(repository.save("目的地/占用","占位"))
-        assertFalse(repository.rename(id,"目的地/占用",current))
-        assertTrue(repository.delete(id,current))
+        // Repeating the old version is an explicit version conflict.
+        val stale = repository.rename(id, "另一处/掌握", first)
+        assertEquals("version_conflict", stale.status)
+        assertEquals("新目录/掌握", repository.pathOf(id))
+        // Reusing an occupied destination reports the existing card and leaves both cards untouched.
+        assertTrue(repository.save("目的地/占用", "占位"))
+        val occupiedId = repository.idOf("目的地/占用").value
+        val conflict = repository.rename(id, "目的地/占用", current)
+        assertEquals("path_conflict", conflict.status)
+        assertEquals(occupiedId, conflict.existingCardId)
+        assertEquals("目的地/占用", conflict.existingPath)
+        assertEquals("占位", repository.read("目的地/占用"))
+        assertEquals("新目录/掌握", repository.pathOf(id))
+        // A missing name is explicit; a historical name tells the current name.
+        assertEquals("not_found", repository.rename("不存在/卡", "别处/卡").status)
+        val oldName = repository.rename(path, "别处/卡", current)
+        assertEquals("not_found", oldName.status)
+        assertEquals("新目录/掌握", oldName.renamedTo)
+        // Built-in cards and prompt cards the agent may not touch are refused with a reason.
+        assertTrue(repository.writeProgramCard("程序/卡片", "<p>程序</p>", "程序写入"))
+        val program = repository.rename("程序/卡片", "别处/程序")
+        assertEquals("forbidden", program.status)
+        assertTrue(program.reason.orEmpty().isNotEmpty())
+        assertEquals("forbidden", repository.rename(CardRepository.TASK_LEDGER_ID, "别处/ledger").status)
+        assertTrue(repository.save("提示词/草稿/示例", "草稿"))
+        val draftId = repository.idOf("提示词/草稿/示例").value
+        val agent = repository.rename(draftId, "提示词/草稿/改名", repository.lifecycleRevision(draftId), WorkflowPromptCards.Writer.AGENT)
+        assertEquals("forbidden", agent.status)
+        assertTrue(agent.reason.orEmpty().contains("提示词"))
+        assertEquals("提示词/草稿/示例", repository.pathOf(draftId))
+        val user = repository.rename(draftId, "提示词/草稿/改名", repository.lifecycleRevision(draftId), WorkflowPromptCards.Writer.USER)
+        assertEquals("renamed", user.status)
+        assertEquals("提示词/草稿/改名", repository.pathOf(draftId))
+        // Explicit delete and restore still use the stable ID.
+        val moved = repository.resolve(id)!!
+        assertTrue(repository.delete(id, repository.lifecycleRevision(id)))
         val entry = org.json.JSONArray(repository.trashListJson()).getJSONObject(0)
         assertEquals(setOf("trashId","id","path","deletedAt"),entry.keySet())
         assertEquals(id,entry.getString("id"))
-        assertEquals("新目录/掌握",entry.getString("path"))
+        assertEquals(moved.path,entry.getString("path"))
         assertTrue(repository.restoreFromTrash(entry.getString("trashId")))
         assertFalse(repository.restoreFromTrash(entry.getString("trashId")))
-        assertEquals(id,repository.idOf("新目录/掌握").value)
-        assertEquals("旧版",repository.read(id))
+        assertEquals(id,repository.idOf(moved.path).value)
+        assertEquals("<!doctype html><html><body><p>旧版</p></body></html>",repository.read(id))
     }
 
-    @Test fun editorSavePreservesTheCardIdAndReportsANamedDestinationConflict() {
+    @Test fun editorSaveAndRenameAreIndependentRequests() {
         val repository = cards()
         fun write(action: String, vararg fields: Pair<String, String>): org.json.JSONObject {
             val request = org.json.JSONObject().put("scope", repository.cardWriteScope())
@@ -83,22 +134,60 @@ class CardRepositoryTest {
         val id = created.getString("cardId")
         val revision = created.getString("revision")
         assertTrue(repository.save("新目录/占用", "另一张卡"))
-        val saved = write("save", "cardId" to id, "revision" to revision, "path" to "新目录/占用", "content" to "已保存的正文")
-        assertEquals("saved-move-rejected", saved.getString("status"))
+        // Editor save no longer carries a path: renaming is the repository's one rename entry.
+        val invalid = write("save", "cardId" to id, "revision" to revision, "path" to "新目录/占用", "content" to "不得借保存改名")
+        assertEquals("invalid", invalid.getString("status"))
+        val saved = write("save", "cardId" to id, "revision" to revision, "content" to "已保存的正文")
+        assertEquals("saved", saved.getString("status"))
         assertEquals("原目录/笔记", repository.pathOf(id))
-        assertEquals("另一张卡", repository.read("新目录/占用"))
         assertTrue(requireNotNull(repository.read(id)).contains("已保存的正文"))
-        assertEquals("version_conflict", write("save", "cardId" to id, "revision" to revision, "path" to "新目录/移动", "content" to "陈旧编辑").getString("status"))
-        assertNull(repository.read("新目录/移动"))
-        assertEquals("saved", write("save", "cardId" to id, "revision" to saved.getString("revision"), "path" to "新目录/移动", "content" to "新正文").getString("status"))
+        val conflict = repository.rename(id, "新目录/占用", saved.getString("revision"))
+        assertEquals("path_conflict", conflict.status)
+        assertEquals("原目录/笔记", repository.pathOf(id))
+        assertTrue(requireNotNull(repository.read(id)).contains("已保存的正文"))
+        assertEquals("另一张卡", repository.read("新目录/占用"))
+        // The rejected rename does not roll back the saved body; a later rename uses the saved version.
+        val renamed = repository.rename(id, "新目录/移动", saved.getString("revision"))
+        assertEquals("renamed", renamed.status)
         assertEquals(id, repository.idOf("新目录/移动").value)
-        assertTrue(requireNotNull(repository.read(id)).contains("新正文"))
+        assertTrue(requireNotNull(repository.read(id)).contains("已保存的正文"))
+    }
+
+    @Test fun assistantRenameCanBeUndoneWhileAnOlderReplyUndoIsHiddenByTheNewVersion() {
+        val repository = cards()
+        val path = "原目录/报告"
+        assertTrue(repository.save(path, "<!doctype html><body><p>旧正文</p></body></html>"))
+        val id = repository.idOf(path).value
+        val before = repository.resolve(id)!!
+        // An assistant body edit has an undo entry tied to its resulting version.
+        assertTrue(repository.save(id, "<!doctype html><body><p>改过</p></body></html>"))
+        val edited = repository.resolve(id)!!
+        repository.recordAssistantUndo(before, edited, "reply-1")
+        val olderUndo = CardLinks.undo(id, path, before.lifecycleRevision())
+        assertEquals(1, repository.availableUndos(listOf(olderUndo)).size)
+        // A rename advances the lifecycle version, so the older reply entry is hidden by the existing rule.
+        val renamed = repository.rename(id, "归档/报告", edited.lifecycleRevision())
+        assertEquals("renamed", renamed.status)
+        assertEquals(0, repository.availableUndos(listOf(olderUndo)).size)
+        // The rename itself is recorded for the reply that performed it and restores the old path too.
+        val afterRename = repository.resolve(id)!!
+        repository.recordAssistantUndo(edited, afterRename, "reply-2")
+        val renameUndo = CardLinks.undo(id, "归档/报告", edited.lifecycleRevision())
+        assertEquals(1, repository.availableUndos(listOf(renameUndo)).size)
+        val receipt = org.json.JSONObject(repository.undoCard(org.json.JSONObject().put("cardId", id)
+            .put("beforeRevision", edited.lifecycleRevision())
+            .put("operationId", java.util.UUID.randomUUID().toString()).toString()))
+        assertEquals("saved", receipt.getString("status"))
+        assertEquals("原目录/报告", repository.pathOf(id))
+        assertTrue(requireNotNull(repository.read(id)).contains("改过"))
+        assertEquals(0, repository.availableUndos(listOf(renameUndo)).size)
     }
 
     private fun cards() = testCards(Files.createTempDirectory("cards").toFile())
 
     private fun saveEditor(repository: CardRepository, reference: String, content: String): String {
         val request = org.json.JSONObject(repository.cardEditorSnapshot(repository.idOf(reference).value))
+            .apply { remove("path") }
             .put("action","save").put("operationId",java.util.UUID.randomUUID().toString()).put("content",content)
         return org.json.JSONObject(repository.submitCardWrite(request.toString())).getString("status")
     }

@@ -18,9 +18,9 @@
     "expected": "success"
   },
   {
-    "id": "valid-saved-move-rejected",
-    "raw": "{\"status\":\"saved-move-rejected\",\"cardId\":\"id\",\"path\":\"归档\",\"revision\":\"r1\",\"trashId\":\"trash-one\"}",
-    "action": "save",
+    "id": "valid-renamed",
+    "raw": "{\"status\":\"renamed\",\"cardId\":\"id\",\"from\":\"旧名\",\"to\":\"新名\",\"revision\":\"r1\"}",
+    "action": "rename",
     "expected": "success"
   },
   {
@@ -45,6 +45,12 @@
     "id": "rejection-only",
     "raw": "{\"status\":\"version_conflict\"}",
     "action": "save",
+    "expected": "rejected"
+  },
+  {
+    "id": "forbidden-rejection",
+    "raw": "{\"status\":\"forbidden\",\"reason\":\"内置卡片不能改名\"}",
+    "action": "rename",
     "expected": "rejected"
   },
   {

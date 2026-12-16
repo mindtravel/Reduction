@@ -600,7 +600,7 @@ private fun applyCardEdit(chain: BenchmarkChain, edit: BenchmarkCardEdit) {
         .put("scope", snapshot.getString("scope")).put("action", "save")
         .put("cardId", card.id.value).put("revision", snapshot.getString("revision"))
         .put("content", content).toString()))
-    check(receipt.optString("status") in setOf("saved", "saved-move-rejected")) {
+    check(receipt.optString("status") == "saved") {
         "外部修改卡片失败：$receipt"
     }
 }

@@ -41,6 +41,43 @@ stateDiagram-v2
 
 模型实际收到的声明和失败回执由 `CardDeclarationAuthorizationTest`、`CardReadReceiptTest` 和 `CardOperationTest` 核对。
 
+## 卡片改名与换文件夹
+
+卡片改名或换文件夹时，界面和模型都只把「上次读到的版本」交给卡库：卡库核对版本、重名、内置卡和提示词卡限制后，用同一个改名入口更新同一张卡。卡片链接保存的是卡片 ID，所以改名后其他卡片里指向它的链接、对话里的旧链接都仍打开这张卡；旧名字只在卡库已有的路径记录里用于提示「已改名为 X」。模型用 `{"card":"卡名或#card=ID","do":{"rename":"新名字","revision":"读卡得到的版本"}}` 改卡名，用 `{"card":"卡名或#card=ID","do":{"moveFolder":"目标文件夹","revision":"读卡得到的版本"}}` 换文件夹；改名只改卡名（不含 `/`），换文件夹保留卡名。`moveFolder` 避开已被卡内组件移动占用的 `move`。
+
+```mermaid
+stateDiagram-v2
+    state "等待改名请求" as Ready
+    state "卡片已改名" as Renamed
+    state "重名，原卡未变" as Conflict
+    state "卡片不存在" as Missing
+    state "不许改，原卡未变" as Forbidden
+    state "版本已变，原卡未变" as Stale
+    [*] --> Ready
+    Ready --> Renamed: RN01 按当前版本改名成功<br/>RN06 模型改名成功<br/>RN07 模型换文件夹成功
+    Ready --> Conflict: RN02 重名返回已有卡片
+    Ready --> Missing: RN03 卡片不存在并指出改后的名字
+    Ready --> Forbidden: RN04 内置卡或流程提示词卡不许改
+    Ready --> Stale: RN05 版本已变
+    Renamed --> [*]
+    Conflict --> [*]
+    Missing --> [*]
+    Forbidden --> [*]
+    Stale --> [*]
+```
+
+| 边 | 从实际卡库、工具回执和存储读到的证据 |
+| --- | --- |
+| RN01 | 改名回执返回 `status=renamed`、同一卡片 ID、新旧名字和新版本；库中只有新名字下有这张卡，正文和附件不变。 |
+| RN02 | 目标位置已有另一张卡时返回 `path_conflict`，回执包含已有卡的 ID 和名字；两张卡都保持原样。 |
+| RN03 | 不存在的名字返回 `not_found`；旧名字在卡库已有的路径记录里时，回执指出卡片已改名为当前名字。 |
+| RN04 | 内置程序卡和模型不能修改的流程提示词卡返回 `forbidden` 和原因，原卡不变。 |
+| RN05 | 提交的版本与当前版本不同时返回 `version_conflict`，原卡不变，提示重新读取。 |
+| RN06 | 模型 `rename` 动作用读卡得到的同一个 `revision` 改卡名，回执带新名字和新版本。 |
+| RN07 | 模型 `moveFolder` 动作用同一个 `revision` 换文件夹，卡名、ID 和正文不变。 |
+
+模型动作和卡库入口由隔离卡库与真实工具回执核对；界面上的改名与正文保存分开提交，改名被拒绝时正文仍已保存，原因显示在名字旁。
+
 ## 正式工具入口
 
 - `{"card":"卡片ID","do":{"blocks":true}}` 返回当前组件目录和引用。

@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.plugin.standard.cards.reading
 
-import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
 import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -52,6 +51,12 @@ class CardReadTools(
             val reference = args.getString("card_ref").trim()
             require(reference.isNotEmpty()) { "请提供卡片 ID、名称或关键词" }
             val matches = candidates(reference)
+            if (matches.isEmpty()) {
+                val renamed = cards.renamedPathOf(reference)
+                if (renamed != null) return@tool ToolExecution(JSONObject().put("status", "renamed")
+                    .put("renamedTo", renamed).put("message", "卡片已改名为「$renamed」，请使用新名字或卡片 ID")
+                    .put("total", 0).put("cards", JSONArray()).toString())
+            }
             if (matches.size != 1) {
                 ToolExecution(candidatePage(matches, 0, if (matches.isEmpty()) "not_found" else "choose").toString())
             } else {
@@ -62,7 +67,7 @@ class CardReadTools(
                 val text = snapshot.text
                 val sha256 = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
                 val body = JSONObject().put("status", "found").put("card", metadata(selected)).put("text", text)
-                    .put("revision", CardComponents.revision(text)).put("sha256", sha256)
+                    .put("revision", snapshot.revision).put("sha256", sha256)
                 ToolExecution(body.toString(), receipts = listOf(ToolReceipt("source", CardLinks.href(selected.id), sha256)))
             }
         }

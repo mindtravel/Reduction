@@ -162,7 +162,14 @@ class WorkspaceCardPolicy(
         }
         requireCard(CardEffect.READ, name)
         requireCard(action.effect, name)
-        if (action == CardAction.RENAME) requireCard(CardEffect.EDIT, op.getString("rename"))
+        if (action == CardAction.RENAME || action == CardAction.MOVE_FOLDER) {
+            val destination = try { CardNames.renamedPath(name, action, op) }
+            catch (error: IllegalArgumentException) {
+                throw ToolProblem("invalid_arguments", error.message ?: "卡片名称或文件夹无效")
+            }
+            requireCard(CardEffect.EDIT, destination)
+            return null
+        }
         return when (action) {
             CardAction.ATTACH -> requireFile(File(op.getString("attach")))
             CardAction.MEDIA -> {
