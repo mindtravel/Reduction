@@ -488,10 +488,15 @@ function updateEmptyState() {
 
 import { assistantConfigured, pairedApiRoute } from '../core/settings-defaults.js';
 
+let hintChanged = () => {};
+export function onHintChanged(handler) {
+  hintChanged = typeof handler === 'function' ? handler : () => {};
+}
 export function updateHint() {
   const workspaceOnly = !assistantConfigured(state.settings)
     && pairedApiRoute('orchestrator', state.settings.roleModels.orchestrator) === 'desktop';
   els.composerHint.textContent = workspaceOnly ? '使用 @工作区 提问' : '';
+  hintChanged();
 }
 
 export function updateControls() {

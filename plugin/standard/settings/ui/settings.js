@@ -625,6 +625,38 @@ export function openSettings() {
   scheduleStatusRefresh();
 }
 
+function openRoleAt(detail) {
+  document.getElementById('settings-page-tab-0')?.click();
+  const role = detail?.role === 'worker' ? 'worker' : 'assistant';
+  const panel = rolePanels.find(item => item.dataset.modelRole === role) || rolePanels[0];
+  if (!panel) return;
+  panel.open = true;
+  const select = field(roleSelectors[panel.dataset.modelRole]);
+  if (detail?.provider && taskConfig && roleModels) {
+    taskOption(select, panel.dataset.modelRole);
+    const options = [...select.options];
+    const match = options.find(option => option.dataset.task === detail.provider &&
+        option.dataset.model === detail.model)
+      || options.find(option => option.dataset.task === detail.provider);
+    if (match && select.value !== match.value) {
+      select.value = match.value;
+      select.dispatchEvent(new Event('change', {bubbles:true}));
+    }
+  }
+  panel.scrollIntoView({block:'center'});
+  select?.focus({preventScroll:true});
+}
+window.addEventListener('reduction-settings-open-at', event => {
+  const detail = event.detail;
+  if (detail === 'roles' || (detail && typeof detail === 'object' && detail.role)) openRoleAt(detail);
+});
+export function openSettingsAt(target) {
+  if(formState==='Saving'||conflicts.busy)return;
+  if(ui.els.settingsSheet.classList.contains('hidden'))openSettings();
+  if(!ui.els.settingsSheet.classList.contains('hidden'))
+    window.dispatchEvent(new CustomEvent('reduction-settings-open-at',{detail:target ?? 'connect'}));
+}
+
 function refreshAppInfo() {
   const raw = callBridge('getAppInfo');
   ui.setAppInfo('');

@@ -16,6 +16,8 @@ import { ComposerDrafts } from './features/chat/composer-drafts.js';
 import { initializeChatDiagnostics, recordDraftObservation, chatPageInstanceId } from './features/chat/diagnostics.js';
 import { prepareUpdateInstall } from './features/chat/update-install.js';
 import { loadSettings } from './features/settings/settings-store.js';
+import { refreshConnectSummary, readConnectSummary } from './features/settings/tool-plugins.js';
+import { modelResolution } from './core/settings-defaults.js';
 import * as ui from './ui/ui.js';
 import * as voice from './features/voice/voice.js';
 import { playSplash } from './ui/splash.js';
@@ -172,6 +174,10 @@ window.Native = bindNativeEvents({
 
   onOpenCard(name) {
     cards.openLinkedCard(name);
+  },
+
+  onOpenSettings(target) {
+    settings.openSettingsAt(typeof target === 'string' ? target : 'connect');
   },
 
   // The conversation took in lines from the user's other device: drawn again, unless a reply is being written.
@@ -556,7 +562,10 @@ ui.els.cancelRecording.addEventListener('click', (event) => {
 });
 
 ui.els.settingsBtn.addEventListener('click', settings.openSettings);
-window.addEventListener('open-settings', settings.openSettings);
+window.addEventListener('open-settings', event => {
+  if (/** @type {CustomEvent} */ (event).detail) settings.openSettingsAt(/** @type {CustomEvent} */ (event).detail);
+  else settings.openSettings();
+});
 ui.els.closeSettings.addEventListener('click', ui.closeSheets);
 ui.els.settingsBackdrop.addEventListener('click', ui.closeSheets);
 ui.els.saveSettings.addEventListener('click', settings.saveSettingsForm);
@@ -610,6 +619,43 @@ ui.els.cardMediaInput.addEventListener('change', cards.attachMedia);
 ui.els.cardCopy.addEventListener('click', cards.copyCard);
 ui.els.cardDelete.addEventListener('click', cards.deleteCard);
 
+const connectHint = document.getElementById('connectHint');
+let taskConfiguration = null;
+let connectSummary = readConnectSummary();
+function updateConnectHint() {
+  if (!connectHint) return;
+  let modelUnavailable = false;
+  try {
+    const resolution = modelResolution('assistant', state.settings.roleModels.assistant);
+    modelUnavailable = resolution.known === true && resolution.route === 'none' &&
+      resolution.reason !== 'host_unavailable';
+  } catch (_) {}
+  if (!modelUnavailable && taskConfiguration?.roles?.assistant?.configured === false) modelUnavailable = true;
+  const noneConnected = Boolean(connectSummary && connectSummary.total > 0 && connectSummary.ready === 0);
+  const text = modelUnavailable ? '所选模型不可用，点此设置'
+    : noneConnected ? '还没有连接账号，点此连接' : '';
+  connectHint.textContent = text;
+  connectHint.classList.toggle('hidden', !text);
+}
+if (connectHint) connectHint.addEventListener('click', () => settings.openSettingsAt('connect'));
+window.addEventListener('reduction-connect-summary', event => {
+  connectSummary = /** @type {CustomEvent} */ (event).detail ?? null;
+  updateConnectHint();
+});
+window.addEventListener('reduction-task-models', event => {
+  taskConfiguration = /** @type {CustomEvent} */ (event).detail ?? null;
+  updateConnectHint();
+});
+ui.onHintChanged(updateConnectHint);
+if (ui.els.settingsSheet) {
+  new MutationObserver(() => {
+    if (ui.els.settingsSheet.classList.contains('hidden') &&
+        document.documentElement.classList.contains('desktop-client') && !state.busy) {
+      void refreshConnectSummary();
+    }
+  }).observe(ui.els.settingsSheet, {attributes:true, attributeFilter:['class']});
+}
+
 function init() {
   state.settings = loadSettings();
   state.messages = loadHistory();
@@ -628,6 +674,8 @@ function init() {
   ui.updateHint();
   ui.updateControls();
   ui.setStatus('');
+  updateConnectHint();
+  if (document.documentElement.classList.contains('desktop-client')) void refreshConnectSummary();
 
   if (document.documentElement.classList.contains('desktop-client')) {
     callBridge('requestMicPermission');

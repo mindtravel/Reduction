@@ -213,6 +213,8 @@ try {
       const url = new URL(typeof input === 'string' ? input : input.url, location.href);
       if (url.pathname === '/chief/voice-service-settings') return Promise.resolve(Response.json({ok:true,service:'separate',revision:1,doubaoVoice:'',doubaoCredentialSet:false}));
       if (url.pathname === '/chief/directory') return Promise.resolve(Response.json({entries:[],total:0}));
+      if (url.pathname === '/chief/tool-plugins') return Promise.resolve(Response.json({plugins:[]}));
+      if (url.pathname === '/task-harness' && init?.method === 'POST') return Promise.resolve(Response.json({kind:'selected',active:null,providers:[]}));
       return originalFetch(input, init);
     };
     const mock = new EventTarget();

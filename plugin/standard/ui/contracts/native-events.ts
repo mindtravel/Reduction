@@ -36,6 +36,7 @@ export const events = {
   onAgentActivity: ['string'],
   onTasksChanged: [],
   onOpenCard: ['string'],
+  onOpenSettings: ['string'],
   onHistoryChanged: [],
   onMemosChanged: [],
   onAssetsUpdated: ['string'],
