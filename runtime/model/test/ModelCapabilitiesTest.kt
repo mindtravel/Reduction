@@ -26,7 +26,7 @@ class ModelCapabilitiesTest {
                 probes++
                 if (fail) error("temporary error")
                 return DiscoveredModels("ready",mapOf("writer" to ModelCapabilities.received(listOf("text"),"discovered"),
-                    "reader" to ModelCapabilities.received(listOf("text","image","audio"),"discovered")),"account-a","cli-1.2")
+                    "reader" to ModelCapabilities.received(listOf("text","image","audio"),"discovered")),"account-a","codex-1.2")
             }
         }
         val catalog=LocalModelCatalog(access)

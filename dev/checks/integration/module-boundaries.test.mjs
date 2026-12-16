@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {classReferences,hardcodedSettings,pluginSharedStateAllowlist,pluginStateProblems,
+import {classReferences,codexReferenceExceptions,hardcodedSettings,pluginSharedStateAllowlist,pluginStateProblems,
   providerProtocolProblems,toolNameAuthorizationProblems,verifyReport,verifySourceLayout} from './module-boundaries.mjs';
 
 function bytecode(name,references=[]) {
@@ -771,4 +771,22 @@ test('vendor-specific Codex identifiers stay inside the Codex plugin', t => {
   fs.writeFileSync(plugin.sourceOwners.at(-1).sourceFiles[0],
     'package com.mindtravel.reduction.plugin.model.codex\nclass CodexPlugin\n');
   assert.equal(verifyReport(plugin).status, 'passed');
+});
+
+test('only listed files may name the external Codex desktop app window', t => {
+  for (const reason of codexReferenceExceptions.values()) assert.ok(reason.trim().length > 0);
+  const allowed = fixture(t);
+  const allowedApp = allowed.sourceOwners.find(row => row.id === ':app:desktop-host');
+  const allowedFile = path.join(allowedApp.directory, 'src/host/SelectedDesktop.kt');
+  fs.mkdirSync(path.dirname(allowedFile), {recursive: true});
+  fs.writeFileSync(allowedFile, 'package com.mindtravel.reduction.app.desktophost.host\nenum class App { CODEX, ANTIGRAVITY }\n');
+  allowedApp.sourceFiles = [allowedFile];
+  assert.equal(verifyReport(allowed).status, 'passed');
+  const sibling = fixture(t);
+  const siblingApp = sibling.sourceOwners.find(row => row.id === ':app:desktop-host');
+  const siblingFile = path.join(siblingApp.directory, 'src/host/Sibling.kt');
+  fs.mkdirSync(path.dirname(siblingFile), {recursive: true});
+  fs.writeFileSync(siblingFile, 'package com.mindtravel.reduction.app.desktophost.host\nval codex = "x"\n');
+  siblingApp.sourceFiles = [siblingFile];
+  assert.throws(() => verifyReport(sibling), /BM15.*Codex/);
 });

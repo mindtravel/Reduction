@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SelectedDesktopTest {
-    private val target = Identity(App.A, 12, 123, 42, "user", "project", "thread", "editor")
+    private val target = Identity(App.CODEX, 12, 123, 42, "user", "project", "thread", "editor")
     private var seen = Observation(target, empty = true, idle = true)
     private val operation = "ticket-123"
     private var writes = 0
@@ -38,7 +38,7 @@ class SelectedDesktopTest {
     }
 
     @Test fun DS01_Selected_DS03_Stopped() {
-        for (changed in listOf(target.copy(app=App.B),target.copy(pid=13),target.copy(processStart=124),
+        for (changed in listOf(target.copy(app=App.ANTIGRAVITY),target.copy(pid=13),target.copy(processStart=124),
             target.copy(window=43),target.copy(account="other"),target.copy(project="other"),
             target.copy(thread="other"),target.copy(editor="other"))) {
             seen = seen.copy(identity=changed)

@@ -194,7 +194,7 @@ stateDiagram-v2
 | BM03 | 已编译的类型引用越过模块边界；即使依赖报告被删改，字节码引用也必须报错。 |
 | BM04 | 通用模块出现厂商请求字段，或通过反射、动态类加载绕开编译依赖。 |
 | BM05 | 同一生产类由两个模块输出。没有独立编译输出时检查直接失败。 |
-| BM15 | 通用模块或宿主源码出现 Codex 标识；订阅专属代码只在 `plugin/model/codex`。 |
+| BM15 | 通用模块或宿主源码出现 Codex 标识；订阅专属代码只在 `plugin/model/codex`，仅允许清单中逐个写明理由的外部应用窗口标识。 |
 
 dev/checks/integration/module-boundaries.test.mjs 注入以上非法配置和字节码负对照，证明校验器会拒绝。根门禁同时运行检查器及其负对照，完整报告写入 build/reports/plugin-boundaries/。
 

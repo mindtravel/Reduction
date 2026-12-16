@@ -59,7 +59,7 @@ class WorkspaceShellInputs(
         val check = { checkAccess(); checkBinding() }
         val draftMount = ShellWorkspace(real(draft), WorkspacePermission.WRITE, protectGit = true)
         val layout = ticketWorkspaceLayout(workspaces(), binding.mounts, draftMount)
-        // An authorized folder is handed over whole, as external command-line tools do: nothing inside it is
+        // An authorized folder is handed over whole, as Codex and Claude Code do: nothing inside it is
         // walked or picked over, so a command starts as fast in a large checkout as in an empty folder.
         // What stays hidden is the short list the host already knows: the application's own private
         // folders and a nested workspace that carries its own grant.

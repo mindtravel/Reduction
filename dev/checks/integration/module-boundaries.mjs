@@ -288,15 +288,23 @@ export function desktopHostHarnessImports(report) {
 // Subscription vendors report their own identity; generic modules and hosts must stay vendor-neutral.
 export const codexPluginOwner = ':plugin:model:codex';
 export const vendorIdentifierPattern = /codex/i;
+// Per-file exceptions: each entry names one identifier for an existing external desktop app window.
+// A new exception requires a reason here; do not rename the identifier to get around the rule.
+export const codexReferenceExceptions = new Map([
+  ['app/desktop-host/src/host/SelectedDesktop.kt',
+    'Names the external Codex desktop application window selected for desktop-session handoff, not the subscription model plugin.'],
+]);
 export function codexReferenceProblems(report) {
   const root = portable(fs.realpathSync(report.repository));
   const issues = [];
   for (const owner of report.sourceOwners ?? []) {
     if (owner.id === codexPluginOwner) continue;
     for (const source of owner.sourceFiles ?? []) {
+      const file = portable(path.relative(root, source));
+      if (codexReferenceExceptions.has(file)) continue;
       const code = kotlinCode(fs.readFileSync(source, 'utf8'), true);
       if (vendorIdentifierPattern.test(code))
-        issues.push({owner:owner.id, file:portable(path.relative(root, source)), reference:'Codex'});
+        issues.push({owner:owner.id, file, reference:'Codex'});
     }
   }
   return issues;
