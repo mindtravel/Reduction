@@ -16,6 +16,7 @@ import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
 import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.process.ChildProcesses
 
 
 
@@ -67,7 +68,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
             File(bundle, "python/python.exe").path
         } else configured ?: "python.exe"
         val scriptFile = if (isCard) cardProgramDirectory.resolve(script.removePrefix("desktop/card/")) else root.resolve(script)
-        return ProcessBuilder(executable, "-B", "-X", "utf8", scriptFile.path)
+        return ChildProcesses.register(ProcessBuilder(executable, "-B", "-X", "utf8", scriptFile.path)
             .directory(program).redirectErrorStream(true)
             .apply {
                 if (bundle != null) {
@@ -79,7 +80,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
                 environment()["REDUCTION_CONFIG_DIR"] = configDir.path
                 if (script == "desktop/card/files.py") environment()["REDUCTION_CARD_READERS_DIR"] =
                     toolDirectory("REDUCTION_CARD_READERS_DIR", "card-readers").path
-            }.start()
+            }.start())
     }
 
     override fun localPath(path: String): File {

@@ -2,6 +2,7 @@ package com.mindtravel.reduction.runtime.workspace
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
+import com.mindtravel.reduction.runtime.process.ChildProcesses
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -42,7 +43,7 @@ class SupervisedSandbox(
         signal.ensureActive()
         val cards = channel?.let { serveCards?.invoke(it) }
         val process = try {
-            WorkspaceStageProbe.measure("shell.supervisor") { startProcess() }
+            ChildProcesses.register(WorkspaceStageProbe.measure("shell.supervisor") { startProcess() })
         } catch (failure: Exception) {
             cards?.close()
             throw WorkspaceCommandRefused("executor_unavailable", null, "无法启动受限 Bash：${failure.message}")
@@ -95,6 +96,7 @@ class SupervisedSandbox(
             runCatching { process.outputStream.close() }
             if (process.isAlive) { process.destroyForcibly(); process.waitFor() }
             stdout.join(); stderr.join()
+            ChildProcesses.unregister(process)
         }
         val rawExit = process.exitValue()
         if (rawExit == PREPARE_EXIT && !cancelled && !timedOut) parseRefusal(stderr.bytes())?.let { throw it }

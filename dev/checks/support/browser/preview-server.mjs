@@ -35,8 +35,13 @@ export async function startPreviewServer() {
   const assets = await currentAssets();
   const server = http.createServer((req, res) => {
     try {
+      const route = new URL(req.url, 'http://localhost').pathname;
+      if (req.method === 'POST' && route === '/exit/work') {
+        req.resume();
+        return res.writeHead(200, {'Content-Type':'application/json'}).end('{"ok":true}');
+      }
       if (req.method !== 'GET') return res.writeHead(405).end();
-      const name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+      const name = decodeURIComponent(route);
       if (name === '/favicon.ico') return res.writeHead(204).end();
       const url = name === '/' ? 'index.html' : name.replace(/^\/+/, '');
       const bytes = assets.get(url);

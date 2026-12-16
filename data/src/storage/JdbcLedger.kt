@@ -33,6 +33,21 @@ class JdbcLedger(private val file: File) : LedgerConnection {
 
     override fun <T> writeTransaction(work: (LedgerSql) -> T): T = run(work, immediate = true)
 
+    /**
+     * Leaves the database as one self-contained file: the WAL is checkpointed into the main file
+     * and the journal mode returns to DELETE so no -wal or -shm side file remains after close.
+     */
+    override fun close() {
+        if (!file.isFile) return
+        DriverManager.getConnection("jdbc:sqlite:" + file.absolutePath).use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("PRAGMA busy_timeout=15000")
+                runCatching { statement.execute("PRAGMA wal_checkpoint(TRUNCATE)") }
+                runCatching { statement.execute("PRAGMA journal_mode=DELETE") }
+            }
+        }
+    }
+
     private fun <T> run(work: (LedgerSql) -> T, immediate: Boolean): T {
         file.absoluteFile.parentFile.mkdirs()
         var writeUpFront = immediate

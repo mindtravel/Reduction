@@ -50,4 +50,6 @@ interface TaskHarness : AutoCloseable {
     fun refreshModelCatalog(): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
     /** Save the semantic role -> provider/model choices for this workspace and read them back. */
     fun saveRoleModels(request: JSONObject): JSONObject = error("当前工作区不支持保存角色模型")
+    /** Work still running or waiting inside this harness, for the full-exit confirmation. */
+    fun pendingWork(): JSONArray = JSONArray()
 }

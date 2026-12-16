@@ -18,6 +18,9 @@ interface LedgerConnection {
      * before its first write, so a deferred upgrade must not run the body twice.
      */
     fun <T> writeTransaction(work: (LedgerSql) -> T): T = transaction(work)
+
+    /** Closes any database resource owned by this connection; stateless connections do nothing. */
+    fun close() {}
 }
 
 data class EvidenceWake(val proof: Int, val source: Int, val revision: Long, val item: Int)

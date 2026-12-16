@@ -726,6 +726,19 @@ internal class DesktopSuperAgent(
         if (folderOnly(project)) JSONObject()
         else registeredTaskFacts(binding(project)).getJSONObject("taskCounts")
 
+    override fun pendingWork(): JSONArray {
+        val items = JSONArray()
+        val current = authority.savedSettings()
+        for (project in beta.managedProjects(current)) {
+            val registered = runCatching { binding(project) }.getOrNull() ?: continue
+            val counts = runCatching { manager.taskFacts(registered).getJSONObject("taskCounts") }.getOrNull() ?: continue
+            val running = counts.optInt("inProgress", 0)
+            if (running > 0) items.put(JSONObject().put("kind", "tasks").put("count", running)
+                .put("label", "$running 个任务正在执行"))
+        }
+        return items
+    }
+
     override fun questions(): JSONArray = JSONArray()
     override fun ask(project: String, turn: String, prompt: String, choices: List<String>, subjectContext: String): JSONObject =
         error("这个 Harness 不接收助手提问")

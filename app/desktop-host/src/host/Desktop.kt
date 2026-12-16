@@ -103,6 +103,7 @@ import com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFact
 import com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.runtime.process.ChildProcesses
 import java.util.concurrent.Semaphore
 
 /** The desktop has one workspace harness; the identifier stays stable for stored references. */
@@ -123,6 +124,12 @@ class Desktop(
     private val port: Int = DesktopDefaults.port,
     private val dataLock: DataDirectoryLock = DataDirectoryLock.acquire(data),
 ) {
+    private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val exitGate = Any()
+    @Volatile private var exitStarted = false
+    @Volatile private var exitHandler: (() -> Unit)? = null
+    @Volatile private var pageExitWork: List<String> = emptyList()
+    @Volatile internal var startupNotice: String? = null
     private val company = DesktopRuntime.company
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
     private val personalWorkspace = DesktopBetaWorkspace(data)
@@ -131,6 +138,76 @@ class Desktop(
     internal fun serverReady() {
         workspaceStartup.serverReady()
         relayTunnel?.start()
+    }
+
+    internal fun setExitHandler(handler: () -> Unit) { exitHandler = handler }
+
+    /** Retires a relay supervisor left by a previous Windows installation. */
+    internal fun retireLegacyRelaySupervisor() {
+        val result = runCatching { LegacyRelaySupervisor.retire(DesktopRuntime.platform.paths.root) }.getOrNull() ?: return
+        Logs.add(result.message)
+        if (result.outcome == "unrecognized") {
+            startupNotice = result.message
+            System.err.println(result.message)
+        }
+    }
+
+    /** The page reports its local drafts and unresolved card writes; the backend owns the single answer. */
+    internal fun updatePageExitWork(raw: JSONObject): JSONObject {
+        val items = raw.optJSONArray("items") ?: return JSONObject().put("error", "items must be an array")
+        val normalized = ArrayList<String>()
+        for (index in 0 until items.length()) {
+            val item = items.optString(index, "").trim()
+            if (item.isNotEmpty() && item.length <= 120) normalized += item
+            if (normalized.size >= 32) break
+        }
+        pageExitWork = normalized.distinct()
+        return JSONObject().put("ok", true)
+    }
+
+    internal fun pendingExitWork(): List<String> {
+        val items = ArrayList<String>()
+        if (conversation.isBusy()) items += "正在处理对话"
+        val holders = captures.holders()
+        if (holders.length() > 0) items += if (holders.length() == 1) "正在录音" else "${holders.length()} 个录音正在进行"
+        val confirmations = toolPlugins.pendingConfirmations().length()
+        if (confirmations > 0) items += "$confirmations 项操作待确认"
+        val drafts = cardFiles.pendingDrafts()
+        if (drafts.isNotEmpty()) items += "${drafts.size} 张卡片有未保存的草稿"
+        workspacesOwner.currentOrNull()?.let { harness ->
+            val work = harness.pendingWork()
+            for (index in 0 until work.length()) {
+                val label = work.optJSONObject(index)?.optString("label", "").orEmpty().trim()
+                if (label.isNotEmpty()) items += label
+            }
+        }
+        items += pageExitWork
+        return items.map(String::trim).filter(String::isNotEmpty).distinct()
+    }
+
+    /**
+     * The one exit decision shared by the tray, pet menu, settings page and launcher stop.
+     * Pending work asks once; without work, or after confirmation, the registered exit handler
+     * runs the same shutdown path as the JVM shutdown hook.
+     */
+    internal fun exitRequest(confirm: Boolean): JSONObject = synchronized(exitGate) {
+        if (exitStarted) return JSONObject().put("status", "exiting")
+        val items = pendingExitWork()
+        if (items.isNotEmpty() && !confirm) {
+            return JSONObject().put("status", "confirm").put("count", items.size)
+                .put("items", org.json.JSONArray(items))
+        }
+        exitStarted = true
+        val handler = exitHandler
+        Thread({
+            try {
+                if (handler != null) handler() else closeWorkspaces()
+            } catch (failure: Throwable) {
+                System.err.println("退出失败：${failure.message ?: failure.javaClass.simpleName}")
+                Logs.add("退出失败：${failure.message ?: failure.javaClass.simpleName}")
+            }
+        }, "reduction-exit-request").apply { isDaemon = false; start() }
+        JSONObject().put("status", "exiting")
     }
     private fun recoverWorkspaces() = DesktopStartupTiming.measure("startWorkspaceNotifications") {
         val harness = workspaces
@@ -341,11 +418,42 @@ class Desktop(
         else -> "SuperAgent"
     }
     internal fun closeWorkspaces() {
-        relayTunnel?.close()
-        toolPlugins.closeAccounts()
-        workspaceStartup.close()
-        workspacesOwner.close()
-        dataLock.close()
+        if (!closed.compareAndSet(false, true)) return
+        val failures = mutableListOf<Throwable>()
+        fun step(name: String, action: () -> Unit) {
+            try { action() } catch (failure: Throwable) {
+                failures += failure
+                Logs.add("退出清理失败（$name）：${failure.message ?: failure.javaClass.simpleName}")
+            }
+        }
+        step("对话") { chat.cancel() }
+        step("卡片任务") { cardJobs.close() }
+        step("录音") { captures.close() }
+        step("朗读") { speech.stop(false); speech.dispose() }
+        step("音频") { audio?.close() }
+        step("转接") { relayTunnel?.close() }
+        step("插件") { toolPlugins.closeAccounts() }
+        step("启动任务") { workspaceStartup.close() }
+        step("工作区") { workspacesOwner.close() }
+        step("旧中继监督") { LegacyRelaySupervisor.retire(DesktopRuntime.platform.paths.root, 1_000L)?.let { Logs.add(it.message) } }
+        val remaining = try { ChildProcesses.terminateAll(2_000L) } catch (failure: Throwable) {
+            failures += failure
+            Logs.add("退出清理失败（子进程）：${failure.message ?: failure.javaClass.simpleName}")
+            emptyList()
+        }
+        if (remaining.isNotEmpty()) {
+            val failure = IllegalStateException("退出后仍有后台子进程未结束：" + remaining.joinToString(","))
+            failures += failure
+            Logs.add(failure.message.orEmpty())
+        }
+        step("诊断") { diagnosticLog.close() }
+        step("个人库") { personalStore.close() }
+        step("目录锁") { dataLock.close() }
+        if (failures.isNotEmpty()) {
+            val first = failures.first()
+            failures.drop(1).forEach(first::addSuppressed)
+            throw first
+        }
     }
 
     private fun openRelayTunnel(): RelayTunnel? {
@@ -594,6 +702,7 @@ class Desktop(
         val skin = currentPetSkin
         val undos = cards.availableUndos(line.undos)
         return JSONObject().put("choices", JSONArray())
+        .put("exiting", exitStarted)
         .put("state", when {
             petListening -> "listening"
             playback != null -> "speaking"
@@ -745,7 +854,8 @@ class Desktop(
             personalLog = personalLog, cards = cards, articles = articles, speech = speech,
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,
             modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText,
-            captureTrace = { captures.submissionTrace(it) }
+            captureTrace = { captures.submissionTrace(it) },
+            startupNotice = { startupNotice }
         )
     }
     private val http by lazy {
@@ -763,7 +873,9 @@ class Desktop(
             answerApproval = { id, allowed -> toolPlugins.answerConfirmation(id, if (allowed) "allow" else "deny") },
             firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = { workspacesOwner.currentOrNull()?.saveRoleModels(it) ?: error("当前工作区尚未启动") }, asrReady = ::asrReady,
             onPhonePaired = { pair -> relayTunnel?.allow(pair.phone, pair.relayCredential()) },
-            onPhoneRemoved = { phone -> relayTunnel?.revoke(phone) }
+            onPhoneRemoved = { phone -> relayTunnel?.revoke(phone) },
+            requestExit = ::exitRequest,
+            updatePageExitWork = ::updatePageExitWork
         )
     }
 

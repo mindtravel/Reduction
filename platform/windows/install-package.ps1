@@ -32,21 +32,9 @@ if (!$PSBoundParameters.ContainsKey('InstallDir') -and $channel -ne 'stable') {
 }
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 
-function Get-ActivationPets([string]$Path) {
-    foreach ($row in @(Get-CimInstance Win32_Process -Filter "Name='ReductionPet.exe'" -ErrorAction Stop)) {
-        if ($row.ExecutablePath -and $row.ExecutablePath -ne $Path) { continue }
-        if (!$row.ExecutablePath -or !$row.CreationDate) { throw "Cannot verify a desktop pet (PID $($row.ProcessId))." }
-        $row
-    }
-}
-
 $recovery = Join-Path $InstallDir '.activation-recovery'
 $launcher = Join-Path $InstallDir 'start-windows.ps1'
 $petPath = Join-Path $InstallDir 'ReductionPet.exe'
-
-function Stop-InstalledPet([string]$Path) {
-    Stop-VerifiedProcesses { Get-ActivationPets $Path } 'Desktop pet'
-}
 
 function Invoke-LibraryRecovery([string]$Operation, [string]$Folder, $Runtime) {
     $receipt = Join-Path $Folder 'personal-library.json'
@@ -191,9 +179,8 @@ function Restore-Activation {
         Read-LegacyInstallation $InstallDir
     }
     if ($previous) { $previous | Add-Member -NotePropertyName KnownPids -NotePropertyValue @($journal.previousPids) -Force }
-    Stop-InstalledPet $petPath
-    Stop-ActivationBackend $journal.candidate
-    Stop-ActivationBackend $previous
+    Stop-ReductionInstallation $InstallDir $journal.candidate -AllowLegacy
+    Stop-ReductionInstallation $InstallDir $previous -AllowLegacy
     if ($journal.libraryCheckpoint -and $journal.libraryCheckpoint -ne (Get-FileSha256 (Join-Path $recovery 'personal-library.json'))) {
         throw 'The required personal library recovery receipt changed.'
     }
@@ -269,7 +256,7 @@ function Install-ReductionPackage {
     }
     $plan = New-InstallationPlan $InstallDir $installed $previous $InstallOptions
     $runtime = $plan.Runtime
-    $petWasRunning = @(Get-ActivationPets $petPath).Count -gt 0
+    $petWasRunning = @(Get-InstallationPets $petPath).Count -gt 0
     $previousPids = @(Get-ActivationBackends $previous | Select-Object -ExpandProperty ProcessId)
     if ($previous) { $previous | Add-Member -NotePropertyName KnownPids -NotePropertyValue $previousPids -Force }
     $candidate = @{ Java=$runtime.Java; Library=$runtime.Library; DataHome=$runtime.DataHome; DataDir=$runtime.DataDir;
@@ -277,8 +264,7 @@ function Install-ReductionPackage {
         identity=$from }
     Save-ActivationSnapshot $candidate $plan $previousPids $petWasRunning $legacyHash
     try {
-        Stop-InstalledPet $petPath
-        Stop-ActivationBackend $previous
+        Stop-ReductionInstallation $InstallDir $previous -AllowLegacy
         if (@(Get-ActivationBackends $candidate).Count) { throw 'Candidate still running before the personal checkpoint.' }
         Invoke-LibraryRecovery 'prepare' $recovery $candidate
         $receipt = Join-Path $recovery 'personal-library.json'

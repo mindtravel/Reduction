@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.model.codex
 
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.process.ChildProcesses
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -35,7 +36,7 @@ internal object CodexVersion {
             .directory(executable.parentFile)
             .redirectError(ProcessBuilder.Redirect.DISCARD)
         launch.environment().keys.removeIf { it.uppercase() in setOf("CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL") }
-        val process = try { launch.start() } catch (_: Exception) { return null }
+        val process = try { ChildProcesses.register(launch.start()) } catch (_: Exception) { return null }
         try {
             if (!process.waitFor(5, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
@@ -46,7 +47,7 @@ internal object CodexVersion {
             return process.inputStream.bufferedReader().readText().trim().takeIf(String::isNotEmpty)
         } catch (_: Exception) {
             return null
-        }
+        } finally { ChildProcesses.unregister(process) }
     }
 
     /** Handshake version wins when it carries a version; otherwise ask the program itself. */

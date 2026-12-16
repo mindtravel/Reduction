@@ -11,7 +11,7 @@ import java.io.InputStream
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** All personal writes, including installation of a verified exchange, use a single SQLite transaction. */
-class PersonalStore(private val connection: LedgerConnection, initialLibraryId: LibraryId = LibraryId.new()) : com.mindtravel.reduction.runtime.api.materials.WorkspaceCardStore {
+class PersonalStore(private val connection: LedgerConnection, initialLibraryId: LibraryId = LibraryId.new()) : com.mindtravel.reduction.runtime.api.materials.WorkspaceCardStore, AutoCloseable {
     override fun lifecycleRevision(card: Card) = card.lifecycleRevision()
     override fun <T> withCardTransaction(action: com.mindtravel.reduction.runtime.api.materials.CardPublishTransaction.() -> T): T = transaction { action(this) }
     companion object { const val CURRENT_SCHEMA_VERSION = 3 }
@@ -145,6 +145,9 @@ class PersonalStore(private val connection: LedgerConnection, initialLibraryId: 
 
     /** Export immutable content with one SQLite cursor and a verified digest. */
     fun copyOriginal(hash: BlobHash, output: java.io.OutputStream) = transaction { copyOriginal(hash,output) }
+
+    /** Closes the underlying ledger after all owners have stopped using it. */
+    override fun close() = connection.close()
 
     fun preferences(): PersonalPreferences = transaction { preferences() }
     fun sharingPolicy(): SharingPolicy = transaction { sharingPolicy() }

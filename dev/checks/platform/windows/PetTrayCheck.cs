@@ -86,9 +86,9 @@ static class PetTrayCheck {
     });
     var icon = (Forms.NotifyIcon)type.GetField("icon", Any).GetValue(tray);
     using (tray) {
-      Require(icon.Visible && icon.Icon != null && icon.Text == "Reduction", "Reduction tray identity is absent");
+      Require(icon.Visible && icon.Icon != null && icon.Text == "Reduction 正在后台运行", "Reduction tray identity is absent");
       var items = icon.ContextMenuStrip.Items.OfType<Forms.ToolStripMenuItem>().ToArray();
-      Require(items.Select(i => i.Text).SequenceEqual(new[] { "找回桌宠", "打开主面板", "收起桌宠", "退出桌宠" }), "Tray menu actions changed");
+      Require(items.Select(i => i.Text).SequenceEqual(new[] { "找回桌宠", "打开主面板", "隐藏桌宠", "退出 Reduction" }), "Tray menu actions changed");
       var click = typeof(Forms.NotifyIcon).GetMethod("OnMouseClick", Any);
       click.Invoke(icon, new object[] { new Forms.MouseEventArgs(Forms.MouseButtons.Right, 1, 0, 0, 0) });
       Require(restored == 0, "Right click unexpectedly restored the pet");

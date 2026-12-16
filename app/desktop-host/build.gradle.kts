@@ -111,7 +111,11 @@ tasks.withType<Test>().configureEach {
 // DesktopUpdateRoutesTest checks the paired-computer update edges in-process, including the
 // install placement receipt it asks the Python preflight to write.
 val rewriteTrace = layout.buildDirectory.file("rewrite-trace.json")
-tasks.test {
+val desktopTestPlatform = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "windows" else "wsl"
+tasks.named<Test>("test") {
+    dependsOn(":platform:$desktopTestPlatform:installDist")
+    systemProperty("reduction.desktopDistribution",
+        rootProject.layout.projectDirectory.dir("platform/$desktopTestPlatform/build/install/reduction").asFile.absolutePath)
     inputs.files(rootProject.file("dev/checks/dev/release/desktop-update-state.test.mjs"),
         rootProject.file("docs/platform/android/update.md"),
         rootProject.file("dev/release/update_placement.py"),

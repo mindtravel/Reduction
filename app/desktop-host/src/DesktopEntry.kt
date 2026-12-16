@@ -85,7 +85,32 @@ fun main(args: Array<String>) {
             null
         }
     } else null
-    installDesktopShutdown({ phone?.stop(0); server.stop(0); requests.shutdown() }, desktop::closeWorkspaces)
+    val servingStopped = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun stopServing() {
+        if (!servingStopped.compareAndSet(false, true)) return
+        runCatching { phone?.stop(0) }
+        runCatching { server.stop(0) }
+        runCatching { requests.shutdown() }
+    }
+    val exiting = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun requestApplicationExit() {
+        if (!exiting.compareAndSet(false, true)) return
+        Thread({
+            var failure: Throwable? = null
+            try {
+                stopServing()
+                desktop.closeWorkspaces()
+            } catch (error: Throwable) {
+                failure = error
+                System.err.println("退出清理未完成：${error.message ?: error.javaClass.simpleName}")
+            } finally {
+                exitProcess(if (failure == null) 0 else 1)
+            }
+        }, "reduction-app-exit").apply { isDaemon = false; start() }
+    }
+    desktop.setExitHandler(::requestApplicationExit)
+    installDesktopShutdown(::stopServing, desktop::closeWorkspaces)
+    runCatching { desktop.retireLegacyRelaySupervisor() }
     server.createContext("/") { exchange ->
         runCatching { desktop.handle(exchange) }.onFailure {
             // Said in the log: a request that fails without a word leaves nothing to go on.
