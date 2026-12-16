@@ -136,7 +136,9 @@ class DataDirectoryMaintenanceTest {
         assertEquals(2, defaults.migrationKeepCount)
         assertEquals(14, defaults.migrationMinDays)
         assertEquals(30, defaults.retiredPurgeDays)
-        assertEquals(2, defaults.retiredMinRuns)
+        assertEquals(20, defaults.retiredMinRuns)
+        assertEquals(20, defaults.retiredMinDays)
+        assertEquals(30, defaults.retiredEvidenceDays)
         assertEquals(14, defaults.diagnosticsMaxDays)
         assertEquals(500L * 1024 * 1024, defaults.diagnosticsMaxBytes)
         assertEquals(7, defaults.taskWorkDays)
@@ -146,7 +148,7 @@ class DataDirectoryMaintenanceTest {
             if (entry.policy == DataDirectoryPolicy.UNKNOWN) continue
             for (path in entry.paths) assertTrue("documented manifest is missing $path", document.contains(path))
         }
-        for (value in listOf("30 天", "2 份", "14 天", "500 MB", "7 天", "2 次")) {
+        for (value in listOf("30 天", "2 份", "14 天", "500 MB", "7 天", "20 次")) {
             assertTrue("documented defaults are missing $value", document.contains(value))
         }
     }
@@ -304,17 +306,21 @@ class DataDirectoryMaintenanceTest {
         assertTrue(usage.getJSONObject("usage").getLong("retired") > 0)
         assertTrue(usage.getLong("lastCleanupAt") == now)
 
-        // Second distinct run day: the old batch still needs one more later successful run.
-        DataDirectoryMaintenance(root, clock = { now + day }, activeTraceIds = { setOf("active-trace") },
+        // The batch needs this machine's own evidence: 20 completed runs on 20 later days inside a
+        // 30-day run history. A handful of runs is never enough.
+        for (offset in 1..29) {
+            DataDirectoryMaintenance(root, clock = { now + offset * day }, activeTraceIds = { setOf("active-trace") },
+                libraryOpened = opened(root)).cleanup()
+            assertTrue("batch stayed after $offset later runs", File(root, "retired/2020-01-01").isDirectory)
+        }
+        val matured = DataDirectoryMaintenance(root, clock = { now + 30 * day }, activeTraceIds = { setOf("active-trace") },
             libraryOpened = opened(root)).cleanup()
-        assertTrue("a single later run is not enough", File(root, "retired/2020-01-01").isDirectory)
-        val third = DataDirectoryMaintenance(root, clock = { now + 2 * day }, activeTraceIds = { setOf("active-trace") },
-            libraryOpened = opened(root)).cleanup()
-        assertFalse(third.getBoolean("firstRun"))
-        assertEquals(1, actions(third).getValue("retired").getInt("count"))
+        assertFalse(matured.getBoolean("firstRun"))
+        // The ancient batch and the batch this test's first run created both pass the evidence bar.
+        assertEquals(2, actions(matured).getValue("retired").getInt("count"))
         assertFalse(File(root, "retired/2020-01-01").exists())
         assertEquals("user-result", File(root, "exports/user-report.pdf").readText())
-        assertEquals(3, receiptLines(root).size)
+        assertEquals(31, receiptLines(root).size)
     }
 
     @Test fun unhealthyLibraryBlocksEveryCleanupAndKeepsTheEmptyLibraryGuard() {
@@ -343,20 +349,24 @@ class DataDirectoryMaintenanceTest {
         assertEquals("legacy-agent", File(recovering, "agent-runs.json").readText())
     }
 
-    @Test fun systemClockJumpForwardDoesNotPurgeAFreshBatch() {
+    @Test fun aPersistentlyWrongClockCannotPurgeABatchWithinAFewRuns() {
         val root = temporary.newFolder("clock")
         card(root, "卡片")
         file(root, "agent-runs.json", "one")
         DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
         assertTrue(File(root, "retired/$date/.batch.json").isFile)
-        // A forward jump of 40 days is one run, not two later days, so the batch stays.
-        val jumped = DataDirectoryMaintenance(root, clock = { now + 40 * day }, libraryOpened = opened(root)).cleanup()
-        assertTrue(File(root, "retired/$date/legacy/agent-runs.json").isFile)
-        assertFalse(actions(jumped).containsKey("retired"))
-        // Two successful runs on two later days may delete it.
-        DataDirectoryMaintenance(root, clock = { now + 55 * day }, libraryOpened = opened(root)).cleanup()
-        val third = DataDirectoryMaintenance(root, clock = { now + 56 * day }, libraryOpened = opened(root)).cleanup()
-        assertEquals(1, actions(third).getValue("retired").getInt("count"))
+        // The clock is wrong from then on and jumps 40 days. Each run is one completed run on one
+        // day: two later runs are not the evidence deletion needs.
+        for (offset in listOf(40L, 41L)) {
+            val wrong = DataDirectoryMaintenance(root, clock = { now + offset * day }, libraryOpened = opened(root)).cleanup()
+            assertTrue(File(root, "retired/$date/legacy/agent-runs.json").isFile)
+            assertFalse(actions(wrong).containsKey("retired"))
+        }
+        // Only a full 30-day run history with 20 later runs deletes it.
+        for (offset in 42L..69L) {
+            DataDirectoryMaintenance(root, clock = { now + offset * day }, libraryOpened = opened(root)).cleanup()
+            if (offset < 69L) assertTrue(File(root, "retired/$date/legacy/agent-runs.json").isFile)
+        }
         assertFalse(File(root, "retired/$date").exists())
     }
 
@@ -559,12 +569,15 @@ class DataDirectoryMaintenanceTest {
         DataDirectoryMaintenance(dc04Root, clock = { now }, libraryOpened = opened(dc04Root)).cleanup()
         file(dc04Root, "agent-workflow.json", "two")
         batch(dc04Root, "2020-01-01", now - 3000 * day)
-        DataDirectoryMaintenance(dc04Root, clock = { now + day }, libraryOpened = opened(dc04Root)).cleanup()
+        for (offset in 1L..29L) {
+            DataDirectoryMaintenance(dc04Root, clock = { now + offset * day }, libraryOpened = opened(dc04Root)).cleanup()
+            assertTrue("a batch that is old by date alone stays", File(dc04Root, "retired/2020-01-01").isDirectory)
+        }
         file(dc04Root, "review-question.json", "three")
-        val dc04 = DataDirectoryMaintenance(dc04Root, clock = { now + 2 * day }, libraryOpened = opened(dc04Root)).cleanup()
+        val dc04 = DataDirectoryMaintenance(dc04Root, clock = { now + 30 * day }, libraryOpened = opened(dc04Root)).cleanup()
         assertFalse(dc04.getBoolean("firstRun"))
         assertEquals(1, actions(dc04).getValue("legacy").getInt("count"))
-        assertEquals(1, actions(dc04).getValue("retired").getInt("count"))
+        assertEquals(2, actions(dc04).getValue("retired").getInt("count"))
         traces += trace(listOf("DC01" to "Ready", "DC04" to "Ready"))
 
         val dc05Root = temporary.newFolder("dc05")

@@ -134,6 +134,7 @@ class DataDirectoryMaintenance(
         val actions = linkedMapOf<String, LinkedHashMap<String, MaintenanceCounter>>()
         val skipped = linkedMapOf<String, MaintenanceCounter>()
         val retainedWork = ArrayList<Pair<String, String>>()
+        val completedRuns = currentState?.optInt("runCount", 0) ?: 0
         val deadline = System.nanoTime() + policy.runBudgetMillis * 1_000_000L
         fun outOfTime() = closed.get() || System.nanoTime() > deadline
 
@@ -163,7 +164,7 @@ class DataDirectoryMaintenance(
                 return false
             }
             val bytes = sizeOf(verified)
-            val destination = retiredDestination(root, category, verified.fileName.toString(), now)
+            val destination = retiredDestination(root, category, verified.fileName.toString(), now, completedRuns)
             if (destination == null) {
                 skip(category, "retired_unavailable")
                 return false
@@ -267,7 +268,8 @@ class DataDirectoryMaintenance(
             .put("skipped", skippedArray(skipped))
         appendReceipt(root, receipt)
         writeState(root, JSONObject().put("schema", 1).put("initialized", true).put("lastCleanupAt", now)
-            .put("lastReceipt", receiptId).put("runDays", JSONArray(runDays)))
+            .put("lastReceipt", receiptId).put("runCount", (currentState?.optInt("runCount", 0) ?: 0) + 1)
+            .put("runDays", JSONArray(runDays)))
         cachedUsage = null
         return cleanupResult(now, firstRun, actions, skipped, retainedWork).put("receipt", receipt)
     }
@@ -281,7 +283,9 @@ class DataDirectoryMaintenance(
     ) {
         val retiredRoot = safeCandidate(root, retiredRelative) ?: return
         if (!Files.isDirectory(retiredRoot, NOFOLLOW_LINKS) || Files.isSymbolicLink(retiredRoot)) return
-        val recordedDays = runDays(state, now).filter { it < today(now) }.toSet()
+        // Stored days only: today's run is not evidence yet, and mixing it in would push the oldest
+        // recorded day out of the window.
+        val recordedDays = recordedRunDays(state).filter { it < today(now) }.toSet()
         val batches = runCatching { Files.newDirectoryStream(retiredRoot).use { it.toList() } }.getOrDefault(emptyList())
             .sortedBy { it.fileName.toString() }
         for (batch in batches) {
@@ -297,9 +301,14 @@ class DataDirectoryMaintenance(
             val movedAt = data?.optLong("movedAt", 0L) ?: 0L
             if (movedAt <= 0L || now < movedAt) continue
             if (now - movedAt < policy.retiredPurgeDays.toLong() * dayMillis) continue
+            // Monotonic evidence kept by this machine: completed runs and the calendar days they
+            // fell on. A clock that is persistently wrong still has to accumulate both, so two or
+            // three runs cannot delete a batch.
             val movedDay = today(movedAt)
-            val laterRuns = recordedDays.count { it > movedDay }
-            if (laterRuns < policy.retiredMinRuns) continue
+            val completedRuns = state?.optInt("runCount", 0) ?: 0
+            if (completedRuns - (data?.optInt("movedAtRunCount", 0) ?: 0) < policy.retiredMinRuns) continue
+            if (recordedDays.size < policy.retiredEvidenceDays) continue
+            if (recordedDays.count { it > movedDay } < policy.retiredMinDays) continue
             if (inUse(root, batch)) {
                 skip("retired", "in_use", 1)
                 continue
@@ -613,14 +622,16 @@ class DataDirectoryMaintenance(
     private fun today(millis: Long): String =
         LocalDate.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).toString()
 
-    private fun runDays(state: JSONObject?, now: Long): List<String> {
+    private fun recordedRunDays(state: JSONObject?): List<String> {
         val days = linkedSetOf<String>()
         state?.optJSONArray("runDays")?.let { array ->
             for (index in 0 until array.length()) array.optString(index).takeIf { it.isNotBlank() }?.let(days::add)
         }
-        days += today(now)
-        return days.toList().takeLast(10)
+        return days.toList()
     }
+
+    private fun runDays(state: JSONObject?, now: Long): List<String> =
+        (recordedRunDays(state) + today(now)).distinct().takeLast(policy.retiredEvidenceDays)
 
     private fun readState(root: Path?): JSONObject? {
         if (root == null) return null
@@ -706,14 +717,18 @@ class DataDirectoryMaintenance(
         return if (Files.isDirectory(target, NOFOLLOW_LINKS) && !Files.isSymbolicLink(target)) target else null
     }
 
-    private fun retiredDestination(root: Path, category: String, name: String, now: Long): Path? {
+    private fun retiredDestination(root: Path, category: String, name: String, now: Long, completedRuns: Int): Path? {
         val date = today(now)
         val batch = ensureDirectory(root, relative(retiredRelative, date)) ?: return null
         val batchReceipt = safeCandidate(root, relative(retiredRelative, date, batchFile)) ?: return null
         if (!Files.exists(batchReceipt, NOFOLLOW_LINKS)) {
             // A date folder without our receipt was not created by this module; never adopt it.
             if (runCatching { Files.newDirectoryStream(batch).use { it.iterator().hasNext() } }.getOrDefault(true)) return null
-            runCatching { Files.writeString(batchReceipt, JSONObject().put("schema", 1).put("movedAt", now).toString(), Charsets.UTF_8) }
+            runCatching {
+                Files.writeString(batchReceipt,
+                    JSONObject().put("schema", 1).put("movedAt", now).put("movedAtRunCount", completedRuns).toString(),
+                    Charsets.UTF_8)
+            }
                 .onFailure { return null }
         }
         val directory = ensureDirectory(root, relative(retiredRelative, date, category)) ?: return null

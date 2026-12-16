@@ -35,8 +35,12 @@ data class DataDirectoryMaintenancePolicy(
     val migrationKeepCount: Int = 2,
     val migrationMinDays: Int = 14,
     val retiredPurgeDays: Int = 30,
-    /** A retired batch also needs this many successful runs on distinct days after it was moved. */
-    val retiredMinRuns: Int = 2,
+    /** A retired batch needs this many completed cleanup runs after it was moved. */
+    val retiredMinRuns: Int = 20,
+    /** Those runs must also fall on this many distinct calendar days after the move. */
+    val retiredMinDays: Int = 20,
+    /** The state keeps (and requires) this many distinct run days before anything is deleted. */
+    val retiredEvidenceDays: Int = 30,
     val diagnosticsMaxDays: Int = 14,
     val diagnosticsMaxBytes: Long = 500L * 1024 * 1024,
     val taskWorkDays: Int = 7,
