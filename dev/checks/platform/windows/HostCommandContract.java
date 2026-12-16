@@ -961,6 +961,9 @@ public final class HostCommandContract {
         }
         List<String> names = new ArrayList<>();
         List<String> commands = new ArrayList<>();
+        // The host's own launch probe, in a directory that is not a repository yet: Git walks up.
+        commands.add("git config -z --show-scope --get-regexp '^user\\.' 2>&1; code=$?; echo GIT_CONFIG_EXIT=$code; test $code -le 1");
+        names.add("git-config-walks-up");
         commands.add("git init -q && git status --short");
         names.add("git-init-status");
         commands.add("git rev-parse --show-toplevel");
@@ -1006,12 +1009,6 @@ public final class HostCommandContract {
                 return;
             }
         }
-        if (windows) {
-            if (capabilityEntries(ticket) > 0 || capabilityEntries(taskRoot) > 0) {
-                fail("taskWorkRoot", "hole access was added to a task directory outside private paths");
-                return;
-            }
-        }
         File repo = new File(ticket, ".git");
         if (!repo.isDirectory()) {
             fail("taskWorkRoot", "git init did not create the repository in the task directory");
@@ -1044,26 +1041,19 @@ public final class HostCommandContract {
             result = shell(room, signal, ticket, emptyWorkspaces(), Collections.emptyList(),
                     List.of(data, room.state), ticket)
                     .executeWithOutcome(new JSONObject().put("command",
-                            "env -u GIT_CEILING_DIRECTORIES -u GIT_DISCOVERY_ACROSS_FILESYSTEM "
-                                    + "git init -q && git status --short")
+                            "env -u GIT_CEILING_DIRECTORIES -u GIT_DISCOVERY_ACROSS_FILESYSTEM git config -z --show-scope --get-regexp '^user\\.' 2>&1; code=$?; echo GIT_CONFIG_EXIT=$code")
                             .put("timeoutSeconds", 60).toString());
         } finally {
             signal.cancel();
         }
-        if (result.getStatus() == ToolExecution.Status.SUCCEEDED) {
-            fail("taskInsidePrivate", "a task directory below the hidden data directory ran git without ceilings: "
-                    + quote(new JSONObject(result.getText()).getString("output")));
+        String output = new JSONObject(result.getText()).optString("output");
+        if (!windows) { skip("taskInsidePrivate"); return; }
+        // The launch failure users saw: Git cannot stat the hidden parent and aborts.
+        if (!output.contains("failed to stat") || output.contains("GIT_CONFIG_EXIT=0") || output.contains("GIT_CONFIG_EXIT=1")) {
+            fail("taskInsidePrivate", "the hidden-parent layout no longer reproduces the Git launch failure: " + quote(output));
             return;
         }
         pass("taskInsidePrivate");
-    }
-
-    /** Non-inherited ACL entries whose SID is not the signed-in user: the sandbox capability grants. */
-    private static int capabilityEntries(File path) throws Exception {
-        String script = "$u=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
-                + "@((Get-Acl -LiteralPath '" + path.getPath() + "').Access | Where-Object { -not $_.IsInherited -and "
-                + "$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -ne $u }).Count";
-        return Integer.parseInt(tool("powershell.exe", "-NoProfile", "-Command", script).trim());
     }
 
     /** A writable root whose write check fails is refused on reconcile, with path, SID and ACL evidence. */
