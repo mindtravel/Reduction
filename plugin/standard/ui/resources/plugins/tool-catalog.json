@@ -60,7 +60,7 @@
     "description": "操作 Windows 桌面上的程序和窗口：查看窗口和控件、点击、输入、移动窗口并核对结果。",
     "setupUrl": "https://github.com/trycua/cua",
     "exclusiveGroup": "computer-use",
-    "usage": "使用须知：\n- 工具结果末尾的 JSON 是结构化结果，包含窗口位置、窗口标题、控件树和窗口顺序（windows 里 z_index 越大越靠前）。\n- 每次动作后用 get_window_state 读回窗口内容和位置，用 verify_state 核对条件；用 list_windows 查看窗口顺序，最靠前的窗口不是目标窗口、出现弹窗或同名窗口、无法确认目标时立刻停下说明。\n- 移动窗口用 set_window_frame；尽量用真实鼠标点击、拖拽选中并输入，需要时移动指针；不直接改文件。",
+    "usage": "使用须知：\n- 工具结果末尾的 JSON 是结构化结果，包含窗口位置、窗口标题、控件树和窗口顺序（windows 里 z_index 越大越靠前）。\n- 知道接下来几步时，用 run_steps 一次交出多步并带 observe，一次拿回变化，不要每步单独调用再单独读；需要循环或判断的流程用 run_script 写成一段程序一次跑完。两者都带上目标 pid。不熟悉写法先读 get_guide。\n- 控件树为空（自绘界面）时，用 parse_visual_regions 从截图识别文字和图标的位置再操作，不要估坐标；截图只要能看清，尺寸不必开大。\n- 目标窗口不在最前时用 bring_to_front 切到最前，不要用命令行或脚本去抢窗口焦点。用 list_windows 查看窗口顺序；出现弹窗或同名窗口、无法确认目标时停下说明。\n- 一批动作结束后用 get_window_state 或 verify_state 核对结果；工具报错时按报错内容处理。\n- 移动窗口用 set_window_frame；尽量用真实鼠标点击、拖拽选中并输入，需要时移动指针；不直接改文件。",
     "tools": [
       "list_windows",
       "get_window_state",
@@ -76,14 +76,59 @@
       "hotkey",
       "set_value",
       "scroll",
-      "move_cursor"
+      "move_cursor",
+      "run_steps",
+      "run_script",
+      "bring_to_front",
+      "parse_visual_regions",
+      "get_guide",
+      "get_desktop_state",
+      "get_screen_size",
+      "get_cursor_position",
+      "list_apps",
+      "launch_app",
+      "kill_app",
+      "invoke_menu",
+      "clipboard_read",
+      "clipboard_write",
+      "browser_prepare",
+      "get_browser_state",
+      "page",
+      "browser_navigate",
+      "browser_click",
+      "browser_type",
+      "browser_pointer",
+      "browser_select",
+      "browser_dialog",
+      "browser_download",
+      "browser_set_input_files",
+      "browser_motion_policy",
+      "start_session",
+      "get_session",
+      "list_sessions",
+      "end_session",
+      "get_agent_cursor_state",
+      "set_agent_cursor_enabled",
+      "set_agent_cursor_badge",
+      "set_agent_cursor_motion",
+      "set_agent_cursor_theme",
+      "get_recording_state",
+      "start_recording",
+      "stop_recording",
+      "get_config",
+      "set_config",
+      "install_extension",
+      "check_permissions",
+      "check_for_update",
+      "health_report",
+      "debug_window_info"
     ],
     "mcp": {
       "list_windows": {
         "risk": "read",
         "idempotent": true,
         "method": "list_windows",
-        "description": "列出窗口、进程、窗口标识、标题、位置和顺序（windows 里 z_index 越大越靠前）。每次动作后查看：最靠前的窗口不是目标窗口、出现弹窗或同名窗口时停下说明。"
+        "description": "列出窗口、进程、窗口标识、标题、位置和顺序（windows 里 z_index 越大越靠前）。每次动作后查看：最靠前的窗口不是目标窗口时先切到最前；出现弹窗或同名窗口时停下说明。"
       },
       "get_window_state": {
         "risk": "read",
@@ -176,6 +221,282 @@
         "idempotent": true,
         "method": "move_cursor",
         "description": "把真实鼠标指针移到指定位置；需要真实鼠标定位时使用。"
+      },
+      "run_steps": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "run_steps",
+        "description": "默认的操作方式：一次按顺序执行多步点击、输入、按键等动作，可带等待和检查，遇到失败即停，并在结束后一次返回变化。知道接下来几步时用它，不要每步单独调用。",
+        "mayCommit": true
+      },
+      "run_script": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "run_script",
+        "description": "把需要循环或判断的操作流程写成一段程序一次跑完，只返回结果。重复性流程用它。",
+        "mayCommit": true
+      },
+      "bring_to_front": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "bring_to_front",
+        "description": "把指定窗口切到最前。目标窗口不在最前时先用它。"
+      },
+      "parse_visual_regions": {
+        "risk": "read",
+        "idempotent": false,
+        "method": "parse_visual_regions",
+        "description": "从一张已截取的画面里识别文字和图标区域及其位置；控件树为空时用它定位，不要估坐标。"
+      },
+      "get_guide": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "get_guide",
+        "description": "按主题读取驱动自带的使用指南；不熟悉某类操作时先读。"
+      },
+      "get_desktop_state": {
+        "risk": "read",
+        "idempotent": false,
+        "method": "get_desktop_state",
+        "description": "截取整个屏幕；只读查看。"
+      },
+      "get_screen_size": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "get_screen_size",
+        "description": "返回主屏幕的像素尺寸和缩放比例。"
+      },
+      "get_cursor_position": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "get_cursor_position",
+        "description": "返回鼠标指针当前在屏幕上的位置。"
+      },
+      "list_apps": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "list_apps",
+        "description": "列出正在运行和已安装的应用及其状态。"
+      },
+      "launch_app": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "launch_app",
+        "description": "启动一个应用，不抢占当前前台窗口。"
+      },
+      "kill_app": {
+        "risk": "irreversible",
+        "idempotent": false,
+        "method": "kill_app",
+        "description": "强制结束一个进程；未保存的内容会丢失。"
+      },
+      "invoke_menu": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "invoke_menu",
+        "description": "按菜单路径逐级找到并触发应用菜单项。",
+        "mayCommit": true
+      },
+      "clipboard_read": {
+        "risk": "read",
+        "idempotent": false,
+        "method": "clipboard_read",
+        "description": "查看剪贴板里有哪些类型的内容，可按需读出文字。"
+      },
+      "clipboard_write": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "clipboard_write",
+        "description": "把剪贴板替换为一段文字、一张图片或一个文件。"
+      },
+      "browser_prepare": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "browser_prepare",
+        "description": "把浏览器工具接到一个浏览器上，之后才能使用其余浏览器工具。"
+      },
+      "get_browser_state": {
+        "risk": "read",
+        "idempotent": false,
+        "method": "get_browser_state",
+        "description": "只读查看已接入浏览器的标签页和页面内容。"
+      },
+      "page": {
+        "risk": "read",
+        "idempotent": false,
+        "method": "page",
+        "description": "读取网页文字或查询页面结构；只读。"
+      },
+      "browser_navigate": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "browser_navigate",
+        "description": "让已接入的标签页打开一个网址。"
+      },
+      "browser_click": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "browser_click",
+        "description": "点击已接入标签页里的页面元素或位置。",
+        "mayCommit": true
+      },
+      "browser_type": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "browser_type",
+        "description": "向已接入的标签页输入文字。",
+        "mayCommit": true
+      },
+      "browser_pointer": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "browser_pointer",
+        "description": "在已接入的标签页里悬停、右键、双击、滚动或拖动。"
+      },
+      "browser_select": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "browser_select",
+        "description": "在网页下拉框里选中一项。"
+      },
+      "browser_dialog": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "browser_dialog",
+        "description": "查看或处理网页弹出的提示、确认或输入对话框。",
+        "mayCommit": true
+      },
+      "browser_download": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "browser_download",
+        "description": "通过页面元素触发一次下载，保存到已批准的文件夹。"
+      },
+      "browser_set_input_files": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "browser_set_input_files",
+        "description": "给网页的文件选择框指定本地文件。"
+      },
+      "browser_motion_policy": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "browser_motion_policy",
+        "description": "为已接入的标签页开启或关闭减少动画。"
+      },
+      "start_session": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "start_session",
+        "description": "创建或取回一个操作会话。"
+      },
+      "get_session": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "get_session",
+        "description": "查看一个操作会话的状态。"
+      },
+      "list_sessions": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "list_sessions",
+        "description": "列出当前连接上的操作会话。"
+      },
+      "end_session": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "end_session",
+        "description": "结束一个操作会话并做清理。"
+      },
+      "get_agent_cursor_state": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "get_agent_cursor_state",
+        "description": "查看会话指针的样式、位置和显示设置。"
+      },
+      "set_agent_cursor_enabled": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "set_agent_cursor_enabled",
+        "description": "显示或隐藏会话指针。"
+      },
+      "set_agent_cursor_badge": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "set_agent_cursor_badge",
+        "description": "显示或隐藏会话指针下方的标签文字。"
+      },
+      "set_agent_cursor_motion": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "set_agent_cursor_motion",
+        "description": "设置会话指针的移动方式和时间。"
+      },
+      "set_agent_cursor_theme": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "set_agent_cursor_theme",
+        "description": "选择会话指针的外观。"
+      },
+      "get_recording_state": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "get_recording_state",
+        "description": "查看操作录制是否开启及保存位置。"
+      },
+      "start_recording": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "start_recording",
+        "description": "开始录制当前会话的操作过程。"
+      },
+      "stop_recording": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "stop_recording",
+        "description": "停止录制操作过程。"
+      },
+      "get_config": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "get_config",
+        "description": "查看驱动当前的持久设置。"
+      },
+      "set_config": {
+        "risk": "mutate",
+        "idempotent": true,
+        "method": "set_config",
+        "description": "修改驱动的一项持久设置。"
+      },
+      "install_extension": {
+        "risk": "mutate",
+        "idempotent": false,
+        "method": "install_extension",
+        "description": "预览或安装一个驱动管理的可选扩展。"
+      },
+      "check_permissions": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "check_permissions",
+        "description": "检查驱动在本机所需的权限是否齐备。"
+      },
+      "check_for_update": {
+        "risk": "read",
+        "idempotent": true,
+        "method": "check_for_update",
+        "description": "查询驱动是否有新版本；只查询不更新。"
+      },
+      "health_report": {
+        "risk": "read",
+        "idempotent": false,
+        "method": "health_report",
+        "description": "一次返回驱动的整体诊断结果。"
+      },
+      "debug_window_info": {
+        "risk": "read",
+        "idempotent": false,
+        "method": "debug_window_info",
+        "description": "诊断用：列出驱动看到的某个进程的全部顶层窗口信息。"
       }
     },
     "mcpServer": {
@@ -194,7 +515,52 @@
         "hotkey",
         "set_value",
         "scroll",
-        "move_cursor"
+        "move_cursor",
+        "run_steps",
+        "run_script",
+        "bring_to_front",
+        "parse_visual_regions",
+        "get_guide",
+        "get_desktop_state",
+        "get_screen_size",
+        "get_cursor_position",
+        "list_apps",
+        "launch_app",
+        "kill_app",
+        "invoke_menu",
+        "clipboard_read",
+        "clipboard_write",
+        "browser_prepare",
+        "get_browser_state",
+        "page",
+        "browser_navigate",
+        "browser_click",
+        "browser_type",
+        "browser_pointer",
+        "browser_select",
+        "browser_dialog",
+        "browser_download",
+        "browser_set_input_files",
+        "browser_motion_policy",
+        "start_session",
+        "get_session",
+        "list_sessions",
+        "end_session",
+        "get_agent_cursor_state",
+        "set_agent_cursor_enabled",
+        "set_agent_cursor_badge",
+        "set_agent_cursor_motion",
+        "set_agent_cursor_theme",
+        "get_recording_state",
+        "start_recording",
+        "stop_recording",
+        "get_config",
+        "set_config",
+        "install_extension",
+        "check_permissions",
+        "check_for_update",
+        "health_report",
+        "debug_window_info"
       ],
       "defaults": {},
       "consentScope": "pid",
