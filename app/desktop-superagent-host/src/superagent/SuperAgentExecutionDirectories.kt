@@ -79,12 +79,6 @@ class SuperAgentExecutionDirectories(
             }
             val target=executionFile(directory).toPath().toAbsolutePath().normalize()
             require(target.parent==base.toPath().toAbsolutePath().normalize()) { "Worker directory is outside its configured root" }
-            val owner=runtime.store.tickets.list().singleOrNull { ticket->
-                ticket.execution?.directory?.let { executionFile(it).toPath().toAbsolutePath().normalize() }==target
-            }
-            require(owner!=null && owner.execution?.name?.isNotEmpty()==true && target.fileName.toString()==owner.execution!!.name) {
-                "Worker directory does not belong to its Ticket"
-            }
             var ancestor=target
             while(!Files.exists(ancestor,NOFOLLOW_LINKS))ancestor=requireNotNull(ancestor.parent)
             require(ancestor.toRealPath()==ancestor) { "Worker directory follows a changed path" }

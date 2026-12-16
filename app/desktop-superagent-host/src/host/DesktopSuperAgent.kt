@@ -318,7 +318,7 @@ internal class DesktopSuperAgent(
         require(binding.workspace == reference) { "工作区绑定已变化" }
         // Every workspace reads and writes through the one personal library; grants limit what it may do.
         val cards = storage.personalCards
-        val protectedRoots = beta.protectedRoots(data, config) + beta.workRoot
+        val protectedRoots = beta.protectedRoots(data, config)
         val roots: (() -> List<Pair<Path, Boolean>>) = {
             WorkspaceAccess.readAll(settings(), execution.platform::localPath).map { Path.of(it.root) to it.writable }
         }
@@ -433,7 +433,11 @@ internal class DesktopSuperAgent(
                     }
                     val primary = ticket?.let { ticketWorkspaces.read(it.id) }?.firstOrNull()
                         ?.let { name -> settings().agentDirectories.firstOrNull { it.projectId == name } }
-                    val protectedPaths = beta.protectedRoots(data, config) + beta.workRoot
+                    // The work root itself stays visible so a task can stat every parent; other
+                    // tasks' folders below it are masked for this command only.
+                    val siblingTasks = taskWorkRoot.listFiles()
+                        ?.filter { it.canonicalFile != root } ?: emptyList()
+                    val protectedPaths = (beta.protectedRoots(data, config) + siblingTasks).distinct()
                     desktopCommandAccess(emptyList(), root, protectedPaths,
                         stateRoot = File(execution.platform.configDir, "native-workspace"),
                         identityRoot = root,
@@ -667,13 +671,12 @@ internal class DesktopSuperAgent(
         // Returning to the last successful configuration must run the check again.
         reconciledWorkspaceAccess = null
         val protectedPaths = beta.protectedRoots(data, config)
-        // Windows keeps its existing task boundary for the new work root; Linux hides the work root
-        // so another task's draft stays masked while the current task mounts its own folder back.
-        val hiddenPaths = if (execution.platform.windows) protectedPaths else (protectedPaths + beta.workRoot).distinct()
+        // The task work root is not an application private path; a task's own command masks the
+        // sibling task folders instead, so every parent of the task directory stays stat-able.
         runCatching {
             execution.platform.workspaceSandbox().reconcile(
                 authorized.map { AuthorizedRoot(File(it.root), it.access, it.protectGit) },
-                hiddenPaths)
+                protectedPaths)
         }.onFailure { diagnostics.warning("Windows 工作区权限对账失败：" + it.javaClass.simpleName) }
             .onSuccess { reconciledWorkspaceAccess = authorized }
     }

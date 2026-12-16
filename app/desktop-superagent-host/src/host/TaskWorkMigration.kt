@@ -33,14 +33,32 @@ internal class TaskWorkMigration(
     private val receiptFile: File,
     private val bindingId: String,
     private val observe: (String) -> Unit = {},
+    /** False forces the copy-and-verify path; tests use it to exercise a cross-volume move. */
+    private val sameVolume: (Path, Path) -> Boolean = { source, targetParent ->
+        runCatching { Files.getFileStore(source) == Files.getFileStore(targetParent) }.getOrDefault(false)
+    },
 ) {
     private val oldWork = File(oldStateDirectory, "work").toPath()
+    private val taskDirectories = TaskWorkDirectory(File(oldStateDirectory, "work"))
     private val newWork = File(newRoot, "work").toPath()
     private val oldArtifacts = File(oldStateDirectory, "work-artifacts").toPath()
     private val newArtifacts = File(newRoot, "work-artifacts").toPath()
     private val newRootPath = newRoot.canonicalFile.toPath()
 
+    /**
+     * Runs one migration pass. No failure, including a receipt write, may keep the workspace from
+     * opening: a later start retries everything it did not record as complete.
+     */
     fun run(store: Store) {
+        try {
+            migrate(store)
+        } catch (failure: Throwable) {
+            observe("task work migration stopped: " +
+                (failure.message?.takeIf(String::isNotBlank) ?: failure.javaClass.simpleName))
+        }
+    }
+
+    private fun migrate(store: Store) {
         val receipt = loadReceipt()
         val entries = linkedMapOf<String, JSONObject>()
         val previous = receipt.optJSONArray("entries")
@@ -109,7 +127,9 @@ internal class TaskWorkMigration(
             val key = "task:${ticket.id}"
             val existing = entries[key]
             val result = try {
-                val outcome = moveOrRebase(oldPath, target, newRootPath)
+                val outcome = moveOrRebase(oldPath, target, newRootPath) { source ->
+                    taskDirectories.delete(ticket.id, oldPath.toFile(), source.toFile())
+                }
                 if (outcome != "failed") {
                     if (oldPath.toString() != target.toString()) {
                         ticket.execution = execution.copy(directory = target.toString())
@@ -145,8 +165,9 @@ internal class TaskWorkMigration(
                 ?: oldArtifactsPath.resolve(identity)
             if (source != oldArtifactsPath.resolve(identity) && !source.startsWith(oldArtifactsPath)) continue
             seenIdentities += identity
+            // An artifact belongs to a task; a finished task keeps its drafts beside its old work.
+            val ticketId = identities[identity] ?: continue
             val target = newArtifacts.resolve(identity).normalize()
-            val ticketId = identities[identity]
             val ok = try {
                 val outcome = moveOrRebase(source, target, newRootPath)
                 if (outcome != "failed") {
@@ -176,7 +197,7 @@ internal class TaskWorkMigration(
         } else emptyList()
         for (source in oldChildren.sortedBy { it.fileName.toString() }) {
             val name = source.fileName.toString()
-            if (name in seenIdentities || Files.isSymbolicLink(source)) continue
+            if (name in seenIdentities || name !in identities || Files.isSymbolicLink(source)) continue
             val target = newArtifacts.resolve(name).normalize()
             migrate("artifact", "artifact:$name", source, target, identities[name], "artifact $name")
         }
@@ -211,8 +232,9 @@ internal class TaskWorkMigration(
         val result = linkedMapOf<String, String>()
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                if (dir != root) result[normalizeRelative(root.relativize(dir))] = "dir"
-                return if (Files.isSymbolicLink(dir)) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+                val linked = Files.isSymbolicLink(dir)
+                if (dir != root) result[normalizeRelative(root.relativize(dir))] = if (linked) "link" else "dir"
+                return if (linked) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
             }
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 val relative = normalizeRelative(root.relativize(file))
@@ -228,10 +250,12 @@ internal class TaskWorkMigration(
 
     private fun normalizeRelative(path: Path): String = path.joinToString("/") { it.toString() }
 
-    private fun moveOrRebase(source: Path, target: Path, root: Path): String {
+    private fun moveOrRebase(source: Path, target: Path, root: Path,
+                             removeSource: (Path) -> Unit = ::deleteTree): String {
         require(target.normalize().startsWith(root)) { "Migration target is outside the task work root: $target" }
         require(target.parent != null) { "Migration target has no parent: $target" }
         Files.createDirectories(target.parent)
+        removeStaleTemporaries(target)
         if (!Files.exists(source, NOFOLLOW_LINKS)) {
             return if (Files.exists(target, NOFOLLOW_LINKS)) "already-moved" else "rebased"
         }
@@ -242,11 +266,10 @@ internal class TaskWorkMigration(
                 throw IOException("Migration target is not a folder: $target")
             if (!identicalTrees(source, target))
                 throw IOException("Both the old and new folders exist with different contents: $source -> $target")
-            deleteTree(source)
+            removeSource(source)
             return "completed-copy"
         }
-        val sameStore = runCatching { Files.getFileStore(source) == Files.getFileStore(target.parent) }.getOrDefault(false)
-        if (sameStore) {
+        if (sameVolume(source, target.parent)) {
             try {
                 Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
                 return "moved"
@@ -262,18 +285,36 @@ internal class TaskWorkMigration(
             try { Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE) }
             catch (_: AtomicMoveNotSupportedException) { Files.move(temporary, target) }
             if (!Files.exists(target, NOFOLLOW_LINKS)) throw IOException("Moved task folder is missing: $target")
-            deleteTree(source)
+            removeSource(source)
             return "copied-and-removed"
         } finally {
             if (Files.exists(temporary, NOFOLLOW_LINKS)) deleteTree(temporary)
         }
     }
 
+    /** A killed copy leaves `.migrating-<name>-<uuid>` under the new root; the next pass removes it. */
+    private fun removeStaleTemporaries(target: Path) {
+        val parent = target.parent ?: return
+        if (!Files.isDirectory(parent, NOFOLLOW_LINKS)) return
+        val prefix = ".migrating-" + target.fileName + "-"
+        Files.list(parent).use { stream ->
+            for (candidate in stream.toList()) {
+                if (candidate.fileName.toString().startsWith(prefix)) deleteTree(candidate)
+            }
+        }
+    }
+
     private fun copyTree(source: Path, target: Path) {
         Files.walkFileTree(source, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                if (Files.isSymbolicLink(dir)) return FileVisitResult.SKIP_SUBTREE
-                Files.createDirectories(target.resolve(source.relativize(dir)))
+                val destination = target.resolve(source.relativize(dir))
+                if (Files.isSymbolicLink(dir)) {
+                    // A directory link moves as the link itself; its target is never entered.
+                    Files.createDirectories(destination.parent)
+                    Files.createSymbolicLink(destination, Files.readSymbolicLink(dir))
+                    return FileVisitResult.SKIP_SUBTREE
+                }
+                Files.createDirectories(destination)
                 return FileVisitResult.CONTINUE
             }
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
@@ -328,25 +369,26 @@ internal class TaskWorkMigration(
 }
 
 /**
- * The one task-directory deletion guard. Only a direct child of the task work root that names
- * this task can be removed; links and other tasks' folders are refused before any file is touched.
+ * The one task-directory deletion guard. The directory must be the one registered on this task's
+ * record and a direct child of the task work root; links and other tasks' folders are refused
+ * before any file is touched. The directory name is whatever the task itself chose, so the record
+ * is the authority, not a name suffix.
  */
-internal class TaskWorkDirectory(private val root: File) {
-    private val base = root.canonicalFile.toPath()
-    private val taskRoot = base.resolve("work")
+internal class TaskWorkDirectory(private val workRoot: File) {
+    private val base = workRoot.canonicalFile.toPath()
 
-    fun delete(ticketId: String, directory: File) {
+    fun delete(ticketId: String, registered: File, directory: File) {
         val target = directory.toPath().toAbsolutePath().normalize()
-        require(target.parent == taskRoot && target != taskRoot) { "Task directory is outside the task work root" }
-        require(target.fileName.toString().endsWith("-" + ticketId.take(12))) { "Task directory belongs to another task" }
-        var current = taskRoot
-        for (part in taskRoot.relativize(target)) {
+        require(target.parent == base && target != base) { "Task directory is outside the task work root" }
+        require(registered.canonicalFile.toPath() == target) { "Task directory belongs to another task" }
+        var current = base
+        for (part in base.relativize(target)) {
             current = current.resolve(part)
             require(!Files.isSymbolicLink(current)) { "Task directory follows a symbolic link" }
         }
         if (!Files.exists(target, NOFOLLOW_LINKS)) return
         require(Files.isDirectory(target, NOFOLLOW_LINKS)) { "Task path is not a folder" }
-        require(target.toRealPath().startsWith(taskRoot.toRealPath())) { "Task directory leaves the task work root" }
+        require(target.toRealPath().startsWith(base.toRealPath())) { "Task directory leaves the task work root" }
         Files.walkFileTree(target, object : SimpleFileVisitor<Path>() {
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 Files.deleteIfExists(file); return FileVisitResult.CONTINUE

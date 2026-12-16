@@ -23,16 +23,16 @@ class DesktopBetaWorkspace(data: File) {
      * the same drive and parent as the data directory (so a move is the same-volume rename) while
      * leaving every parent directory readable to the sandbox.
      */
-    val workRoot: File = File(requireNotNull(dataRoot.parentFile) { "The data directory needs a parent for the task work root" },
-        dataRoot.name + "-work").canonicalFile
-    val workArtifactsRoot: File get() = File(workRoot, "work-artifacts")
-    val commandStagingRoot: File get() = File(workRoot, "command-staging")
+    val workRoot: File = workRootFor(dataRoot)
     val mcpQueriesRoot: File get() = File(workRoot, "mcp-queries")
     private val directory = AgentDirectory(root.path, WorkspacePermission.WRITE, projectId = ID)
 
     init {
-        require(workRoot.parentFile == dataRoot.parentFile && !workRoot.toPath().startsWith(dataRoot.toPath())) {
-            "任务工作根必须与数据目录平级"
+        val parent = dataRoot.parentFile
+        if (parent != null) {
+            require(workRoot.parentFile == parent && !workRoot.toPath().startsWith(dataRoot.toPath())) {
+                "任务工作根必须与数据目录平级"
+            }
         }
     }
 
@@ -79,6 +79,18 @@ class DesktopBetaWorkspace(data: File) {
 
     companion object {
         const val ID = "beta"
+
+        /**
+         * Beside the data directory so a move is a same-volume rename. A data directory without a
+         * parent (a drive or filesystem root) has no sibling, so the task work root falls back to
+         * the fixed `~/.local/share/reduction-work`; on a filesystem root every path is technically
+         * inside it, so the containment check only applies to a data directory with a parent.
+         */
+        internal fun workRootFor(dataRoot: File): File {
+            val parent = dataRoot.parentFile
+            if (parent != null) return File(parent, dataRoot.name + "-work").canonicalFile
+            return File(File(System.getProperty("user.home") ?: "."), ".local/share/reduction-work").canonicalFile
+        }
         private val cardAccess = WorkspaceGrant(personal = false,
             card = setOf("read", "deliver", "edit"), cardNames = null)
     }

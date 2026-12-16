@@ -44,6 +44,9 @@ class TaskWorkMigrationTest {
         val identity = key("work-artifacts", "binding", openId)
         val oldArtifact = File(oldState, "work-artifacts/$identity").apply { mkdirs() }
         File(oldArtifact, "original.pdf").writeText("artifact bytes")
+        val endedIdentity = key("work-artifacts", "binding", endedId)
+        val endedArtifact = File(oldState, "work-artifacts/$endedIdentity").apply { mkdirs() }
+        File(endedArtifact, "done.pdf").writeText("done bytes")
         val oldMcp = File(oldWork, "mcp-queries").apply { mkdirs() }
         File(oldMcp, "query.json").writeText("{}")
         val oldStaging = File(data, "native-runtime/command-staging").apply { mkdirs() }
@@ -55,6 +58,8 @@ class TaskWorkMigrationTest {
             store.tickets.save(ticket(openId, openOld.path))
             store.tickets.save(ticket(endedId, endedOld.path, ended = true))
             store.set("work-artifacts:$identity", JSONObject().put("artifactDir", oldArtifact.path)
+                .put("papers", JSONArray()))
+            store.set("work-artifacts:$endedIdentity", JSONObject().put("artifactDir", endedArtifact.path)
                 .put("papers", JSONArray()))
         }
         val receipt = File(data, "native-runtime/task-work-migration.json")
@@ -75,6 +80,11 @@ class TaskWorkMigrationTest {
             val record = requireNotNull(store.get("work-artifacts:$identity") as? JSONObject)
             assertEquals(movedArtifacts.toPath().toAbsolutePath().normalize().toString(),
                 File(record.getString("artifactDir")).toPath().toAbsolutePath().normalize().toString())
+            assertTrue("a finished task keeps its drafts in the old location", endedArtifact.isDirectory)
+            assertEquals("done bytes", File(endedArtifact, "done.pdf").readText())
+            assertEquals(endedArtifact.toPath().toAbsolutePath().normalize().toString(),
+                File((requireNotNull(store.get("work-artifacts:$endedIdentity") as? JSONObject))
+                    .getString("artifactDir")).toPath().toAbsolutePath().normalize().toString())
             assertEquals("{}", File(newRoot, "mcp-queries/query.json").readText())
             assertEquals("staged", File(newRoot, "command-staging/saved.txt").readText())
             assertEquals(listOf("lab"), workspaces.read(openId))
@@ -134,23 +144,99 @@ class TaskWorkMigrationTest {
         val taskRoot = File(workRoot, "work").apply { mkdirs() }
         val ticketId = "d".repeat(32)
         val otherId = "e".repeat(32)
-        val own = File(taskRoot, "sample-${ticketId.take(12)}").apply { mkdirs() }
+        // The task itself chooses the directory name; nothing appends the ticket id.
+        val own = File(taskRoot, "fix-typo").apply { mkdirs() }
         File(own, "file.txt").writeText("own")
-        val other = File(taskRoot, "sample-${otherId.take(12)}").apply { mkdirs() }
+        val other = File(taskRoot, "other-task").apply { mkdirs() }
         File(other, "file.txt").writeText("other")
         val outside = File(root, "outside").apply { mkdirs() }
         File(outside, "keep.txt").writeText("outside")
-        val guard = TaskWorkDirectory(workRoot)
-        assertThrows(IllegalArgumentException::class.java) { guard.delete(ticketId, outside) }
+        val guard = TaskWorkDirectory(taskRoot)
+        assertThrows(IllegalArgumentException::class.java) { guard.delete(ticketId, outside, outside) }
         assertTrue(outside.isDirectory)
-        assertThrows(IllegalArgumentException::class.java) { guard.delete(ticketId, other) }
+        assertThrows(IllegalArgumentException::class.java) { guard.delete(ticketId, own, other) }
         assertTrue(File(other, "file.txt").isFile)
-        val link = File(taskRoot, "linked-${ticketId.take(12)}")
+        val link = File(taskRoot, "linked")
         Files.createSymbolicLink(link.toPath(), outside.toPath())
-        assertThrows(IllegalArgumentException::class.java) { guard.delete(ticketId, link) }
+        assertThrows(IllegalArgumentException::class.java) { guard.delete(ticketId, link, link) }
         assertTrue(File(outside, "keep.txt").isFile)
-        guard.delete(ticketId, own)
+        assertThrows(IllegalArgumentException::class.java) { guard.delete(ticketId, other, own) }
+        guard.delete(ticketId, own, own)
         assertFalse(own.exists())
         assertTrue(other.isDirectory)
+    }
+
+    @Test fun directoryLinksMoveAsLinksAndVerifyOnTheCopyPath() {
+        val root = folder.newFolder("links")
+        val data = File(root, "reduction").apply { mkdirs() }
+        val oldState = File(data, "native-runtime/superagent-beta")
+        val oldWork = File(oldState, "work").apply { mkdirs() }
+        val newRoot = File(root, "reduction-work")
+        val ticketId = "f".repeat(32)
+        val oldTask = File(oldWork, "linked-task").apply { mkdirs() }
+        File(oldTask, "note.txt").writeText("bytes")
+        Files.createSymbolicLink(File(oldTask, "deps").toPath(), File(oldTask, "note.txt").toPath())
+        val db = File(oldState, "orchestrator.sqlite")
+        Store(JdbcSqliteDatabase(db)).use { it.tickets.save(ticket(ticketId, oldTask.path)) }
+        val receipt = File(data, "native-runtime/task-work-migration.json")
+        Store(JdbcSqliteDatabase(db)).use { store ->
+            TaskWorkMigration(oldState, data, newRoot, receipt, "binding",
+                sameVolume = { _, _ -> false }).run(store)
+            val moved = File(newRoot, "work/linked-task")
+            assertTrue(Files.isSymbolicLink(File(moved, "deps").toPath()))
+            assertEquals(File(oldTask, "note.txt").toPath(), Files.readSymbolicLink(File(moved, "deps").toPath()))
+            assertEquals("bytes", File(moved, "note.txt").readText())
+            assertFalse(oldTask.exists())
+            assertEquals("completed", JSONObject(receipt.readText()).getString("status"))
+        }
+    }
+
+    @Test fun interruptedCopyLeavesAStaleTemporaryThatTheNextPassRemoves() {
+        val root = folder.newFolder("cross-volume")
+        val data = File(root, "reduction").apply { mkdirs() }
+        val oldState = File(data, "native-runtime/superagent-beta")
+        val oldWork = File(oldState, "work").apply { mkdirs() }
+        val newRoot = File(root, "reduction-work")
+        val ticketId = "1".repeat(32)
+        val oldTask = File(oldWork, "copy-me").apply { mkdirs() }
+        File(oldTask, "note.txt").writeText("bytes")
+        val stale = File(newRoot, "work/.migrating-copy-me-stale").apply { mkdirs() }
+        File(stale, "half.txt").writeText("half")
+        val db = File(oldState, "orchestrator.sqlite")
+        Store(JdbcSqliteDatabase(db)).use { it.tickets.save(ticket(ticketId, oldTask.path)) }
+        val receipt = File(data, "native-runtime/task-work-migration.json")
+        Store(JdbcSqliteDatabase(db)).use { store ->
+            TaskWorkMigration(oldState, data, newRoot, receipt, "binding",
+                sameVolume = { _, _ -> false }).run(store)
+            assertFalse(stale.exists())
+            assertEquals("bytes", File(newRoot, "work/copy-me/note.txt").readText())
+            assertFalse(oldTask.exists())
+            val row = JSONObject(receipt.readText()).getJSONArray("entries")
+                .let { rows -> (0 until rows.length()).map { rows.getJSONObject(it) } }
+                .first { it.optString("key") == "task:$ticketId" }
+            assertEquals("copied-and-removed", row.getString("status"))
+        }
+    }
+
+    @Test fun anUnwritableReceiptIsObservedAndNeverStopsTheWorkspace() {
+        val root = folder.newFolder("receipt")
+        val data = File(root, "reduction").apply { mkdirs() }
+        val oldState = File(data, "native-runtime/superagent-beta")
+        val oldWork = File(oldState, "work").apply { mkdirs() }
+        val newRoot = File(root, "reduction-work")
+        val ticketId = "2".repeat(32)
+        val oldTask = File(oldWork, "finish-me").apply { mkdirs() }
+        File(oldTask, "note.txt").writeText("bytes")
+        val db = File(oldState, "orchestrator.sqlite")
+        Store(JdbcSqliteDatabase(db)).use { it.tickets.save(ticket(ticketId, oldTask.path)) }
+        val receipt = File(data, "native-runtime/task-work-migration.json").apply { mkdirs() }
+        val observed = mutableListOf<String>()
+        Store(JdbcSqliteDatabase(db)).use { store ->
+            TaskWorkMigration(oldState, data, newRoot, receipt, "binding", observed::add).run(store)
+        }
+        assertTrue(observed.any { it.startsWith("task work migration stopped:") })
+        // Nothing is recorded, so the next start retries; the old directory stays readable meanwhile.
+        assertTrue(oldTask.isDirectory)
+        assertEquals("bytes", File(oldTask, "note.txt").readText())
     }
 }

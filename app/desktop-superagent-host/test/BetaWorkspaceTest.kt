@@ -74,6 +74,13 @@ class BetaWorkspaceTest {
             generateSequence(work.parentFile) { it.parentFile }.none { it.canonicalFile in protected })
     }
 
+    @Test fun aDataDirectoryWithoutAParentStillGetsADeterministicWorkRoot() {
+        val root = File(System.getProperty("user.home"), ".local/share/reduction-work").canonicalFile
+        val beta = DesktopBetaWorkspace(File(File.separator))
+        assertEquals(root, beta.workRoot)
+        assertFalse(beta.workRoot.toPath().startsWith(beta.stateDirectory.toPath()))
+    }
+
     @Test fun migrationFailureStaysReadableInTheTaskDetail() {
         val data = folder.newFolder("migration-data")
         val config = folder.newFolder("migration-config")

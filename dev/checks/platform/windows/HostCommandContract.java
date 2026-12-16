@@ -136,6 +136,7 @@ public final class HostCommandContract {
         contract.runCase("capability", contract::existingCapabilityEntrySurvives);
         contract.runCase("ticket", contract::ticketShapedPathRuns);
         contract.runCase("taskWorkRoot", contract::taskWorkRootStaysOutsidePrivateAndRunsTools);
+        contract.runCase("taskInsidePrivate", contract::taskInsidePrivateStillFailsWithoutGitCeilings);
         contract.runCase("selfCheck", contract::selfCheckFailureRefusesBeforeCommand);
         contract.runCase("deniedRoot", contract::deniedRootRefusesBeforeCommand);
         contract.runCase("nestedReadOnly", contract::nestedReadOnlyRootIsNotWritableThroughItsParent);
@@ -954,10 +955,10 @@ public final class HostCommandContract {
         Room room = new Room(base, ticket);
         mkdirs(room.state);
         mkdirs(room.work);
+        List<File> privateRoots = List.of(data, room.state, sibling);
         if (windows) {
-            reconcile(room, List.of(new RootSpec(taskRoot, WorkspacePermission.WRITE, true)), List.of(data));
+            reconcile(room, List.of(new RootSpec(taskRoot, WorkspacePermission.WRITE, true)), privateRoots);
         }
-        List<File> privateRoots = List.of(data, workRoot, room.state);
         List<String> names = new ArrayList<>();
         List<String> commands = new ArrayList<>();
         commands.add("git init -q && git status --short");
@@ -1006,7 +1007,7 @@ public final class HostCommandContract {
             }
         }
         if (windows) {
-            if (explicitCurrentUserFullControl(ticket) > 0 || explicitCurrentUserFullControl(taskRoot) > 0) {
+            if (capabilityEntries(ticket) > 0 || capabilityEntries(taskRoot) > 0) {
                 fail("taskWorkRoot", "hole access was added to a task directory outside private paths");
                 return;
             }
@@ -1020,10 +1021,48 @@ public final class HostCommandContract {
         pass("taskWorkRoot");
     }
 
-    private static int explicitCurrentUserFullControl(File path) throws Exception {
-        String script = "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name; "
-                + "@((Get-Acl -LiteralPath '" + path.getPath() + "').Access | Where-Object { "
-                + "$_.IdentityReference.Value -eq $u -and $_.FileSystemRights -eq 'FullControl' -and -not $_.IsInherited }).Count";
+    /**
+     * The old layout as a counterexample with teeth: a task directory placed back below the hidden
+     * data directory fails git once the injected ceilings are removed, so the positive case cannot
+     * pass just because git never walked up.
+     */
+    private void taskInsidePrivateStillFailsWithoutGitCeilings() throws Exception {
+        File base = Files.createTempDirectory(root.toPath(), "host-command-task-inside-").toFile();
+        createdRooms.add(base);
+        File data = new File(base, "reduction");
+        File ticket = new File(data, "native-runtime/superagent-beta/work/fix-typo");
+        mkdirs(ticket);
+        Room room = new Room(base, ticket);
+        mkdirs(room.state);
+        mkdirs(room.work);
+        if (windows) {
+            reconcile(room, List.of(new RootSpec(ticket, WorkspacePermission.WRITE, true)), List.of(data));
+        }
+        CancelSignal signal = new CancelSignal();
+        ToolExecution result;
+        try {
+            result = shell(room, signal, ticket, emptyWorkspaces(), Collections.emptyList(),
+                    List.of(data, room.state), ticket)
+                    .executeWithOutcome(new JSONObject().put("command",
+                            "env -u GIT_CEILING_DIRECTORIES -u GIT_DISCOVERY_ACROSS_FILESYSTEM "
+                                    + "git init -q && git status --short")
+                            .put("timeoutSeconds", 60).toString());
+        } finally {
+            signal.cancel();
+        }
+        if (result.getStatus() == ToolExecution.Status.SUCCEEDED) {
+            fail("taskInsidePrivate", "a task directory below the hidden data directory ran git without ceilings: "
+                    + quote(new JSONObject(result.getText()).getString("output")));
+            return;
+        }
+        pass("taskInsidePrivate");
+    }
+
+    /** Non-inherited ACL entries whose SID is not the signed-in user: the sandbox capability grants. */
+    private static int capabilityEntries(File path) throws Exception {
+        String script = "$u=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+                + "@((Get-Acl -LiteralPath '" + path.getPath() + "').Access | Where-Object { -not $_.IsInherited -and "
+                + "$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -ne $u }).Count";
         return Integer.parseInt(tool("powershell.exe", "-NoProfile", "-Command", script).trim());
     }
 
