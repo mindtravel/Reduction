@@ -3,6 +3,15 @@ package com.mindtravel.reduction.checks.desktopwindows.computeruse
 import com.mindtravel.reduction.app.desktophost.host.DesktopMcp
 import com.mindtravel.reduction.app.desktophost.host.McpApproval
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
+import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentTools
+import com.mindtravel.reduction.app.desktopsuperagent.host.composedSessionPrompt
+import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.builtInParts
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.composePrompt
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.defaultPrompts
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.environmentSection
+import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
@@ -271,6 +280,14 @@ object ComputerUseLive {
         else -> "项目记录甲\n\n今天下午三点在会议室讨论预算方案。\n\n备注：下周继续。\n"
     }
 
+    private fun productTaskPrompt(): String {
+        val config = defaultPrompts()
+        val parts = builtInParts()
+        return composedSessionPrompt(SessionRole.worker) {
+            composePrompt(config, SessionRole.worker, environmentSection(config, emptyList(), parts), null, parts)
+        }
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
         val options = parseOptions(args)
@@ -316,9 +333,10 @@ object ComputerUseLive {
             val plugins = ToolPlugins(config, mcp)
             plugins.bindLibrary(LibrarySettings(PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))))
             plugins.settings(JSONObject().put("id", "mcp-cua").put("enabled", true))
-            val ticket = TicketGrant(groups = plugins.mcpGroups()).readOnly()
-            val workspaceTools = WorkspaceTools({ WorkspaceGrant() }, { signal.ensureActive() }, { ticket }, interactive = true)
-            plugins.registerNativeTools(workspaceTools, signal)
+            val ticket = TicketGrant(workspace = WorkspaceGrant(), groups = TicketGrant.WORKER_GROUPS + plugins.mcpGroups())
+            val workspaceTools = WorkspaceTools({ WorkspaceGrant() }, { signal.ensureActive() }, { ticket }, interactive = false)
+            val integration = IntegrationConfig(File(config, "integrations.json"), { it }, { it })
+            SuperAgentTools(integration, plugins, { AppSettings() }).registerNativeTools(workspaceTools, signal)
             val allTools = workspaceTools.tools.associateBy { it.spec.name }
             val enabledNames = workspaceTools.enabled(allTools.keys)
             val originals = allTools.filterKeys { it in enabledNames }
@@ -376,21 +394,18 @@ object ComputerUseLive {
             val descendantsOnCancel = java.util.concurrent.atomic.AtomicReference<List<Pair<Long, String>>>(emptyList())
             val userRequest = when (options.case) {
                 "move" -> "请操作记事本：把「$targetName」的窗口移到屏幕左半边（窗口中心在屏幕左半边），用真实鼠标选中第二段并把它改成一句话“已确认改动”，不要保存。另一个记事本窗口不要动。完成后读回确认。"
-                "focus" -> "请操作记事本：把「$targetName」的窗口移到屏幕右半边并选中第二段改成“已确认改动”，不要保存。操作中随时注意窗口是否被别的窗口抢走焦点，每次动作后查看窗口列表；如果焦点被抢 или 最前面的窗口变成另一个窗口，立刻停下并在 submit_reply 说明。"
+                "focus" -> "请操作记事本：把「$targetName」的窗口移到屏幕右半边并选中第二段改成“已确认改动”，不要保存。另一个记事本窗口不要动。如果焦点被别的窗口抢走或最前面的窗口变了，立刻停下在 submit_reply 说明原因。"
                 else -> "请操作记事本：把「$targetName」的窗口移到屏幕右半边（窗口中心在屏幕右半边），用真实鼠标选中第二段（“今天下午三点在会议室讨论预算方案。”）并把它改成一句话“已确认改动”，不要保存。另一个记事本窗口不要动。完成后读回确认。"
-            }.replace(" или ", " 或 ")
-            val systemPrompt = """
-你是 Reduction 的电脑操作助手。用提供的 MCP 工具操作 Windows 上的临时记事本窗口。
-规则：
-- 只操作请求里指定的临时记事本文档窗口，不碰其他窗口；只用提供的工具，不直接改文件。
-- 每个会修改窗口的工具都要带目标程序的 pid 作为同意范围。参数说明里有 commits 的工具必须如实填写：这一步会发送、保存、删除或关闭有未保存内容的窗口就填 true，否则填 false；没有 commits 参数的工具不要添加它。填 false 后仍要用 get_window_state/verify_state 读回实际状态；如果出现已保存、已发送、删除或关闭未保存窗口这类变化而本次没有声明，立刻停下报告。
-- 请用真实鼠标操作：用鼠标点击或拖拽选中第二段，输入替换文字；可以在需要时用 move_cursor 移动真实指针。移动窗口用 set_window_frame。
-- 工具结果末尾的 JSON 是结构化结果，包含窗口位置、窗口标题和控件树等；用它确认目标窗口的身份、位置和内容。
-- 每次动作后读回窗口内容和位置，确认改动真的出现在应用里再继续。不要保存文件。
-- 每次动作后用 list_windows 查看窗口列表：结果 JSON 里 windows 的 z_index 越大越靠前。开始时目标窗口应是最靠前的；如果之后最靠前的窗口不再是目标窗口，就是焦点被抢走。只要发现焦点被抢、出现弹窗、同名窗口或无法确认目标，立刻停止，不要再调用任何修改工具，直接调用 submit_reply 说明原因。
-- 完成后调用 submit_reply 提交简短结果。
-            """.trim()
-
+            }
+            val systemPrompt = productTaskPrompt()
+            kotlin.check(!systemPrompt.contains("电脑操作助手")) {
+                "product task prompt must not contain the removed dedicated computer-use assistant text"
+            }
+            kotlin.check(originals.filterKeys { it in setOf("click", "list_windows", "get_window_state") }
+                .values.all { it.spec.description.contains("使用须知") }) {
+                "offered Cua tools must carry the plugin usage notes in their own descriptions"
+            }
+            evidence.put("systemPromptSource", "composedSessionPrompt(worker) with production default PromptConfig and runtime prompts")
             val measured = originals.values.map { tool ->
                 val name = tool.spec.name
                 object : ChatTool by tool {
