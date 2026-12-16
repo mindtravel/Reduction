@@ -42,6 +42,7 @@ dependencies {
     implementation(project(":plugin:device:desktop-capture"))
     runtimeOnly(project(":plugin:model:deepseek"))
     runtimeOnly(project(":plugin:model:completions"))
+    runtimeOnly(project(":plugin:model:codex"))
     implementation(project(":plugin:standard:ui"))
     implementation(project(":plugin:tool:workspace"))
     implementation(project(":plugin:tool:search"))

@@ -45,6 +45,7 @@ dependencies {
     testImplementation(project(":plugin:standard:settings"))
     testImplementation(project(":plugin:model:support"))
     testImplementation(project(":plugin:model:deepseek"))
+    testImplementation(project(":plugin:model:codex"))
     testImplementation(project(":plugin:standard:ui"))
     testImplementation(project(":plugin:tool:workspace"))
     testImplementation(project(":plugin:tool:search"))

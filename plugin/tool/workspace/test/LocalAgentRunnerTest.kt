@@ -24,6 +24,13 @@ object LocalAgentFixture {
     }
 }
 
+private object CodexProgram : LocalAgentProgram {
+    override val id = "CODEX"
+    override val label = "Codex CLI"
+    override fun arguments(task: String) = listOf("exec", "--sandbox", "workspace-write", "--", task)
+    override fun check(executable: File): LocalAgentCheck = LocalAgentCheck.Direct { true }
+}
+
 class LocalAgentRunnerTest {
     @get:Rule val temp = TemporaryFolder()
 
@@ -58,7 +65,7 @@ class LocalAgentRunnerTest {
         val java=ProcessHandle.current().info().command().get()
         val receipts=JSONArray()
         val access=WorkspaceCommandAccess(listOf(WorkspaceCommandMount(root,true)),emptyList()) {}
-        fun run(agent:LocalAgent, expected:LocalAgentState, task:String="hello ; echo 'ok'", folder:File=root,
+        fun run(agent:LocalAgentProgram, expected:LocalAgentState, task:String="hello ; echo 'ok'", folder:File=root,
                 account:Boolean=true, stop:Boolean=false, revoke:Boolean=false, unknown:Boolean=false, immediate:Boolean=false,
                 unlimited:Boolean=false) {
             val fixture=Fixture().also { it.unknown=unknown }
@@ -81,22 +88,23 @@ class LocalAgentRunnerTest {
                 assertEquals(listOf(root.path,task),result.output.trimEnd().lines())
                 assertEquals(task,fixture.argv.last())
                 assertEquals(1,fixture.argv.count{it==task})
-                when(agent){
-                    LocalAgent.CODEX->assertEquals(listOf("exec","--sandbox","workspace-write","--"),fixture.argv.drop(1).dropLast(1))
-                    LocalAgent.CLAUDE->assertEquals(listOf("--print","--permission-mode","manual","--"),fixture.argv.drop(1).dropLast(1))
-                    LocalAgent.DSH->assertEquals(listOf("--profile","headless"),fixture.argv.drop(1).dropLast(1))
+                when(agent.id){
+                    "CODEX"->assertEquals(listOf("exec","--sandbox","workspace-write","--"),fixture.argv.drop(1).dropLast(1))
+                    "CLAUDE"->assertEquals(listOf("--print","--permission-mode","manual","--"),fixture.argv.drop(1).dropLast(1))
+                    "DSH"->assertEquals(listOf("--profile","headless"),fixture.argv.drop(1).dropLast(1))
                 }
             }
-            receipts.put(JSONObject().put("agent",agent.name).put("state",result.state.name)
+            receipts.put(JSONObject().put("agent",agent.id).put("state",result.state.name)
                 .put("pid",pid).put("alive",alive).put("exit",result.exitCode).put("immediate",immediate))
         }
-        for(agent in LocalAgent.entries){
+        val programs: List<LocalAgentProgram> = LocalAgent.entries + CodexProgram
+        for(agent in programs){
             run(agent,LocalAgentState.REFUSED,account=false)
             run(agent,LocalAgentState.REFUSED,folder=other)
             run(agent,LocalAgentState.REFUSED,"--profile web")
             run(agent,LocalAgentState.REVIEW)
         }
-        run(LocalAgent.CODEX,LocalAgentState.FAILED,"fail")
+        run(CodexProgram,LocalAgentState.FAILED,"fail")
         run(LocalAgent.CLAUDE,LocalAgentState.STOPPED,"wait",stop=true)
         run(LocalAgent.CLAUDE,LocalAgentState.UNKNOWN,"wait",immediate=true)
         run(LocalAgent.CLAUDE,LocalAgentState.REVOKED,"wait",revoke=true)

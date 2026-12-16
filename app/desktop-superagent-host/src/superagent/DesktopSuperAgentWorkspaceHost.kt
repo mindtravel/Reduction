@@ -17,7 +17,6 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspac
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
 import com.mindtravel.reduction.runtime.model.ModelSelections
-import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
@@ -64,8 +63,10 @@ class DesktopSuperAgentWorkspaceHost(
     private val access = WorkspaceAccessPolicy(binding, storage.originals, storage.repository, authority.checkCurrent, execution.io)
     private val root get() = access.root
     private val failures = HostFailures({ type, value -> diagnostics.observation(null, type, value) }, diagnostics.hostCause, diagnostics.hostNotice)
-    internal val localModels = com.mindtravel.reduction.runtime.model.LocalModelCatalog(
-        CodexRole(binding.project,System.getenv("REDUCTION_CODEX_EXE"),LocalAgentEnvironment.project()))
+    private val subscription = requireNotNull(com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins.firstOrNull()) {
+        "No subscription model plugin is installed"
+    }.bind(binding.project)
+    internal val localModels = com.mindtravel.reduction.runtime.model.LocalModelCatalog(subscription)
     private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), sessions.gateway, diagnostics.span, diagnostics.observation, failures, localModels)
     private val executionPaths=ConcurrentHashMap<String,String>()
     private val executionFiles=ConcurrentHashMap<String,File>()

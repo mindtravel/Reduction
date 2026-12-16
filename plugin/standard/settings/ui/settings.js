@@ -79,11 +79,16 @@ function describeModel(role) {
     const entry=taskConfig?.models?.find(item=>taskId(item)===taskId(selected));
     if(entry?.installed){
       const login={ready:'已登录',signed_out:'未登录',wrong_auth:'登录方式不符'};
-      parts.push(login[entry.login]||'登录待确认');
+      if(entry.available===false)parts.push(entry.reason||'不可用');
+      else parts.push(login[entry.login]||'登录待确认');
       capabilities=entry.capabilities;
     }else if(!taskChanges[role]&&effective?.configured){
       capabilities=effective.capabilities;
-    }else parts.push('本机模型暂不可用');
+      if(effective?.reason)parts.push(effective.reason);
+    }else{
+      parts.push('本机模型暂不可用');
+      if(effective?.reason)parts.push(effective.reason);
+    }
   }else if(roleModels&&taskConfig!==null&&!waitingForModels()){
     const draft=roleModels[role];
     const config=draft[draft.plugin];

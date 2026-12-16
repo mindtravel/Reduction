@@ -4,7 +4,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** One local user's selection for one existing ticket. Neither titles nor window focus identify a conversation. */
 internal class SelectedDesktop private constructor(private val target: Identity, private val request: String) {
-    enum class App { CODEX, ANTIGRAVITY }
+    enum class App { A, B }
     enum class Outcome { STOPPED, RECEIVED, UNKNOWN }
 
     data class Identity(

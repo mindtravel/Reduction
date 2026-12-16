@@ -27,19 +27,3 @@ dependencies {
     testImplementation(project(":logging:runtime-adapter"))
 }
 tasks.jar { archiveBaseName.set("model-support") }
-
-val modalityEvidence = layout.buildDirectory.file("codex-modalities.json")
-val sessionEvidence = layout.buildDirectory.file("codex-session.json")
-val benchmarkEvidence = layout.buildDirectory.file("codex-session-benchmark.json")
-tasks.test { outputs.file(modalityEvidence); outputs.file(sessionEvidence); outputs.file(benchmarkEvidence) }
-val verifyModalities by tasks.registering(Exec::class) {
-    dependsOn(tasks.test)
-    workingDir(rootProject.projectDir)
-    commandLine("node","dev/checks/plugin/model/support/modalities.mjs",modalityEvidence.get().asFile)
-}
-val verifyCodexSession by tasks.registering(Exec::class) {
-    dependsOn(tasks.test)
-    workingDir(rootProject.projectDir)
-    commandLine("node","dev/checks/plugin/model/support/codex-session.mjs",sessionEvidence.get().asFile,benchmarkEvidence.get().asFile)
-}
-tasks.check { dependsOn(verifyModalities, verifyCodexSession) }

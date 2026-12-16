@@ -98,9 +98,9 @@ const testOnlyDependencies = new Map([
   [':app:desktop-superagent-host', new Map([
     // The beta host test builds the real MemoStore/MemoTool to prove the `todo` tool reaches
     // workers. It is a test input, never a production dependency of the host.
-    ['testImplementation', new Set([':plugin:standard:tasks'])],
-    ['testRuntimeOnly', new Set([':plugin:model:deepseek'])],
-    ['testRuntimeClasspath', new Set([':plugin:model:deepseek', ':plugin:standard:tasks'])],
+    ['testImplementation', new Set([':plugin:standard:tasks', ':plugin:model:codex'])],
+    ['testRuntimeOnly', new Set([':plugin:model:deepseek', ':plugin:model:codex'])],
+    ['testRuntimeClasspath', new Set([':plugin:model:deepseek', ':plugin:model:codex', ':plugin:standard:tasks'])],
   ])],
 ]);
 function explicitlyAllowedTestDependency(from, configuration, to) {
@@ -280,6 +280,23 @@ export function desktopHostHarnessImports(report) {
       const code = kotlinCode(fs.readFileSync(source, 'utf8'));
       const match = desktopHostForbiddenImport.exec(code);
       if (match) issues.push({file: portable(path.relative(report.repository, source)), reference: match[0]});
+    }
+  }
+  return issues;
+}
+
+// Subscription vendors report their own identity; generic modules and hosts must stay vendor-neutral.
+export const codexPluginOwner = ':plugin:model:codex';
+export const vendorIdentifierPattern = /codex/i;
+export function codexReferenceProblems(report) {
+  const root = portable(fs.realpathSync(report.repository));
+  const issues = [];
+  for (const owner of report.sourceOwners ?? []) {
+    if (owner.id === codexPluginOwner) continue;
+    for (const source of owner.sourceFiles ?? []) {
+      const code = kotlinCode(fs.readFileSync(source, 'utf8'), true);
+      if (vendorIdentifierPattern.test(code))
+        issues.push({owner:owner.id, file:portable(path.relative(root, source)), reference:'Codex'});
     }
   }
   return issues;
@@ -720,9 +737,11 @@ export function verifyReport(report) {
   if (pluginState.length) fail('BM13', pluginState[0].plugin + ' ' + pluginState[0].reason + ' (' + pluginState[0].file + ')');
   const toolNames = toolNameAuthorizationProblems(report);
   if (toolNames.length) fail('BM14', toolNames[0].file + ' declares ' + toolNames[0].declaration + ' as a second tool-name authorization list');
+  const vendorReferences = codexReferenceProblems(report);
+  if (vendorReferences.length) fail('BM15', vendorReferences[0].owner + ' references a Codex identifier in ' + vendorReferences[0].file);
   return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length+applicationClasses.length,
     pluginClasses:classFiles.length,applicationClasses:applicationClasses.length,checkedReferences:references,
-    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12','BM13','BM14']};
+    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12','BM13','BM14','BM15']};
 }
 
 export function writeBoundaryDiagnostics(report, directory) {
@@ -733,6 +752,7 @@ export function writeBoundaryDiagnostics(report, directory) {
   const harnessImports = desktopHostHarnessImports(report);
   const protocol = providerProtocolProblems(report);
   const pluginState = pluginStateProblems(report);
+  const vendorReferences = codexReferenceProblems(report);
   const graphModules = new Map(report.sourceOwners.map(row => [row.id, row]));
   for (const module of report.modules) graphModules.set(module.id, module);
   const graph = [...graphModules.values()].map(({id, declaredProjects = [], configurations = []}) => ({
@@ -742,7 +762,7 @@ export function writeBoundaryDiagnostics(report, directory) {
   for (const [name, value] of Object.entries({'forbidden-dependencies':forbidden, 'hardcoded-settings':settings,
     'source-ownership-problems':ownership, 'package-ownership-problems':packages,
     'desktop-host-harness-imports':harnessImports, 'provider-protocol-problems':protocol,
-    'plugin-state-problems':pluginState, 'module-dependency-graph':graph}))
+    'plugin-state-problems':pluginState, 'codex-reference-problems':vendorReferences, 'module-dependency-graph':graph}))
     fs.writeFileSync(path.join(directory, name+'.json'), JSON.stringify(value,null,2)+'\n');
   const markdown = ['# Gradle module dependencies', '', '| Project | Direct project declarations |', '| --- | --- |'];
   for (const row of graph) {

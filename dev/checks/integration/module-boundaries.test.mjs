@@ -760,3 +760,15 @@ test('the same literal set with an ordinary name and tool names at a registratio
     {id:':app:desktop-superagent-host',directory:path.join(root,'app/desktop-superagent-host'),sourceFiles:[registration]}]};
   assert.deepEqual(toolNameAuthorizationProblems(report),[]);
 });
+
+test('vendor-specific Codex identifiers stay inside the Codex plugin', t => {
+  const report = fixture(t);
+  sourceOwner(report, ':runtime:model', 'runtime/model');
+  fs.writeFileSync(report.sourceOwners.at(-1).sourceFiles[0], 'package com.mindtravel.reduction.boundaryfixture.runtime.model\nval CodexRole = "x"\n');
+  assert.throws(() => verifyReport(report), /BM15.*Codex/);
+  const plugin = fixture(t);
+  sourceOwner(plugin, ':plugin:model:codex', 'plugin/model/codex');
+  fs.writeFileSync(plugin.sourceOwners.at(-1).sourceFiles[0],
+    'package com.mindtravel.reduction.plugin.model.codex\nclass CodexPlugin\n');
+  assert.equal(verifyReport(plugin).status, 'passed');
+});

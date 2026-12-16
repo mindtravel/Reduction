@@ -2,12 +2,19 @@ package com.mindtravel.reduction.runtime.model
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.loading.plugin.Plugin
+import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
+import java.io.File
 
 /**
  * One subscription-backed local assistant program. It reports its own installation, login,
  * available models and capabilities; the host never branches on a vendor id.
  */
-interface SubscriptionModelPlugin {
+interface SubscriptionModelPlugin : Plugin {
+    override val id: String get() = provider
+    override val kind: PluginKind get() = PluginKind.MODEL
+    override val capabilities: Set<String> get() = setOf(provider)
+
     val provider: String
     val name: String
     val defaultModel: String
@@ -16,11 +23,17 @@ interface SubscriptionModelPlugin {
     val unavailable: String
     /** Local agent program id shared with local-agent-control, when the same program serves both. */
     val agent: String? get() = null
+    val agentLabel: String get() = name
+    val executable: File? get() = null
     /** Changes when the installed program file or its version changes. Never an account value. */
     val programKey: String get() = ""
     /** A role may keep one opened session (and its local process) until it is closed. */
     val keepsSessionAcrossTurns: Boolean get() = false
+    /** Binds the plugin to one workspace project and its environment switches. */
+    fun bind(project: String, environment: Map<String,String> = System.getenv()): SubscriptionModelPlugin = this
     fun discover(signal: CancelSignal): DiscoveredModels
     fun validate(model: String, effort: String?)
     fun open(model: String, capabilities: ModelCapabilities): ModelSession
+    fun localAgentArguments(task: String): List<String> = emptyList()
+    fun localAgentReady(executable: File): Boolean = false
 }

@@ -57,10 +57,12 @@ async function readHarness(epoch) {
       const selected=Object.entries(roles || {}).filter(([,role])=>tool.provider && role.provider===tool.provider);
       const jobs=selected.map(([id])=>id==='assistant'?'分配任务':'执行').join('、');
       const models=[...new Set(selected.map(([,role])=>role.model))];
-      const status=!tool.installed?'未配置 Windows 程序':tool.enabled?'已配置':'未启用';
+      const reason=tool.reason||'';
+      const unavailable=tool.installed===false||tool.available===false;
+      const status=!tool.installed?(reason||'未配置 Windows 程序'):tool.available===false?(reason||'所选程序不可用'):tool.enabled?'已配置':'未启用';
       const active=selected.length && selected.every(([,role])=>role.configured);
       harnesses.push({id:'local-'+tool.id,kind:'agent',name:tool.name,mark:tool.name.slice(0,2),readOnly:true,
-        availability:jobs?(active?jobs+' · '+models.join(' / '):'所选程序不可用'):status,
+        availability:unavailable?(reason||'所选程序不可用'):jobs?(active?jobs+' · '+models.join(' / '):'所选程序不可用'):status,
         description:(jobs?'当前任务模型用于'+jobs+'。':'')+'独立命令行委托'+status+'，执行前核对授权和登录。',
         enabled:Boolean(active || tool.enabled)});
     }

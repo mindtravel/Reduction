@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.model
+package com.mindtravel.reduction.plugin.model.codex
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -60,16 +60,4 @@ object CodexSubscription {
     }
     private fun accountKey(account: JSONObject): String = MessageDigest.getInstance("SHA-256")
         .digest(account.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-}
-/** One parser for the local agent / Codex subscription project and executable switches. */
-object LocalAgentEnvironment {
-    const val PROJECT = "REDUCTION_LOCAL_AGENT_PROJECT"
-    fun project(env: Map<String,String> = System.getenv()): String? = env[PROJECT]
-    fun enabled(project: String, env: Map<String,String> = System.getenv()): Boolean = project.isNotBlank() && project != "*" && project == env[PROJECT]
-    fun executable(agent: String, env: Map<String,String> = System.getenv()): File? {
-        val name = agent.lowercase()
-        return (env["REDUCTION_${agent.uppercase()}_EXE"]?.let(::File) ?: return null).takeIf {
-            it.isAbsolute && it.name.equals("$name.exe", ignoreCase = true) && it.isFile && it.canExecute() && it.canonicalFile == it
-        }
-    }
 }
