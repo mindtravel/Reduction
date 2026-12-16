@@ -706,7 +706,10 @@ internal class DesktopMcp(
     private fun runQuery(id: String, method: String, input: JSONObject, signal: CancelSignal): McpReply {
         val request = JSONObject().put("action", "query").put("server", id).put("method", method).put("arguments", input)
         node(); requireNotNull(home)
-        val json = sessions.request(signal, id, request, configuration, queryTimeoutMillis)
+        // A tool that runs a whole batch declares how long one call may take; the wait here outlasts it a little.
+        val declared = server(id)?.optJSONObject("timeouts")?.optLong(method, 0L) ?: 0L
+        val wait = if (declared > 0) maxOf(queryTimeoutMillis, declared * 1000 + 5_000L) else queryTimeoutMillis
+        val json = sessions.request(signal, id, request, configuration, wait)
         if (json.optBoolean("ok") == true) {
             val pictures = json.optJSONArray("pictures") ?: JSONArray(); val received = ChatImage.listFromJson(pictures.toString())
             require(received.size == pictures.length()) { "工具图片不完整或超限，请分批重试" }
