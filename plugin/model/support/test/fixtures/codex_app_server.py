@@ -99,6 +99,16 @@ def main():
     account_switch_after_thread = option("account_switch_after_thread", False)
     api_after_turns = option("api_after_turns")
     instruction_sources = option("instruction_sources", [])
+    ignore_thread_features = option("ignore_thread_features", False)
+    configured_features = CONFIGURED.get("feature_catalog")
+    if configured_features is None:
+        base_features = (CONFIGURED.get("config") or {}).get("features") or {}
+        configured_features = [
+            {"name": name, "stage": "stable", "enabled": value is True, "defaultEnabled": value is True}
+            for name, value in base_features.items()
+        ]
+    feature_rows = [dict(item) for item in configured_features]
+    thread_features = {}
 
     def persist_round():
         write_state({"rounds": round_number, "calls": call_number})
@@ -204,9 +214,20 @@ def main():
                     result(request_id, {"account": {"type": "chatgpt", "email": "fixture@example.invalid", "planType": "plus"}})
             elif method == "config/read":
                 result(request_id, {"config": CONFIGURED.get("config", {})})
+            elif method == "experimentalFeature/list":
+                overrides = {} if ignore_thread_features else (thread_features.get(params.get("threadId")) or {})
+                data = []
+                for row in feature_rows:
+                    item = dict(row)
+                    if item.get("name") in overrides:
+                        item["enabled"] = bool(overrides[item["name"]])
+                    data.append(item)
+                result(request_id, {"data": data, "nextCursor": None})
             elif method == "thread/start":
                 dynamic_mode = "dynamicTools" in params
                 active_thread = "thread-" + str(PID)
+                thread_config = params.get("config") or {}
+                thread_features[active_thread] = thread_config.get("features") or {}
                 append_trace({"event": "thread", "pid": PID, "id": active_thread, "dynamic": dynamic_mode,
                               "tools": [item.get("name") for item in (params.get("dynamicTools") or [])],
                               "requestedModel": params.get("model"),

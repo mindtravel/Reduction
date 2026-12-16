@@ -70,7 +70,7 @@ class CodexRoleTest {
                 put("final",text)
             }
             CodexFixture.create(scenario) { config ->
-                if(bad)config.getJSONObject("features").put("apps",true)
+                if(bad)config.remove("project_doc_max_bytes")
                 if(auth!="chatgpt")config.put("login_fail",true)
                 if(switched)config.put("account_switch_after_thread",true)
             }.use { fixture ->

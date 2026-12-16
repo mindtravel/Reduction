@@ -207,8 +207,7 @@ class CodexModelSession(
         if (wire != null) return
         val catalog = CodexModelCatalog.write(model, capabilities)
         catalogFile = catalog
-        val flags = listOf("model_catalog_json=" + JSONObject.quote(catalog.absolutePath))
-        val started = CodexServer.start(executable, flags, lifetime, progressTimeoutMillis, model)
+        val started = CodexServer.start(executable, lifetime, progressTimeoutMillis, model)
         server = started
         val connection = CodexWire({ started.readLine() }, started::write)
         wire = connection
@@ -220,9 +219,7 @@ class CodexModelSession(
                     if (identity.status == CodexSubscription.Status.WrongAuth) "请使用 ChatGPT 登录，不能用 API 密钥代替订阅"
                     else "Codex 登录不可用，请先在电脑上登录 ChatGPT")
             }
-            val config = connection.isolatedConfig()
-            val overrides = connection.threadConfigOverrides(config)
-            val thread = connection.prepareThread(model, baseInstructions, dynamicTools(tools), overrides)
+            val thread = isolatedThread(connection, catalog, baseInstructions, tools)
             threadId = thread
             CodexProcesses.thread(started.process.pid(), thread)
         } catch (failure: Throwable) {
@@ -329,7 +326,7 @@ class CodexModelSession(
     fun discover(signal: CancelSignal): DiscoveredModels {
         lifetime.ensureActive()
         signal.ensureActive()
-        val started = CodexServer.start(executable, emptyList(), signal, discoveryTimeoutMillis, model)
+        val started = CodexServer.start(executable, signal, discoveryTimeoutMillis, model)
         val connection = CodexWire({ started.readLine() }, started::write)
         try {
             return connection.discover { version -> CodexVersion.require(version, executable) }
@@ -343,19 +340,25 @@ class CodexModelSession(
         lifetime.ensureActive()
         signal.ensureActive()
         val catalog = CodexModelCatalog.write(model, capabilities)
-        val flags = listOf("model_catalog_json=" + JSONObject.quote(catalog.absolutePath))
-        val started = CodexServer.start(executable, flags, signal, discoveryTimeoutMillis, model)
+        val started = CodexServer.start(executable, signal, discoveryTimeoutMillis, model)
         try {
             val connection = CodexWire({ started.readLine() }, started::write)
             val identity = connection.initialize()
             CodexVersion.require(identity.version, executable)
             check(identity.status == CodexSubscription.Status.Ready) { "Codex ChatGPT login is not ready" }
-            val config = connection.isolatedConfig()
-            val overrides = connection.threadConfigOverrides(config)
-            return connection.prepareThread(model, "Respond to the supplied messages.", JSONArray(), overrides)
+            return isolatedThread(connection, catalog, "Respond to the supplied messages.", emptyList())
         } finally {
             try { started.shutdown() } finally { catalog.delete() }
         }
+    }
+
+    private fun isolatedThread(connection: CodexWire, catalog: File, baseInstructions: String,
+                               tools: List<ToolSpec>): String {
+        val config = connection.configuration()
+        val isolation = CodexIsolation.plan(config, connection.features(), catalog.absolutePath)
+        val thread = connection.prepareThread(model, baseInstructions, dynamicTools(tools), isolation.config)
+        connection.verifyFeatures(thread, isolation.disabledFeatures)
+        return thread
     }
 
     override fun release() {

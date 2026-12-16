@@ -28,37 +28,6 @@ class CodexWire internal constructor(
     private var nextId = 1
     private var initialized = false
 
-    companion object {
-        val disabled = setOf(
-            "shell_tool", "unified_exec", "unified_exec_tty", "view_image", "sleep_tool",
-            "web_search_request", "web_search_cached", "web_search_indexed_default", "standalone_web_search",
-            "hooks", "memories", "memory_tool", "chronicle", "remote_control",
-            "browser_use", "computer_use", "image_generation", "apps", "plugins",
-            "remote_plugin", "plugin_hooks", "multi_agent", "multi_agent_v2", "multi_agent_mode",
-            "js_repl", "js_repl_tools_only", "code_mode", "code_mode_only", "config_tools",
-            "request_permissions_tool", "exec_permission_approvals", "write_stdin_approval",
-            "goals", "token_budget", "current_time_reminder", "tool_suggest", "recommended_plugins",
-            "default_mode_request_user_input", "send_async_message", "send_message_to_user_async",
-            "defer_async_user_messaging", "defer_environment_context", "per_environment_context",
-            "stable_environment_tools", "deferred_executor", "multi_agent_v2_dynamic_tools",
-            "agent_message_board", "agent_message_board_mcp", "skill_mcp_dependency_install"
-        )
-        val flags = disabled.map { "features.$it=false" } + listOf(
-            "model_provider=\"openai\"", "web_search=\"disabled\"", "notify=[]",
-            "include_permissions_instructions=false",
-            "include_apps_instructions=false",
-            "include_collaboration_mode_instructions=false",
-            "skills.include_instructions=false",
-            "include_environment_context=false",
-            "include_environment_context_time=false",
-            "project_doc_max_bytes=0",
-            "memories.generate_memories=false",
-            "memories.use_memories=false",
-            "tools.experimental_request_user_input.enabled=false",
-            "tools.update_plan.enabled=false",
-        )
-    }
-
     private fun readMessage(): JSONObject {
         val line = readLine() ?: throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "Codex 会话连接已断开")
         return try {
@@ -127,53 +96,47 @@ class CodexWire internal constructor(
             throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "ChatGPT 登录已失效，请重新登录")
     }
 
-    fun isolatedConfig(): JSONObject {
+    fun configuration(): JSONObject {
         val config = call("config/read", JSONObject().put("includeLayers", false)).getJSONObject("config")
         fun require(condition: Boolean, message: String) {
             if (!condition) throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, message)
         }
         require(config.getString("model_provider") == "openai" && config.isNull("openai_base_url"), "Codex 提供方不是官方订阅")
         require(config.getString("chatgpt_base_url").trimEnd('/') == "https://chatgpt.com/backend-api", "Codex 订阅地址不符")
-        require(config.getString("web_search") == "disabled" && config.getJSONArray("notify").length() == 0, "Codex 联网或通知未关闭")
-        val features = (config.opt("features") as? JSONObject)
-            ?: throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "Codex 未返回功能开关")
-        val stillEnabled = disabled.filter { features.opt(it) != false }
-        require(stillEnabled.isEmpty(), "Codex 功能未停用：" + stillEnabled.joinToString(","))
-        if (config.has("include_permissions_instructions")) require(config.opt("include_permissions_instructions") == false, "Codex 权限说明未关闭")
-        if (config.has("include_apps_instructions")) require(config.opt("include_apps_instructions") == false, "Codex 应用说明未关闭")
-        if (config.has("include_collaboration_mode_instructions")) require(config.opt("include_collaboration_mode_instructions") == false, "Codex 协作说明未关闭")
-        if (config.has("include_environment_context")) require(config.opt("include_environment_context") == false, "Codex 环境说明未关闭")
-        if (config.has("include_environment_context_time")) require(config.opt("include_environment_context_time") == false, "Codex 时间说明未关闭")
-        if (config.has("project_doc_max_bytes")) require(config.optInt("project_doc_max_bytes") == 0, "Codex 项目说明未关闭")
-        if (config.has("skills")) require(config.optJSONObject("skills")?.opt("include_instructions") != true, "Codex 技能说明未关闭")
-        if (config.has("memories")) {
-            val memories = config.optJSONObject("memories")
-            require(memories?.opt("generate_memories") != true && memories?.opt("use_memories") != true, "Codex 记忆未关闭")
-        }
-        if (config.has("tools")) {
-            val tools = config.optJSONObject("tools")
-            require(tools?.optJSONObject("experimental_request_user_input")?.opt("enabled") != true, "Codex 提问工具未关闭")
-            require(tools?.optJSONObject("update_plan")?.opt("enabled") != true, "Codex 计划工具未关闭")
-        }
         return config
     }
 
-    /** Thread overrides keep enabled user MCP servers and plugins out of this session. */
-    fun threadConfigOverrides(config: JSONObject): JSONObject {
-        val overrides = JSONObject()
-        for (group in listOf("mcp_servers", "plugins")) {
-            val entries = config.optJSONObject(group) ?: continue
-            val disabledEntries = JSONObject()
-            for (name in entries.keys()) {
-                val entry = entries.optJSONObject(name) ?: continue
-                if (entry.opt("enabled") != false) {
-                    require(name.matches(Regex("[a-zA-Z0-9_@-]{1,120}")))
-                    disabledEntries.put(name, JSONObject().put("enabled", false))
-                }
+    fun features(threadId: String? = null): Map<String, CodexFeatureState> {
+        val rows = linkedMapOf<String, CodexFeatureState>()
+        var cursor: String? = null
+        val seen = mutableSetOf<String>()
+        do {
+            val params = JSONObject().put("limit", 500)
+            if (threadId != null) params.put("threadId", threadId)
+            if (cursor != null) params.put("cursor", cursor)
+            val result = call("experimentalFeature/list", params)
+            val entries = result.optJSONArray("data")
+                ?: throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "Codex 功能列表缺少数据")
+            for (i in 0 until entries.length()) {
+                val item = entries.getJSONObject(i)
+                val name = item.optString("name")
+                if (name.isBlank()) continue
+                rows[name] = CodexFeatureState(item.optString("stage"), item.optBoolean("enabled"))
             }
-            if (disabledEntries.length() > 0) overrides.put(group, disabledEntries)
+            cursor = result.optString("nextCursor").takeIf(String::isNotBlank)
+            check(cursor == null || seen.add(cursor))
+        } while (cursor != null)
+        return rows
+    }
+
+    fun verifyFeatures(threadId: String, expectedDisabled: List<String>) {
+        if (expectedDisabled.isEmpty()) return
+        val states = features(threadId)
+        val stillEnabled = expectedDisabled.filter { states[it]?.enabled != false }
+        if (stillEnabled.isNotEmpty()) {
+            throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE,
+                "Codex 功能未关闭：" + stillEnabled.joinToString(","))
         }
-        return overrides
     }
 
     /** Called only for explicit discovery or for a request needing native non-text input. */
