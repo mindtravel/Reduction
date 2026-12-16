@@ -106,7 +106,12 @@ internal fun verifyWorkspacePermissions(temp: File) {
     }
     check(workspace.invoke("card",args("attach",input.name)) == "1")
     workspace.authorize("card",args("source", true).put("deliverable","host-slot"))
-    denied { workspace.authorize("card",args("rename","实验室/未授权")) }
+    // Renaming only changes the leaf; the destination is the same folder plus the new name. The
+    // same shape with the already-granted leaf is accepted, so the denial below is about the name
+    // the grant does not cover, not about the request being malformed.
+    workspace.authorize("card",args("rename","原单"))
+    denied { workspace.authorize("card",args("rename","未授权")) }
+    denied { workspace.authorize("card",args("moveFolder","未授权")) }
     denied { workspace.invoke("card",args("source",true,"实验室/未授权")) }
     denied { workspace.invoke("card",args("list",true)) }
     denied { workspace.invoke("card",args("attach",privateInput.path)) }
@@ -122,7 +127,7 @@ internal fun verifyWorkspacePermissions(temp: File) {
     check(stale.getValue("card").spec.parameters.single().fields.map { it.name } == listOf("source"))
     denied { stale.getValue("card").execute(args("attach",input.path).toString()) }
     denied { stale.getValue("web_search").execute("{}") }
-    denied { workspace.authorize("web_search",JSONObject()) }
+    denied { workspace.requireEnabled("web_search") }
     check(workspace.invoke("card",args("source",true)) == "2")
 
     live = WorkspaceGrant(card=full)

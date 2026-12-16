@@ -28,7 +28,10 @@ internal fun verifyToolPlugins(temp: File) {
         "mcp-xhs" to setOf("xhs_search_feeds", "xhs_list_feeds", "xhs_get_feed_detail"),
         "mcp-demo" to setOf("demo_echo"),
         "mcp-outlook" to setOf("outlook_list_mail_messages", "outlook_get_mail_message"),
-        "mcp-rss" to setOf("rss_search_rss", "rss_get_latest_rss"))
+        "mcp-rss" to setOf("rss_search_rss", "rss_get_latest_rss"),
+        "mcp-cua" to setOf("list_windows", "get_window_state", "zoom", "verify_state", "set_window_frame",
+            "click", "double_click", "right_click", "drag", "type_text", "press_key", "hotkey", "set_value",
+            "scroll", "move_cursor"))
     val entries = plugins.settings(JSONObject()).getJSONArray("plugins").objects().toList()
     check(entries.filter { it.getJSONArray("tools").length() > 0 }
         .associate { item -> item.getString("id") to item.getJSONArray("tools").let { names ->
