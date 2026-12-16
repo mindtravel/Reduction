@@ -648,7 +648,8 @@ try {
     assert.equal(failedExport.calls, 0, 'failed save still exported');
     assert.equal(failedExport.exported, null, 'failed save produced a file');
     assert(failedExport.toast.includes('有内容没存上，先处理再导出'), 'export failure hint missing: ' + failedExport.toast);
-    assert(failedExport.status.length > 0, 'export failure did not point to the save status');
+    assert.equal(failedExport.status, '有内容没存上，草稿已保留',
+      'export failure status must show this blocked reason instead of stale status: ' + failedExport.status);
     report.scenarios.push({name:'export-editing-saves-screen-and-blocks-failed-save', failedStatus: failedExport.status});
     await cdp.detach();
     await page.close();

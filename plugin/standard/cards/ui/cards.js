@@ -1599,7 +1599,7 @@ function saveScreenForExport() {
   if (!composing) autoSave();
   const reason = unsavedScreenReason();
   if (!reason) return true;
-  if (!document.getElementById('cardSaveState').textContent) saveStatus(reason);
+  saveStatus(reason);
   ui.toast('有内容没存上，先处理再导出（见状态栏）');
   return false;
 }
