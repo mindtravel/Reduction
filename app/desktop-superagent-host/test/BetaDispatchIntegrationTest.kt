@@ -408,7 +408,7 @@ class BetaDispatchIntegrationTest {
 
     internal inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true,
                                 directories: List<AgentDirectory>? = null,
-        private val nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }) : AutoCloseable {
+        private val nativeTools: (CompanyToolCatalog, CancelSignal, com.mindtravel.reduction.runtime.api.host.ToolTask?) -> Unit = { _, _, _ -> }) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
@@ -588,7 +588,7 @@ class BetaDispatchIntegrationTest {
 
     internal fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true,
                         directories: List<AgentDirectory>? = null,
-                        nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }): Fixture =
+                        nativeTools: (CompanyToolCatalog, CancelSignal, com.mindtravel.reduction.runtime.api.host.ToolTask?) -> Unit = { _, _, _ -> }): Fixture =
         Fixture(name, authorized, writable, directories, nativeTools)
 
     private val shellPolicy = TestWorkspaceFilePolicy()
@@ -1383,7 +1383,7 @@ class BetaDispatchIntegrationTest {
             override val spec = ToolSpec("fake_group_tool", "Provider-only test tool", emptyList())
             override fun execute(argumentsJson: String) = "fake ok"
         }
-        fixture("provider-only-tool", nativeTools = { catalog, _ ->
+        fixture("provider-only-tool", nativeTools = { catalog, _, _ ->
             catalog.registerHostedTool(fake, "fake", repeatable = true) { true }
         }).use { h ->
             h.gateway.workerCallsFirst = "fake_group_tool" to JSONObject().put("summary", "调用").toString()

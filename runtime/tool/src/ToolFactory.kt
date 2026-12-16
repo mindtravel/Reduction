@@ -14,6 +14,7 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.platform.PlatformProcesses
@@ -112,7 +113,9 @@ data class ToolBinding(
     /** The assistant reply whose card edits fold into one undo entry; empty keeps each edit alone. */
     val replyKey: () -> String = { "" },
     /** False for the orchestrator, nested workers and inactive assignments. */
-    val assignedWorker: () -> Boolean = { false }
+    val assignedWorker: () -> Boolean = { false },
+    /** The task this tool binding belongs to, when it runs for one. */
+    val task: ToolTask? = null
 )
 
 /** The provider may dispatch a nested call only during an outstanding invocation on this context. */

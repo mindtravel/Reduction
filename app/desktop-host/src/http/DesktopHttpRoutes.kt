@@ -40,7 +40,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStream
 import java.util.Base64
-import java.util.concurrent.ConcurrentHashMap
 import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.runtime.model.ChatGateway
@@ -87,7 +86,7 @@ internal class DesktopHttpRoutes(
     private val memos: MemoStore,
     private val appearance: LibraryAppearance,
     private val pageSpeech: PageSpeech,
-    private val approvals: ConcurrentHashMap<String, (Boolean) -> Unit>,
+    private val answerApproval: (String, Boolean) -> JSONObject,
     private val firstPaint: () -> Unit,
     private val taskHarnessSettings: (JSONObject) -> JSONObject,
     private val saveRoleModels: (JSONObject) -> JSONObject,
@@ -552,9 +551,7 @@ internal class DesktopHttpRoutes(
                 val id = answer.opt("id") as? String
                 val allowed = answer.opt("allowed") as? Boolean
                 if (id.isNullOrBlank() || allowed == null || answer.length() != 2) return replyJson(exchange, 400, "Invalid approval")
-                val callback = approvals.remove(id) ?: return replyJson(exchange, 409, "Unknown approval")
-                callback(allowed)
-                replyJson(exchange, 200, "{}")
+                replyJson(exchange, 200, answerApproval(id, allowed).toString())
             }
             else -> replyJson(exchange, 404, "{}")
         }

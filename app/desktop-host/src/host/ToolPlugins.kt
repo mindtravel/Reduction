@@ -19,6 +19,7 @@ import com.mindtravel.reduction.runtime.workspace.objects
 
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -170,18 +171,24 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     fun installMcp(id: String) =
         requireNotNull(mcp) { "此平台暂不支持安装 MCP 插件" }.install(id)
 
-    private fun mcpTools(signal: CancelSignal, interactive: Boolean): List<ChatTool> =
-        mcp?.tools(signal, interactive, ::guard, ::permits) ?: emptyList()
+    fun pendingConfirmations(): org.json.JSONArray = mcp?.pendingConfirmations() ?: org.json.JSONArray()
+    fun answerConfirmation(id: String, decision: String): JSONObject =
+        mcp?.answerConfirmation(id, decision) ?: JSONObject().put("ok", true).put("outcome", "handled")
+
+    private fun mcpTools(signal: CancelSignal, interactive: Boolean, task: ToolTask? = null): List<ChatTool> =
+        mcp?.tools(signal, interactive, ::guard, ::permits, task) ?: emptyList()
 
     override fun mcpGroups(): Set<String> = mcp?.groups() ?: emptySet()
     override fun toolGroupsIn(exclusiveGroup: String): Set<String> =
         mcp?.groups { it.optString("exclusiveGroup") == exclusiveGroup && enabled(it.optString("id")) } ?: emptySet()
     override fun closeTask(signal: CancelSignal) { mcp?.closeTask(signal) }
 
-    override fun registerNativeTools(catalog: CompanyToolCatalog) = registerNativeTools(catalog, CancelSignal())
+    override fun registerNativeTools(catalog: CompanyToolCatalog) = registerNativeTools(catalog, CancelSignal(), null)
 
-    override fun registerNativeTools(catalog: CompanyToolCatalog, signal: CancelSignal) {
-        for (tool in mcpTools(signal,catalog.interactive)) {
+    override fun registerNativeTools(catalog: CompanyToolCatalog, signal: CancelSignal) = registerNativeTools(catalog, signal, null)
+
+    override fun registerNativeTools(catalog: CompanyToolCatalog, signal: CancelSignal, task: ToolTask?) {
+        for (tool in mcpTools(signal,catalog.interactive,task)) {
             val name = tool.spec.name
             catalog.registerHostedTool(tool, owner.getValue(name).removePrefix("mcp-"), tool.metadata.idempotent) { permits(name) }
         }

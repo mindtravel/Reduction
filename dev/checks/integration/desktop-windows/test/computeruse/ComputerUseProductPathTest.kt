@@ -135,8 +135,8 @@ class ComputerUseProductPathTest {
             accountRoot = File(root, "accounts").apply { mkdirs() },
             node = node(),
             draft = File(root, "draft").apply { mkdirs() },
-            approval = { title, message, callback ->
-                confirmations += JSONObject().put("title", title).put("message", message)
+            approval = { request, callback ->
+                confirmations += JSONObject().put("title", request.title).put("message", request.message)
                 callback(McpApproval.ALLOW)
             },
             query = { server, method, arguments, _ ->

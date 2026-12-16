@@ -119,3 +119,13 @@ html.desktop-client .app #runProgress:not(.ledger-full) { margin-bottom:0; heigh
 }
 .resizing-panes iframe { pointer-events:none; }
 .resizing-panes, .resizing-panes * { user-select:none !important; }
+
+
+.approval-dialog { position: fixed; top: 18%; left: 50%; transform: translateX(-50%); z-index: 1000; width: min(34rem, 92vw); max-height: 70dvh; overflow: auto; padding: 1rem; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: 0 12px 40px #0006; }
+.approval-dialog::backdrop { background: #0008; }
+.approval-dialog h2 { margin: 0 0 .75rem; font-size: 1.05rem; }
+.approval-dialog .approval-message { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; }
+.approval-dialog .approval-status { min-height: 1.2em; margin: .6rem 0 0; color: var(--muted); }
+.approval-dialog .approval-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
+.approval-dialog button { min-height: 36px; min-width: 64px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; }
+.approval-dialog button:disabled { opacity: .6; }

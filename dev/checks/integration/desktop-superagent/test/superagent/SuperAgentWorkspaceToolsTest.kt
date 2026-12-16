@@ -84,7 +84,7 @@ class SuperAgentWorkspaceToolsTest {
         }
         private val factory = workspaceToolFactory(DesktopRuntime.company, { settings }, cards,
             CardFiles(DesktopRuntime.company, cards, File(state,"exports")), CardSources(File(state,"mounts.json")),
-            roots = roots) { _, _ -> }
+            roots = roots) { _, _, _ -> }
         val tools = SuperAgentWorkspaceTools(factory.create(ToolBinding(
             project = "beta", workspace = requireNotNull(WorkspaceAccess.read("beta", settings, DesktopRuntime.company::localPath)),
             executionDirectory = execution, stateDirectory = toolState, materials = ToolMaterials(File(state, "objects"), JSONObject()),

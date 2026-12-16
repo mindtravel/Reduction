@@ -8,6 +8,7 @@ import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
@@ -68,7 +69,7 @@ internal class DesktopHostExecution(
 /** Extra tools and notifications the desktop contributes to the harness. */
 internal class DesktopHostTools(
     /** Registers business tools on every new catalog (side effect). */
-    val registerNativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> },
+    val registerNativeTools: (CompanyToolCatalog, CancelSignal, ToolTask?) -> Unit = { _, _, _ -> },
     /** Tells the desktop that tickets changed; schedules a UI refresh (side effect). */
     val tasksChanged: () -> Unit = {},
     /** The desk's one shared to-do tool handed to workers, if any; a pure value. */
@@ -76,4 +77,10 @@ internal class DesktopHostTools(
     val mcpGroups: () -> Set<String> = { emptySet() },
     val toolGroupsIn: (String) -> Set<String> = { emptySet() },
     val closeTask: (CancelSignal) -> Unit = {},
+    /** Pending MCP confirmations in the same waiting-list shape as task questions. */
+    val pendingConfirmations: () -> org.json.JSONArray = { org.json.JSONArray() },
+    /** Answers one pending confirmation with allow or deny. */
+    val answerConfirmation: (String, String) -> org.json.JSONObject = { _, _ ->
+        org.json.JSONObject().put("ok", true).put("outcome", "handled")
+    },
 )

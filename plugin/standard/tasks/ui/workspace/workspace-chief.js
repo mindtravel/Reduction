@@ -53,7 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const { api, workspaceArgs } = createWorkspaceClient(desktop);
   let folderRows=new Map();
   let allTasks=null;
-  const allTasksRow=desktop?make('div',undefined,'directory-row directory-workspace all-tasks-row'):null;
+  const allTasksRow=make('div',undefined,'directory-row directory-workspace all-tasks-row');
   if(allTasksRow){
     allTasksRow.id='allTasksRow';allTasksRow.hidden=true;allTasksRow.tabIndex=0;
     allTasksRow.setAttribute('role','button');allTasksRow.setAttribute('aria-label','全部任务');
@@ -201,7 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
     row.append(meta);
     return true;
   }
-  registerFolderRowExtension({
+  if(desktop)registerFolderRowExtension({
     folderNames:()=>[...folderRows.values()].filter(workspace=>workspace.bound || workspace.folderOnly)
       .map(workspace=>workspace.name),
     decorate:(name,row)=>decorateFolderRow(name,row)
@@ -227,7 +227,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   async function refreshFolderRows(){
-    if(!desktop)return null;
+    if(!desktop && typeof window.Android?.taskRead !== 'function')return null;
     if(directoryReading){
       directoryAgain=true;
       return new Promise(resolve=>directoryWaiters.push(resolve));
@@ -316,6 +316,7 @@ document.addEventListener('DOMContentLoaded', () => {
     panel.scrollTop=0;
     panel.focus({preventScroll:true});
   }
+  const waitingKey = entry => entry?.kind === 'confirmation' ? String(entry.id || '') : String(entry.ticket_id || '');
   function waitingItem(id) {
     return [...content.querySelectorAll('[data-waiting-ticket]')]
       .find(item=>item.dataset.waitingTicket===id) || null;
@@ -353,6 +354,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(send)send.disabled=!text.trim() || ['sending','sent'].includes(waitingStatus.get(id)?.status);
       },
       onSend:id=>sendWaitingAnswer(id),
+      onConfirm:(id,decision)=>sendWaitingConfirmation(id,decision),
       onBack:()=>{last='';go('tasks');}
     });
     if(focus){
@@ -380,6 +382,29 @@ document.addEventListener('DOMContentLoaded', () => {
     }else waitingStatus.set(id,{status:'failed',reason:'发送失败，请重试'});
     if(screen==='waiting')renderWaiting();
   }
+  async function sendWaitingConfirmation(id, decision) {
+    const entry=waitingEntries.get(id), status=waitingStatus.get(id)?.status;
+    if(!entry || !['allow','deny'].includes(decision) || ['sending','sent','handled'].includes(status))return;
+    waitingStatus.set(id,{status:'sending'});
+    if(screen==='waiting')renderWaiting();
+    let outcome='';
+    try {
+      const result=await api('answer',{confirmation:id,decision});
+      outcome=result?.outcome || '';
+    } catch(_) {
+      waitingStatus.set(id,{status:'failed',reason:'处理失败，请重试'});
+      if(screen==='waiting')renderWaiting();
+      return;
+    }
+    if(outcome==='handled') {
+      waitingStatus.set(id,{status:'handled'});
+      if(screen==='waiting')renderWaiting();
+      return;
+    }
+    waitingStatus.set(id,{status:'sent',label:outcome==='approved'?'已同意':outcome==='denied'?'已拒绝':'已处理'});
+    if(screen==='waiting')renderWaiting();
+    await refreshWaiting();
+  }
   async function refreshWaiting() {
     if(screen!=='waiting' || !space)return;
     if(document.hidden || !panel.getClientRects().length){wakeWaiting=true;return;}
@@ -397,7 +422,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const same=content.querySelector('[data-waiting-ticket],.waiting-empty') &&
         JSON.stringify(next.waiting)===JSON.stringify(waitingData?.waiting);
       waitingData=next;
-      waitingEntries=new Map(waitingData.waiting.map(entry=>[String(entry.ticket_id),entry]));
+      waitingEntries=new Map(waitingData.waiting.map(entry=>[waitingKey(entry),entry]));
       for(const id of [...waitingDrafts.keys()])if(!waitingEntries.has(id))waitingDrafts.delete(id);
       for(const id of [...waitingStatus.keys()])if(!waitingEntries.has(id))waitingStatus.delete(id);
       if(!same)renderWaiting();
@@ -408,7 +433,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       notice.textContent='';
       for(const entry of waitingEntries.values())
-        if(Number(entry.chars)>String(entry.question || '').length)loadWaitingQuestion(entry,space);
+        if(entry.kind!=='confirmation' && Number(entry.chars)>String(entry.question || '').length)loadWaitingQuestion(entry,space);
     }catch(e){
       if(seq===revision)showError(e);
     }finally{
@@ -426,7 +451,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   new IntersectionObserver(entries=>{
     clearInterval(timer);
-    if(entries[0].isIntersecting && desktop && folderTaskView){ refresh();timer=setInterval(refresh,4000); }
+    if(entries[0].isIntersecting && folderTaskView){ refresh();timer=setInterval(refresh,4000); }
   }).observe(panel);
   function go(next) {
     content.classList.remove('native-workspace');
@@ -522,12 +547,12 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   if (desktop) window.addEventListener('reduction-desktop-reconnected', checkReconnect);
   workspaceMentions(()=>api('directory'),showTextMode);
+  refreshFolderRows();
   if(desktop){
-    refreshFolderRows();
     document.getElementById('tabCards')?.addEventListener('click',()=>{
       if(folderTaskView)closeFolderTasks();else panel.classList.add('hidden');
     });
     document.getElementById('tabStream')?.addEventListener('click',()=>{panel.classList.add('hidden');});
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)onShown();});
   }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)onShown();});
 });

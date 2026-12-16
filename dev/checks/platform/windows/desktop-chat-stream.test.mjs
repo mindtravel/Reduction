@@ -10,8 +10,27 @@ const snapshot=(epoch='host-a',sequence=0)=>({signal:'chatSnapshot',epoch,sequen
 const native=(fn,args,sequence,epoch='host-a',extra={})=>({fn,args,sequence,epoch,playingId:null,...extra});
 
 async function desktop({ready=true,browserAudio=false}={}) {
-  const sockets=[],received=[],snapshots=[],signals=[],posts=[],prompts=[],commands=[],warnings=[],audioStarts=[];
+  const sockets=[],received=[],snapshots=[],signals=[],posts=[],commands=[],warnings=[],audioStarts=[],dialogs=[];
   const timers=new Map(),listeners=new Map();let nextTimer=0,throwHandler=false,throwSnapshot=false;
+  const makeElement = tag => {
+    const node = {tagName:String(tag).toUpperCase(), className:'', dataset:{}, children:[], textContent:'', disabled:false,
+      attributes:{}, open:false, listeners:new Map(), parentNode:null,
+      setAttribute(name,value){this.attributes[name]=String(value);},
+      append(...children){for(const child of children){child.parentNode=this;this.children.push(child);}},
+      addEventListener(name,handler){if(!this.listeners.has(name))this.listeners.set(name,[]);this.listeners.get(name).push(handler);},
+      show(){this.open=true;}, close(){this.open=false;},
+      remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(child=>child!==this);
+        const index=dialogs.indexOf(this);if(index>=0)dialogs.splice(index,1);}};
+    return node;
+  };
+  const body = {children:[],append(node){node.parentNode=body;body.children.push(node);dialogs.push(node);}};
+  const document = {addEventListener(){},documentElement:{classList:{add(){}}},
+    createElement:makeElement,body};
+  const findButton = (node, className) => {
+    if(typeof node.className === 'string' && node.className.split(/\s+/).includes(className)) return node;
+    for(const child of node.children||[]){const found=findButton(child,className);if(found)return found;}
+    return null;
+  };
   // The payload decoder is imported asynchronously. Wait for the real subscription
   // even when this fixture deliberately withholds the application's ready event.
   const subscribed = Promise.withResolvers();
@@ -20,8 +39,7 @@ async function desktop({ready=true,browserAudio=false}={}) {
       listeners.get(name).push(handler);
       if(name==='reduction-chat-ready')subscribed.resolve();
     },
-    dispatchEvent(event){signals.push(event.type);for(const handler of listeners.get(event.type)||[])handler(event);},
-    confirm(text){prompts.push(text);return false;},Native:{}};
+    dispatchEvent(event){signals.push(event.type);for(const handler of listeners.get(event.type)||[])handler(event);},Native:{}};
   for(const name of ['onStatus','onChatToken','onReplyBegin','onCardsChanged'])window.Native[name]=(...args)=>{
     if(throwHandler){throwHandler=false;throw Error('synthetic handler failure');}received.push([name,...args]);
   };
@@ -46,14 +64,18 @@ async function desktop({ready=true,browserAudio=false}={}) {
     fail(){this.onerror?.(new Event('error'));}
   }
   const fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});return {ok:true,json:async()=>({})};};
-  vm.runInNewContext(source,{window,document:{addEventListener(){},documentElement:{classList:{add(){}}}},
+  vm.runInNewContext(source,{window,document,
     XMLHttpRequest,EventSource,Event,CustomEvent,AudioContext,fetch,navigator:{},performance,AbortController,
     crypto:globalThis.crypto,Uint8Array,Int16Array,Float32Array,DataView,atob:value=>Buffer.from(value,'base64').toString('binary'),
     setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},setInterval(){},clearInterval(){},
     console:{warn:(...args)=>warnings.push(args.map(String).join(' '))},
   },{filename,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER});
   await subscribed.promise;
-  return {window,sockets,received,snapshots,signals,posts,prompts,commands,warnings,audioStarts,markReady,
+  return {window,sockets,received,snapshots,signals,posts,commands,warnings,audioStarts,dialogs,
+    clickDialog(id, action){const dialog=dialogs.find(item=>item.dataset.approvalId===id);assert.ok(dialog,'approval dialog '+id);
+      const button=findButton(dialog,'approval-'+action);assert.ok(button,'approval '+action+' button');
+      for(const handler of button.listeners.get('click')||[])handler();},
+    markReady,
     failHandler(){throwHandler=true;},failSnapshot(){throwSnapshot=true;},
     state:()=>({...window.ReductionDesktopStream.state}),
     reconnect(){const [id,fn]=timers.entries().next().value||[];assert.ok(fn,'a fresh connection must be scheduled');timers.delete(id);fn();return sockets.at(-1);}};
@@ -104,10 +126,16 @@ test('reconnecting neither resubmits user work nor replays audio or approvals fr
   const approval={signal:'approval',id:'approve-once',title:'fixture',message:'synthetic approval'};
   const audio={signal:'audio',session:1,playbackGeneration:'audio-host',pcm:'AQACAAMA'};
   old.send(approval);old.send(audio);
-  assert.equal(f.prompts.length,1);assert.equal(f.audioStarts.length,1);
+  assert.equal(f.dialogs.length,1);assert.equal(f.dialogs[0].dataset.approvalId,'approve-once');
+  assert.equal(f.audioStarts.length,1);
+  f.clickDialog('approve-once','deny');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(f.posts.filter(row=>row.path==='/approve').map(row=>row.body),[{id:'approve-once',allowed:false}]);
+  assert.equal(f.dialogs.length,0,'the first answer closes the dialog');
   old.fail();const current=await f.reconnect();current.send(snapshot('host-b',0));
   old.send(approval);old.send(audio);old.send(native('onReplyBegin',['old','must not repeat'],1));
-  assert.equal(f.prompts.length,1);assert.equal(f.audioStarts.length,1);
+  assert.equal(f.dialogs.length,0);
+  assert.equal(f.audioStarts.length,1);
   assert.equal(f.posts.filter(row=>row.path==='/approve').length,1);
   assert.deepEqual(f.commands.map(row=>row.path),['/bridge/nativeAudio']);
   assert.equal(f.received.some(row=>row[0]==='onReplyBegin'),false);
