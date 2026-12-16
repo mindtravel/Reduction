@@ -171,6 +171,10 @@ object DiagnosticContract {
         add("device.failure", fields("identity" to Type.ID, "generation" to Type.ID, "reason" to Type.ID, "resourceStopped" to Type.BOOLEAN))
         add("device.release.pending", fields("identity" to Type.ID, "generation" to Type.ID, "observation" to Type.ID, "resourceConfirmed" to Type.BOOLEAN))
         add("draft.failed", fields("draftId" to Type.ID, "revision" to Type.ID, "source" to Type.ID, "sha256" to Type.ID, "length" to Type.NUMBER, "operation" to Type.ID, "reason" to Type.ID))
+        for (name in listOf("card.save", "card.save.shrunk"))
+            add(name, fields("composing" to Type.BOOLEAN, "rerendered" to Type.BOOLEAN, "baseRevision" to Type.TEXT,
+                "resultRevision" to Type.TEXT, "lengthBefore" to Type.NUMBER, "lengthAfter" to Type.NUMBER,
+                "explicitDelete" to Type.BOOLEAN))
         add("plugin.configuration.requested", fields("identity" to Type.ID, "generation" to Type.ID, "action" to Type.ID, "input" to Type.OBJECT), domain = "plugin_configuration", role = "start")
         add("plugin.configuration.saved", fields("identity" to Type.ID, "generation" to Type.ID, "action" to Type.ID, "state" to Type.OBJECT, "receipt" to Type.EVIDENCE), domain = "plugin_configuration", role = "end")
         add("plugin.configuration.failed", fields("identity" to Type.ID, "generation" to Type.ID, "action" to Type.ID, "exception" to Type.ARRAY), domain = "plugin_configuration", role = "end")

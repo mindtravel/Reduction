@@ -166,6 +166,9 @@ class AndroidBridge(
     fun cardEditorSnapshot(cardId: String): String = cards.cardEditorSnapshot(cardId)
 
     @JavascriptInterface
+    fun cardEditDiagnostic(raw: String): Boolean = com.mindtravel.reduction.plugin.standard.cards.recordCardEditDiagnostic(raw)
+
+    @JavascriptInterface
     fun submitCardWrite(request: String): String = cards.submitCardWrite(request)
 
     @JavascriptInterface

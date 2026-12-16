@@ -638,7 +638,10 @@ function refreshOpenCard() {
       if (editor.rejected === 'version_conflict') showVersionConflict();
       else saveStatus('这张卡在别处被改过，暂时没能读到新内容。');
     } else if (snapshot.revision !== editor.base.revision) {
-      if (hasUnsavedCardDraft()) {
+      if (composing) {
+        if (!hasUnsavedCardDraft()) pendingExternalRefresh = true;
+        saveStatus('这张卡在别处被改过');
+      } else if (hasUnsavedCardDraft()) {
         if (editor.rejected === 'version_conflict') showVersionConflict();
         else saveStatus('这张卡在别处被改过');
       } else {
@@ -807,7 +810,48 @@ function browseAdjacentCard(event) {
 document.addEventListener('keydown', browseAdjacentCard);
 
 let saveTimer;
-const editor = new CardEditorSession({storage:()=>localStorage,writes:cardWriteQueue,snapshot:id=>fetchCardSnapshot(id),
+let composing = false;
+let pendingExternalRefresh = false;
+let deferredPreview = false;
+let lastEdit = {type:'', explicitDelete:false};
+function setComposing(active) {
+  if (composing === active) return;
+  composing = active;
+  if (active) { clearTimeout(saveTimer); saveTimer = undefined; return; }
+  queueMicrotask(() => {
+    if (composing) return;
+    if (pendingExternalRefresh) { pendingExternalRefresh = false; refreshOpenCard(); }
+    else if (deferredPreview) { deferredPreview = false; refreshDraftPreview(); }
+  });
+}
+function noteInput(edit) {
+  const type = edit?.type ?? '';
+  const explicitDelete = edit?.explicitDelete ?? (/^delete/.test(type) ||
+    Boolean(edit?.replaced && type.startsWith('insert')));
+  const replaced = edit && 'replaced' in edit ? Boolean(edit.replaced)
+    : lastEdit.type === type ? lastEdit.replaced : false;
+  lastEdit = {type, explicitDelete, replaced};
+}
+function cardEditDiagnostic(event, data) {
+  try { callBridge('cardEditDiagnostic', JSON.stringify({event, data})); }
+  catch { /* Diagnostics never interrupt editing. */ }
+}
+function observeCardSave({result, base, beforeText, frameBefore, explicitDelete, composingAtStart}) {
+  const afterText = fields().text;
+  const data = {
+    composing: composingAtStart || composing,
+    rerendered: Boolean(frameBefore && livePane.querySelector('iframe') !== frameBefore),
+    baseRevision: base.revision ?? '',
+    resultRevision: result?.revision ?? '',
+    lengthBefore: beforeText.length,
+    lengthAfter: afterText.length,
+    explicitDelete,
+  };
+  cardEditDiagnostic('card.save', data);
+  if (data.lengthBefore > 0 && data.lengthAfter < data.lengthBefore * 0.8 && !explicitDelete)
+    cardEditDiagnostic('card.save.shrunk', data);
+}
+const editor = new CardEditorSession({storage:()=>localStorage,writes:cardWriteQueue,
   decodeDraft:raw=>decodeDraft(JSON.parse(raw),'draft'),settle:settleAttachments});
 const editing = () => pageMode.state === 'edit' || pageMode.state === 'new';
 const draftKey = () => CARD_DRAFT_PREFIX + state.cardName;
@@ -867,6 +911,7 @@ function cardScroll(target) {
 }
 
 function refreshDraftPreview(pictureIndex) {
+  if (composing) { deferredPreview = true; return; }
   cancelAnimationFrame(previewFrame);
   const source = ui.els.cardText.value;
   const existing = livePane.querySelector('iframe');
@@ -904,7 +949,9 @@ function createCardEditor(text) {
       sourcePane.value=value;
       recordInput();
       refreshDraftPreview();
-    }
+    },
+    composing: setComposing,
+    input: noteInput,
   });
 }
 // A saved document may already contain the entire draft plus newly inserted figures.
@@ -950,17 +997,25 @@ function beginEditing(position, snapshot) {
 }
 
 function autoSave(retry = false) {
+  if (composing) return;
   flushSnapshot();
   clearTimeout(saveTimer);
   if (!editing()) return;
   if (editor.rejected === 'version_conflict') { showVersionConflict(); return; }
   const value = fields();
+  const baseBefore = {...editor.base};
+  const beforeText = baseBefore.text;
+  const frameBefore = livePane.querySelector('iframe');
+  const composingAtStart = composing;
+  const explicitDelete = lastEdit.explicitDelete;
   const result = editor.save(value, {retry});
   const {status,request} = result;
   if (status === 'unchanged') return;
-  if (status === 'unavailable') { showWriteRetry(false); return; }
-  if (status === 'pending') { showWriteRetry(); return; }
+  const observe = () => observeCardSave({result, base:baseBefore, beforeText, frameBefore, explicitDelete, composingAtStart});
+  if (status === 'unavailable') { observe(); showWriteRetry(false); return; }
+  if (status === 'pending') { observe(); showWriteRetry(); return; }
   if (status === 'scope_changed' && request) {
+    observe();
     saveStatus('个人库已变化，原提交需要核对，草稿已保留。');
     const stop = document.createElement('button');
     stop.type = 'button';stop.textContent = '保留草稿，停止重试';
@@ -972,14 +1027,8 @@ function autoSave(retry = false) {
     document.getElementById('cardSaveState').append(stop);
     return;
   }
-  if (result.missingCurrent) {
-    saveStatus('这次新建已完成，但当前找不到那张卡。草稿已保留。');return;
-  }
-  if (!result.applied) { showWriteRejection(status,value.name,value.text);return; }
-  if (!result.retainDraft) {
-    ui.els.cardNameInput.value = result.fields.name;
-    ui.els.cardText.value = result.fields.text;
-  }
+  if (!result.applied) { showWriteRejection(status,value.name,value.text); observe(); return; }
+  if (!result.retainDraft) ui.els.cardNameInput.value = result.fields.name;
   // The receipt is what moves the stored version and body forward for every view of this card.
   if (result.cardId && result.base) rememberCardSnapshot({cardId:result.cardId, path:result.base.path, revision:result.base.revision, scope:result.base.scope, content:result.base.text});
   if (result.cardId && workspaceDialog.open) refreshWorkspace(new Set([result.cardId]));
@@ -987,11 +1036,13 @@ function autoSave(retry = false) {
     state.cardName = result.cardId;load();renderList();startEditing();
   }
   if (result.retainDraft && document.documentElement.classList.contains('desktop-client'))
-    notifyDesktopDraft(result.cardId,editor.base.text,value.text);
+    notifyDesktopDraft(result.cardId,editor.base.text,result.fields?.text ?? value.text);
   if (result.moveRejected) saveStatus('名称不可用，正文已保存');
   else if (result.laterEdit) {
     saveStatus('上次已保存，新修改保留在草稿中');saveTimer = setTimeout(autoSave,700);
   } else { resetUndo();refreshDraftPreview();saveStatus('已自动保存'); }
+  observe();
+  if (result.applied && !result.retainDraft) lastEdit = {type:'', explicitDelete:false};
 }
 
 function fields() {
@@ -1048,10 +1099,13 @@ function recordInput(remember = true, undo = false) {
   if (editor.rejected === 'version_conflict') { showVersionConflict(); return; }
   if (result.pending) showWriteRetry();
   else saveStatus('已保存本机草稿');
-  saveTimer=setTimeout(autoSave,700);
+  if (!composing) saveTimer=setTimeout(autoSave,700);
 }
 
-ui.els.cardNameInput.addEventListener('input', () => {
+ui.els.cardNameInput.addEventListener('compositionstart', () => setComposing(true));
+ui.els.cardNameInput.addEventListener('compositionend', () => { setComposing(false); recordInput(); });
+ui.els.cardNameInput.addEventListener('input', event => {
+  if (event.isComposing || composing) return;
   if (pageMode.state === 'read') {
     const value = ui.els.cardNameInput.value;
     editCard();
@@ -1059,7 +1113,10 @@ ui.els.cardNameInput.addEventListener('input', () => {
   }
   recordInput();
 });
-document.getElementById('cardEditor').addEventListener('input', recordInput);
+document.getElementById('cardEditor').addEventListener('input', event => {
+  if (event.isComposing || composing) return;
+  recordInput();
+});
 // Capture the completed click so a tap that opens the editor cannot immediately close it.
 document.addEventListener('click', (event) => {
   if (!editing() || !ui.cardPaneActive()) return;
