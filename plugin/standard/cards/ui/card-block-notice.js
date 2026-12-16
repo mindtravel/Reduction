@@ -44,14 +44,17 @@ export function createBlockNotice({doc, onDiff, onRevert, onResolve}) {
     if (event.key === 'Escape') closeMenu();
   });
 
-  function place(element, target, anchor, gap = 0) {
+  // A change mark stands beside the card, not on it: its column is measured from the card's
+  // own edge (the body box), so it never sits on the card's padding or inside a nested block.
+  function place(element, target, anchor, gap = 0, beside = false) {
     const scrolling = doc.scrollingElement;
     const scrollX = scrolling?.scrollLeft ?? 0, scrollY = scrolling?.scrollTop ?? 0;
     const node = target ?? anchor;
     if (node?.isConnected) {
       const rect = node.getBoundingClientRect();
+      const edge = beside ? doc.body.getBoundingClientRect().left : rect.left;
       element.style.top = Math.max(0, (target ? rect.top : rect.bottom - 8) + scrollY + gap) + 'px';
-      element.style.left = Math.max(2, rect.left + scrollX - 16) + 'px';
+      element.style.left = Math.max(2, edge + scrollX - 16) + 'px';
       if (target) element.style.height = Math.max(18, Math.min(rect.height, 4000)) + 'px';
     } else {
       element.style.top = scrollY + 12 + gap + 'px';
@@ -60,7 +63,7 @@ export function createBlockNotice({doc, onDiff, onRevert, onResolve}) {
     }
   }
   function reposition() {
-    for (const record of marks.values()) place(record.element, record.entry.target, record.entry.anchorPreview);
+    for (const record of marks.values()) place(record.element, record.entry.target, record.entry.anchorPreview, 0, true);
     for (const record of conflicts.values()) place(record.element, record.entry.target, record.entry.anchorPreview);
   }
   doc.defaultView?.addEventListener('scroll', reposition, true);
@@ -144,7 +147,7 @@ export function createBlockNotice({doc, onDiff, onRevert, onResolve}) {
       button.addEventListener('focus', () => showTip(button, entry));
       button.addEventListener('mouseleave', () => { if (!menu) closeMenu(); });
       host.append(button);
-      place(button, entry.target, entry.anchorPreview);
+      place(button, entry.target, entry.anchorPreview, 0, true);
       marks.set(entry.id, {entry, element: button});
     }
   }

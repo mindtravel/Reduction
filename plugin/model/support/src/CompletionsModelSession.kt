@@ -51,7 +51,12 @@ class CompletionsModelSession(
     override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) = invocation(input) {
         val plan = negotiate(input)
         val transcriptCalls = input.messages.flatMap { it.toolCalls }.associateBy { it.id }
-        if (imported.any { it !in transcriptCalls }) throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "续接调用不在当前消息中")
+        // A session may send only the recent part of its history. A call that is not among the
+        // messages sent has nowhere to carry its reasoning, so it is forgotten instead of refused.
+        if (reasoning.keys.any { it !in transcriptCalls }) {
+            reasoning = LinkedHashMap(reasoning.filterKeys { it in transcriptCalls })
+            imported = imported.filterTo(linkedSetOf()) { it in transcriptCalls }
+        }
         for ((id, known) in reasoning) {
             val actual = transcriptCalls[id] ?: continue
             if (actual != known.call) throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "续接信息的工具调用已改变")

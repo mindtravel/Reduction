@@ -359,6 +359,10 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                 tasks.append(layout.android_task + ":assembleInternal")
             if "desktop" in run:
                 tasks.append(layout.windows_task + ":installDist")
+            elif "frontend" in run:
+                # The frontend checks read the assembled web assets from the snapshot; a reused
+                # desktop distribution does not bring them, so they are generated here.
+                tasks.append(":assembleWebAssets")
             gradle_log = _lane_log(run_dir, "gradle")
             if tasks:
                 try:

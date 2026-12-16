@@ -1,5 +1,9 @@
-package com.mindtravel.reduction.plugin.tool.workspace
+package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticContract
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.logging.runtimeadapter.span
@@ -38,7 +42,7 @@ class ShellDiagnosticContractTest {
     }
 
     private fun shell(case: Case, timeoutSeconds: Int?, signal: CancelSignal,
-                      log: DiagnosticLog, traceId: String): WorkspaceBash {
+                      log: DiagnosticLog, traceId: String): WorkspaceShellTool {
         val name = case.name.lowercase()
         val work = temporary.newFolder("work-$name").toPath().toRealPath()
         val ticket = temporary.newFolder("ticket-$name")
@@ -56,19 +60,17 @@ class ShellDiagnosticContractTest {
                     stopped, true, 4242L, listOf(4242L), case == Case.TIMEOUT)
             }
         }
-        val bash = WorkspaceBash(
-            sandbox = sandbox,
+        val bash = WorkspaceFileToolProvider.shell(
+            platform = DesktopRuntime.company,
             cancellation = signal,
             checkAccess = {},
             privateRoots = emptyList(),
             ticketFolder = ticket,
             originals = WorkspaceShellInputs(work.toFile(), policy, TaskOriginals(temporary.newFolder("objects-$name"), ticket), JSONObject()),
             cardsAvailable = { false },
-            cards = object : WorkspaceCardCommand {
-                override fun beginNode() = Unit
-                override fun execute(frame: JSONObject, diagnostic: DiagnosticSpan?): ToolExecution = error("unused")
-            },
+            cardCall = { _, _ -> error("unused") },
             workingDirectory = work.toFile(),
+            sandbox = sandbox,
         )
         if (case == Case.NO_TIMEOUT || case == Case.CANCELLED) bash.processStarted = {}
         bash.diagnostic = log.span(traceId, "workspace", JSONObject().put("executionCallId", "call-" + case.name.lowercase()))

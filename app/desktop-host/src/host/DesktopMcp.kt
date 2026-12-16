@@ -662,6 +662,14 @@ internal class DesktopMcp(
             "M06" -> throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
             "M07" -> throw ToolProblem("not_installed", "插件没装好：本机程序不存在或无法启动")
             "M04" -> throw ToolProblem("unavailable", "插件连接失败，请检查服务")
+            "M05" -> {
+                val detail = json.optString("detail").trim()
+                throw ToolProblem("unavailable", when {
+                    detail == "timeout" -> "工具在限定时间内没有返回"
+                    detail.isNotEmpty() -> "工具报告失败：" + detail
+                    else -> "工具没有返回内容"
+                })
+            }
             else -> throw ToolProblem("unavailable", "插件查询失败，登录状态未改变")
         }
     }

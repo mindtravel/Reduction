@@ -250,6 +250,14 @@ function session() {
         write({id, ok:false, code:'M05'});
         return;
       }
+      if (request.method === 'rich_tool' && request.arguments?.target?.name === 'refused') {
+        write({id, ok:false, code:'M05', detail:'target window is not in the foreground'});
+        return;
+      }
+      if (request.method === 'rich_tool' && request.arguments?.target?.name === 'stalled') {
+        write({id, ok:false, code:'M05', detail:'timeout'});
+        return;
+      }
       write({id, ok:true, events:['M01','M02'], text:'done:' + request.method + ':' + JSON.stringify(request.arguments || {}) + ':' + child.pid + ':' + calls, pictures:[]});
       return;
     }
@@ -331,6 +339,14 @@ if (process.argv.includes('--session')) session(); else oneShot();
 
         val failed = """{"flag":true,"amount":2,"tags":[],"target":{"name":"explode"},"mode":"two"}"""
         assertEquals("unavailable", assertThrows(ToolProblem::class.java) { rich.execute(failed) }.code)
+        val refused = assertThrows(ToolProblem::class.java) {
+            rich.execute("""{"flag":true,"amount":2,"tags":[],"target":{"name":"refused"},"mode":"two"}""") }
+        assertEquals("unavailable", refused.code)
+        assertTrue("the tool's own reason reaches the model: ${refused.message}",
+            refused.message.orEmpty().contains("target window is not in the foreground"))
+        val stalled = assertThrows(ToolProblem::class.java) {
+            rich.execute("""{"flag":true,"amount":2,"tags":[],"target":{"name":"stalled"},"mode":"two"}""") }
+        assertTrue("a timeout is named as one: ${stalled.message}", stalled.message.orEmpty().contains("限定时间"))
         println("MCP_SCHEMA_TRACE failure S01=Declared S02=Called S05=Failed")
         mcp.closeTask(signal)
     }

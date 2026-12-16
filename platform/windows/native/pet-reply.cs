@@ -601,7 +601,13 @@ class ReplyBox {
     if (!LayoutReply()) return;
     if (!Window.IsVisible) Window.Show();
     if (cardView.Source == null) { pageState = PageState.Loading; cardView.Source = cardPage; }
-    else if (pageState == PageState.Failed && cardView.CoreWebView2 != null) { pageState = PageState.Loading; cardView.CoreWebView2.Reload(); }
+    else if (pageState == PageState.Failed && cardView.CoreWebView2 != null) {
+      // After a failed page the browser core can refuse a reload outright. The plain-text layer
+      // already shows the reply, so the page simply stays failed until the next reply tries again.
+      try { cardView.CoreWebView2.Reload(); pageState = PageState.Loading; }
+      catch (InvalidOperationException) { }
+      catch (System.Runtime.InteropServices.COMException) { }
+    }
     else SendCard();
     Place();
   }

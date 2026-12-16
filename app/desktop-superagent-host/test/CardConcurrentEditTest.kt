@@ -187,12 +187,15 @@ class CardConcurrentEditTest {
         return requireNotNull(f.cards.document(id))
     }
 
-    private fun assertStaleRejected(name: String, result: ToolExecution, library: String, f: Fixture, id: String) {
+    private fun assertStaleRejected(name: String, result: ToolExecution, library: String,
+                                    attachments: List<Pair<String, String>>, f: Fixture, id: String) {
         assertEquals("$name should be rejected: ${result.text}", ToolExecution.Status.FAILED, result.status)
         assertEquals("$name error code: ${result.text}", "version_conflict", result.errorCode)
         assertTrue("$name receipt should explain re-reading: ${result.text}",
             result.text.contains(versionMessage) && result.text.contains(overwriteWarning))
         assertEquals("$name changed the library", library, f.cards.document(id))
+        assertEquals("$name changed the card's attachments", attachments,
+            f.cards.listAttachments(id).map { it.id.value to it.filename })
     }
 
     private fun assertVersionRequired(name: String, result: ToolExecution, library: String, f: Fixture, id: String) {
@@ -214,7 +217,8 @@ class CardConcurrentEditTest {
             requireNotNull(f.cards.document(id))
         },
         val fresh: Boolean = true,
-        val body: (Fixture, String, Read) -> JSONObject
+        val body: (Fixture, String, Read) -> JSONObject,
+        val verify: (Fixture, String) -> Unit = { _, _ -> }
     )
 
     @Test fun everyBodyWriteRejectsAStaleVersionAndTellTheModelToReread() {
@@ -225,6 +229,7 @@ class CardConcurrentEditTest {
                 "<script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><text data-slot='0'>一</text></svg>\",\"<svg><text data-slot='0'>二</text></svg>\"]}</script>\n</body></html>")
         }
         File(root, "import.md").writeText("# 任务导入\n\n任务导入段落。")
+        val photo = File(root, "photo.png").apply { writeBytes(byteArrayOf(9, 8, 7)) }
 
         val cases = listOf(
             Case("replace", body = { _, _, r ->
@@ -273,6 +278,16 @@ class CardConcurrentEditTest {
             Case("media", body = { f, id, r ->
                 JSONObject().put("media", f.cards.listAttachments(id).first().id.value).put("caption", "任务图").put("revision", r.revision)
             }),
+            Case("media-import", body = { _, _, r ->
+                JSONObject().put("media", photo.absolutePath).put("caption", "任务导入图").put("revision", r.revision)
+            }, verify = { f, id ->
+                val attachments = f.cards.listAttachments(id)
+                assertTrue("media import did not save the attachment: $attachments",
+                    attachments.any { it.filename == photo.name })
+                val imported = attachments.single { it.filename == photo.name }
+                assertTrue("media import did not place the picture in the card: ${f.cards.document(id)}",
+                    f.cards.document(id).orEmpty().contains("a_${imported.id.value}"))
+            }),
             Case("svg", body = { _, _, r ->
                 JSONObject().put("svg", "<svg viewBox='0 0 10 10'><rect width='10' height='10'></rect></svg>").put("revision", r.revision)
             }),
@@ -313,15 +328,19 @@ class CardConcurrentEditTest {
             val id = newCard(f, "QA/${case.name}")
             case.setup(f, id)
             val old = read(f, id)
+            val oldAttachments = f.cards.listAttachments(id).map { it.id.value to it.filename }
             val userContent = case.concurrent(f, id)
             val staleOp = case.body(f, id, old)
-            try { assertStaleRejected(case.name, f.cardCall(id, staleOp), userContent, f, id) }
+            try { assertStaleRejected(case.name, f.cardCall(id, staleOp), userContent, oldAttachments, f, id) }
             catch (failure: AssertionError) { failures += failure.message.orEmpty(); continue }
             if (case.fresh) {
                 val current = read(f, id)
                 val freshOp = case.body(f, id, current)
                 val freshResult = f.cardCall(id, freshOp)
-                try { assertEquals("${case.name} fresh retry failed: ${freshResult.text}", ToolExecution.Status.SUCCEEDED, freshResult.status) }
+                try {
+                    assertEquals("${case.name} fresh retry failed: ${freshResult.text}", ToolExecution.Status.SUCCEEDED, freshResult.status)
+                    case.verify(f, id)
+                }
                 catch (failure: AssertionError) { failures += failure.message.orEmpty(); continue }
             }
             accepted += case.name
@@ -377,6 +396,7 @@ class CardConcurrentEditTest {
         val evidence = File(project, "app/desktop-superagent-host/build/reports/card-concurrent-edit").apply { mkdirs() }
         val trace = JSONArray()
             .put(JSONArray().put(JSONObject().put("event", "TW01").put("state", "Saved")))
+            .put(JSONArray().put(JSONObject().put("event", "TW04").put("state", "Saved")))
             .put(JSONArray().put(JSONObject().put("event", "TW02").put("state", "Stale"))
                 .put(JSONObject().put("event", "TW03").put("state", "Ready")))
         val traceFile = File(evidence, "version-trace.json").apply { writeText(trace.toString(2)) }

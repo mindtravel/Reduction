@@ -7,6 +7,7 @@ import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -29,11 +30,20 @@ class WorkspaceResearchToolsTest {
         assertFalse(tools.tools.any { it.spec.name == "shell" })
         settings = settings.copy(webSearchEnabled = false)
         assertTrue(tools.tools.any { it.spec.name == "github_repository" })
-        assertThrows(RuntimeException::class.java) { tools.authorize("github_repository", JSONObject()) }
+        // The catalogue's own permission gate is requireEnabled; ToolRegistry.authorize calls it
+        // before the argument check, so a direct authorize only validates arguments.
+        assertEquals("permission", assertThrows(ToolProblem::class.java) {
+            tools.requireEnabled("github_repository")
+        }.code)
+        assertEquals("permission", assertThrows(ToolProblem::class.java) {
+            tools.invoke("github_repository", JSONObject())
+        }.code)
         settings = settings.copy(webSearchEnabled = true)
         grant = grant.copy(denyTools = grant.denyTools + "github_repository")
         assertTrue(tools.tools.any { it.spec.name == "github_repository" })
-        assertThrows(RuntimeException::class.java) { tools.invoke("github_repository", JSONObject()) }
+        assertEquals("permission", assertThrows(ToolProblem::class.java) {
+            tools.invoke("github_repository", JSONObject())
+        }.code)
     }
 
     @Test fun installedSearchKeepsItsSchemaWhenItsCredentialIsMissing() {
