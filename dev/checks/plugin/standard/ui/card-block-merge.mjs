@@ -56,6 +56,11 @@ async function openCard(cardText = initial, {hook = null} = {}) {
     window.Android.exportCard = (id, format) => {
       window.__exportCalls = (window.__exportCalls || 0) + 1;
       window.__exported = window.__cards['主卡'].text;
+      const frame = document.querySelector('#cardBody iframe');
+      window.__exportSample = {
+        ready: frame?.cardReady === true,
+        screen: frame?.contentDocument?.body?.textContent || '',
+      };
       return '已导出到 /tmp/card.' + format;
     };
     const rawSubmit = window.__rawSubmit = window.Android.submitCardWrite;
@@ -665,19 +670,28 @@ try {
       !document.querySelector('#cardLivePreview iframe')?.boundForEditing);
     await page.evaluate(() => {
       window.__cards['主卡'].text = window.__cards['主卡'].text.replace('第四段保持不动。', '第四段是屏幕刷新后的新内容。');
-      window.__exportCalls = 0; window.__exported = null;
+      window.__exportCalls = 0; window.__exported = null; window.__exportSample = null;
       const select = document.getElementById('cardExport');
+      select.value = 'html';
+      select.dispatchEvent(new Event('change', {bubbles: true}));
       select.value = 'html';
       select.dispatchEvent(new Event('change', {bubbles: true}));
     });
     await page.waitForFunction(() => window.__exportCalls > 0 && typeof window.__exported === 'string');
     await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.cardReady === true &&
       document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('第四段是屏幕刷新后的新内容'));
+    await pageDelay(120);
     const readingExport = await page.evaluate(() => ({
       exported: window.__exported,
+      calls: window.__exportCalls,
+      sample: window.__exportSample,
       screen: document.querySelector('#cardBody iframe').contentDocument.body.textContent,
     }));
+    assert.equal(readingExport.calls, 1, 'double export click produced more than one export');
     assert(readingExport.exported.includes('第四段是屏幕刷新后的新内容'), 'stale reading export missed current library version');
+    assert.equal(readingExport.sample.ready, true, 'export ran before the refreshed screen was ready');
+    assert(readingExport.sample.screen.includes('第四段是屏幕刷新后的新内容'),
+      'export ran before the refreshed screen content was painted: ' + readingExport.sample.screen);
     assert(readingExport.screen.includes('第四段是屏幕刷新后的新内容'), 'reading screen was not refreshed before export');
     report.scenarios.push({name:'export-reading-refreshes-stale-screen'});
     await page.close();

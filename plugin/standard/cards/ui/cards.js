@@ -1608,28 +1608,38 @@ async function refreshScreenForExport() {
   const name = state.cardName;
   const fresh = fetchCardSnapshot(name, {display: true});
   if (!fresh) { ui.toast('暂时读不到卡片最新版本，请稍后再试'); return false; }
-  const frame = ui.els.cardBody.querySelector('iframe');
-  const shown = frame?.cardName === name ? frame.cardRawSource : null;
-  if (shown === fresh.content) return true;
+  const current = () => ui.els.cardBody.querySelector('iframe');
+  const freshShown = frame => frame?.cardName === name && frame.cardReady === true &&
+    frame.cardRawSource === fresh.content;
+  const frame = current();
+  if (freshShown(frame)) return true;
   renderOpenCard();
-  const next = ui.els.cardBody.querySelector('iframe');
-  if (!next || next === frame || next.cardReady) return true;
-  await new Promise(resolve => {
+  const next = current();
+  if (!next) return true;
+  if (freshShown(next)) return true;
+  if (!next.cardReady) await new Promise(resolve => {
+    if (next.cardReady) { resolve(); return; }
     const done = () => { next.removeEventListener('load', done); resolve(); };
     next.addEventListener('load', done);
   });
-  return true;
+  return freshShown(current());
 }
 
+let exportInProgress = false;
 async function exportCurrentCard(format) {
-  if (!state.cardName) return;
-  if (editing()) {
-    if (!saveScreenForExport()) return;
-  } else if (!(await refreshScreenForExport())) return;
-  const result = callBridge('exportCard', state.cardName, format);
-  if (result?.startsWith('已复制到剪贴板：')) ui.toast(format + '到达剪切板！');
-  else if (result?.startsWith('已导出到 ')) ui.toast(format + '已导出！');
-  else ui.toast(result || '导出失败');
+  if (exportInProgress || !state.cardName) return;
+  exportInProgress = true;
+  try {
+    if (editing()) {
+      if (!saveScreenForExport()) return;
+    } else if (!(await refreshScreenForExport())) return;
+    const result = callBridge('exportCard', state.cardName, format);
+    if (result?.startsWith('已复制到剪贴板：')) ui.toast(format + '到达剪切板！');
+    else if (result?.startsWith('已导出到 ')) ui.toast(format + '已导出！');
+    else ui.toast(result || '导出失败');
+  } finally {
+    exportInProgress = false;
+  }
 }
 
 document.getElementById('cardExport').addEventListener('change', event => {
