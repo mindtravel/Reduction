@@ -27,7 +27,7 @@ internal data class ReplyCheck(val failure: String?, val category: FailureCatego
 internal object LiveScenarios {
     private const val REPLY_JUDGE = "你是验收评审。判断下面助手的用户可见回复有没有在对用户说软件的内部用语或标识。" +
         "算：对用户说「工单」「执行者」「派单」「派工」「开单」「路由」「触发」，或出现内部标识（如 #card=…、十六进制任务标识）。" +
-        "不算：「任务」「分配任务」「在做了」「做完了」、用户自己的文件夹名（如「Knowledge」）、卡片名、「卡片」这个词、因用户提问而自然出现的「编号」「线程」。" +
+        "不算：「任务」「分配任务」「在做了」「做完了」、用户自己的文件夹名（如「Knowledge」）、卡片名、「卡片」这个词、因用户提问而自然出现的「编号」「线程」；用户自己在这段对话里先说过的词，助手沿用同一个词回答也不算（用户没说过的内部用语仍然算）。" +
         "只输出严格 JSON：{\"internal\":true或false,\"why\":\"简短理由\"}。不要 Markdown 或额外文字。"
 
     private fun internalIdentifiers(chain: BenchmarkChain): Set<String> =
