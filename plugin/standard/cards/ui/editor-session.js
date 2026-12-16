@@ -34,6 +34,22 @@ export class CardEditorSession {
     return {restored:true,draft,pending};
   }
   rebase(base) { this.base=base;this.rejected=undefined; }
+  applyMerge({snapshot, fields}) {
+    this.base=editorBase(snapshot);
+    this.rejected=undefined;
+    this.current={...fields};
+    const dirty=fields.text!==this.base.text || normalizedCardName(fields.name)!==this.base.path;
+    if (dirty) this.persist(this.current, undefined);
+    else this.discardDraft();
+    return {dirty};
+  }
+  rememberMergeConflict(fields) {
+    this.rejected=undefined;
+    this.current={...fields};
+    try { this.persist(this.current, undefined); }
+    catch { return {status:'storage_error'}; }
+    return {status:'draft'};
+  }
   markConflict(fields,status='version_conflict') {
     this.rejected=status;this.current={...fields};
     try { this.persist(this.current,status); }

@@ -115,6 +115,17 @@ try {
       revisions.push({id, revision: receipt.revision});
       return receipt;
     };
+    window.__assistantRewrite = (id, content) => {
+      const snapshot = JSON.parse(rawSnapshot(id));
+      if (content === snapshot.content) throw Error('assistant rewrite changed nothing');
+      const request = {scope: snapshot.scope, operationId: crypto.randomUUID(), action: 'save',
+        cardId: id, revision: snapshot.revision, content};
+      const receipt = JSON.parse(rawSubmit(JSON.stringify(request)));
+      if (receipt.status !== 'saved') throw Error('assistant rewrite rejected: ' + receipt.status);
+      window.__notify(id, receipt.revision, window.__notifyDelay ?? 0, false);
+      revisions.push({id, revision: receipt.revision});
+      return receipt;
+    };
   });
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
   await page.waitForSelector('#splash', {state: 'hidden', timeout: 15000});
@@ -207,9 +218,8 @@ try {
     note('CS04');
     results.assistantClean = assistantClean.revision;
 
-    // CS23: the user just typed and auto-saved (draft clean) but is still editing. An external
-    // change must not silently replace the screen, frame or caret; it opens the conflict bar and
-    // keeps the screen text in a local draft.
+    // CS23: the user just typed and auto-saved (draft clean) but is still editing. Another block
+    // changed in the library merges silently with a mark: no conflict bar, same frame and caret.
     const activeText = replaceParagraph(text.value, '段落一 用户正在输入');
     type(activeText);
     note('CS01');
@@ -217,17 +227,21 @@ try {
     await sleep(710);
     await waitFor(() => savedWrites().length >= activeSaveCount && libText() === activeText, 'active editing save');
     note('CS02');
+    const frameBeforeActiveMerge = document.querySelector('#cardLivePreview iframe');
     const assistantDuringInput = window.__assistantEdit('card-main', '<p>段落二 助手 A</p>', '<p>段落二 助手 输入中</p>');
-    await waitFor(() => stateOf() === 'Rejected', 'active input conflict bar');
-    if (text.value !== activeText) throw Error('external change replaced text while user was typing');
-    const activeDraft = JSON.parse(localStorage.getItem('reduction.card.draft.id:card-main') || 'null');
-    if (activeDraft?.text !== activeText || activeDraft?.rejected !== 'version_conflict')
-      throw Error('active input conflict did not keep the draft: ' + JSON.stringify(activeDraft));
+    await waitFor(() => libText().includes('段落二 助手 输入中') &&
+      text.value === libText() && stateOf() === 'Clean', 'active other-block merge');
+    if (document.querySelector('#cardLivePreview iframe') !== frameBeforeActiveMerge)
+      throw Error('other-block merge rebuilt the editing frame');
+    const activeDraft = localStorage.getItem('reduction.card.draft.id:card-main');
+    if (activeDraft !== null) throw Error('clean merge left a local draft: ' + activeDraft);
+    const activeMarks = document.querySelector('#cardLivePreview iframe').contentDocument
+      .querySelectorAll('.card-change-mark').length;
+    if (activeMarks !== 1) throw Error('other-block merge did not mark the changed block: ' + activeMarks);
+    if ([...document.querySelectorAll('#cardSaveState button')].length)
+      throw Error('different-block merge showed the whole-card conflict bar');
     note('CS23');
-    clickButton('用卡库里的');
-    await waitFor(() => text.value === libText() && libText().includes('段落二 助手 输入中') && stateOf() === 'Clean', 'leave active conflict');
-    note('CS08');
-    results.activeInputConflict = {library: libText(), revision: assistantDuringInput.revision};
+    results.activeInputMerge = {library: libText(), revision: assistantDuringInput.revision, marks: activeMarks};
 
     // CS01 / CS02: continuous typing with the user's pace; the same paragraph returns to an
     // earlier value twice. Notifications are out of order, late and repeated; snapshots fail
@@ -262,7 +276,8 @@ try {
     const draftA = replaceParagraph(text.value, '段落一 用户草稿 A');
     type(draftA);
     note('CS01');
-    const assistantDraft = window.__assistantEdit('card-main', '<p>段落二 助手 输入中</p>', '<p>段落二 助手 B</p>');
+    const rewrittenA = '<!doctype html><html><body><p>整卡重写甲</p><p>整卡重写乙</p></body></html>';
+    const assistantDraft = window.__assistantRewrite('card-main', rewrittenA);
     await waitFor(() => status().textContent.includes('这张卡在别处被改过'), 'dirty external notice');
     if (text.value !== draftA) throw Error('external change touched an unsaved draft');
     note('CS05');
@@ -277,7 +292,7 @@ try {
     clickButton('看分歧');
     await waitFor(() => document.querySelector('dialog[open]'), 'compare dialog');
     const compareText = document.querySelector('dialog[open]').textContent;
-    if (!compareText.includes('用户草稿 A') || !compareText.includes('助手 B'))
+    if (!compareText.includes('用户草稿 A') || !compareText.includes('整卡重写甲'))
       throw Error('compare dialog did not mark both sides: ' + compareText.slice(0, 200));
     note('CS07');
     document.querySelector('dialog[open] button').click();
@@ -295,7 +310,8 @@ try {
     const draftB = replaceParagraph(text.value, '段落一 用户草稿 B');
     type(draftB);
     note('CS01');
-    window.__assistantEdit('card-main', '<p>段落二 助手 输入中</p>', '<p>段落二 助手 C</p>');
+    const rewrittenB = '<!doctype html><html><body><p>整卡重写丙</p><p>整卡重写丁</p></body></html>';
+    window.__assistantRewrite('card-main', rewrittenB);
     await waitFor(() => status().textContent.includes('这张卡在别处被改过'), 'second dirty external notice');
     if (text.value !== draftB) throw Error('second external change touched draft');
     note('CS05');
@@ -359,7 +375,8 @@ try {
     await page.setViewportSize({width: 1120, height: 900});
     const doc = extra => '<!doctype html><html><body><p>baseline</p>' + extra + '</body></html>';
     const block = text => '<' + tag + '><p>' + text + '</p></' + tag + '>';
-    const draftText = doc(''), initialText = doc(block('A')), latestText = doc(block('A') + block('B'));
+    const draftText = doc(''), initialText = doc(block('A'));
+    const latestText = '<!doctype html><html><body><p>整卡重写戊</p><p>整卡重写己</p></body></html>';
     await page.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
       '主卡': {id: 'card-main', purpose: '', text: initialText},
     }, host: {}});
@@ -480,7 +497,7 @@ try {
       assert.equal(undone.draft, null);
       assert.equal(undone.writes.at(-1), 'saved');
     } else {
-      const peerText = doc(block('A') + block('B') + '<p>C</p>');
+      const peerText = '<!doctype html><html><body><p>同伴重写甲</p><p>同伴重写乙</p></body></html>';
       await page.evaluate(peer => {
         const submit = window.Android.submitCardWrite;
         window.__peerUpdated = false;
@@ -699,7 +716,7 @@ try {
     const snapshot = JSON.parse(window.Android.cardEditorSnapshot('card-main'));
     const reply = JSON.parse(window.__rawSubmit(JSON.stringify({scope: snapshot.scope, operationId: crypto.randomUUID(),
       action: 'save', cardId: snapshot.cardId, revision: snapshot.revision,
-      content: snapshot.content.replace('<p>', '<p data-external="1">')})));
+      content: '<!doctype html><html><body><p>整卡重写甲</p><p>整卡重写乙</p></body></html>'})));
     if (reply.status !== 'saved') throw Error('external edit failed: ' + reply.status);
     window.Native.onCardsChanged(JSON.stringify({[snapshot.cardId]: reply.revision}));
   });
@@ -867,7 +884,7 @@ try {
     CS20: '保存成功后核对发现屏幕文字与卡库正文不同',
     CS21: '从屏幕全量重建源文并重存成功',
     CS22: '重存后仍不一致，保留草稿并停止重试',
-    CS23: '用户正在输入时卡库被别人改了，显示冲突条不动字',
+    CS23: '用户正在输入时卡库改了别的块，悄悄合入并留标记',
   };
   const {machine, location} = await readDocumentedMachine(spec, {section: '卡片正文和版本', labels});
   const covered = machine.verifyCoverage([main.trace, ...reopenTraces, typingTrace, laterTrace, divergenceTrace]);
@@ -1169,14 +1186,16 @@ try {
   });
   await phonePage.evaluate(() => window.__phoneExternalEdit('phone-card', '用户续写', '卡库新版'));
   await phonePage.waitForFunction(() => {
-    const buttons = [...document.querySelectorAll('#cardSaveState button')].map(button => button.textContent);
-    return ['看分歧', '用我的', '用卡库里的'].every(label => buttons.includes(label));
+    const buttons = [...(document.querySelector('#cardLivePreview iframe')?.contentDocument
+      ?.querySelectorAll('.card-block-conflict button') || [])].map(button => button.textContent);
+    return ['看分歧', '用我的', '用助手的'].every(label => buttons.includes(label));
   }, undefined, {timeout: 5000}).catch(async () => {
     throw Error('phone conflict did not offer comparison: ' + await phonePage.evaluate(() =>
       document.getElementById('cardSaveState').textContent));
   });
   await phonePage.evaluate(() => {
-    const button = [...document.querySelectorAll('#cardSaveState button')]
+    const button = [...document.querySelector('#cardLivePreview iframe').contentDocument
+      .querySelectorAll('.card-block-conflict button')]
       .find(item => item.textContent === '看分歧');
     button.click();
   });

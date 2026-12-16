@@ -15,6 +15,9 @@ import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-d
 import { settleAttachments } from './attachment-insertion.js';
 import { cardSnapshot, currentCardWriteScope, fetchCardSnapshot, forgetCardSnapshot, forgetCardWrite, needsCardDisplay, pendingCardWrite, rememberCardSnapshot, runCardWrite, undoCardChange } from './card-write.js';
 import { cardWriteSucceeded } from './card-write-contract.js';
+import { showBlockComparison } from './card-conflict.js';
+import { createBlockNotice } from './card-block-notice.js';
+import { cardBlockTable, replaceCardBlockAt } from './card-block-html.js';
 
 export function createCardReading({
   pageMode, planCard, editor, livePane, sourcePane, presentCard, suggestionsButton,
@@ -279,10 +282,31 @@ export function createCardReading({
 
   function showExternalChangeNotice(doc, cardId, previous, revision, shown = previous) {
     clearEditNotice();
-    const changed = changedTopLevelBlocks(shown, doc.documentElement.outerHTML);
+    const currentRaw = cardSnapshot(cardId)?.content ?? doc.documentElement.outerHTML;
+    const previousRaw = previous ?? shown ?? '';
+    const beforeTable = cardBlockTable(previousRaw), afterTable = cardBlockTable(currentRaw);
+    const changed = beforeTable.ok && afterTable.ok
+      ? changedTopLevelBlocks(previousRaw, currentRaw)
+      : changedTopLevelBlocks(shown, doc.documentElement.outerHTML);
     const elements = changed.map(index => doc.body.children[index]).filter(Boolean);
     if (!elements.length) return;
     for (const element of elements) element.classList.add('card-edit-just-changed');
+    const applyReadingUndo = (content) => {
+      const result = undoCardChange(cardId, revision, content);
+      if (result.status !== 'saved') {
+        ui.toast(result.status === 'version_conflict' ? '卡片已变化，未覆盖最新改动' : '撤销未完成，请重试');
+        return false;
+      }
+      clearEditNotice();
+      const scope = cardSnapshot(cardId)?.scope || currentCardWriteScope();
+      if (result.cardId && result.revision && scope)
+        rememberCardSnapshot({cardId: result.cardId, path: result.path ?? cardPath(cardId),
+          revision: result.revision, scope, content});
+      else forgetCardSnapshot(cardId);
+      if (state.cardName === cardId && pageMode.state === 'read') renderOpenCard();
+      if (workspaceIsOpen()) refreshWorkspace(new Set([cardId]));
+      return true;
+    };
     const first = elements[0];
     const button = doc.createElement('button');
     button.type = 'button';
@@ -297,27 +321,36 @@ export function createCardReading({
     place();
     doc.body.append(button);
     doc.defaultView?.addEventListener('scroll', place, true);
+    const notice = createBlockNotice({
+      doc, onDiff: showBlockComparison,
+      onRevert: entry => {
+        const latest = cardSnapshot(cardId);
+        if (!latest) { ui.toast('暂时读不到这张卡片，请稍后再试'); return; }
+        const restored = replaceCardBlockAt(latest.content, entry.index, entry.beforeHtml);
+        applyReadingUndo(restored);
+      },
+    });
+    if (beforeTable.ok && afterTable.ok) {
+      notice.addMerged(changed.map(index => {
+        const before = beforeTable.blocks[index]?.html ?? null;
+        const after = afterTable.blocks[index]?.html ?? null;
+        const target = doc.body.children[index] ?? null;
+        return {
+          id: 'reading-' + index + '-' + Date.now(), index, target,
+          anchorPreview: target ?? doc.body.children[Math.max(0, index - 1)] ?? null,
+          kind: before == null ? 'add' : after == null ? 'delete' : 'modify',
+          beforeHtml: before, afterHtml: after, at: Date.now(), sourceLabel: '',
+        };
+      }));
+    }
     const dispose = () => {
       doc.defaultView?.removeEventListener('scroll', place, true);
       for (const element of elements) element.classList.remove('card-edit-just-changed');
+      notice.clear();
       button.remove();
     };
     editNoticeCleanup = dispose;
-    button.onclick = () => {
-      const result = undoCardChange(cardId, revision, previous);
-      if (result.status !== 'saved') {
-        ui.toast(result.status === 'version_conflict' ? '卡片已变化，未覆盖最新改动' : '撤销未完成，请重试');
-        return;
-      }
-      clearEditNotice();
-      const scope = cardSnapshot(cardId)?.scope || currentCardWriteScope();
-      if (result.cardId && result.revision && scope)
-        rememberCardSnapshot({cardId: result.cardId, path: result.path ?? cardPath(cardId),
-          revision: result.revision, scope, content: previous});
-      else forgetCardSnapshot(cardId);
-      if (state.cardName === cardId && pageMode.state === 'read') renderOpenCard();
-      if (workspaceIsOpen()) refreshWorkspace(new Set([cardId]));
-    };
+    button.onclick = () => applyReadingUndo(previousRaw || previous);
   }
 
   function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor, pdfComparison, external = null) {

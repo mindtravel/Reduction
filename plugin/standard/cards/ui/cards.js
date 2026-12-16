@@ -8,7 +8,10 @@ import { referenceFromLink } from './document-reference.js';
 import { workspacePaperDocument, sourceDocument } from './source-documents.js';
 import { readSourceDirectory, readSourceFile } from './source-storage.js';
 import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAttachments, settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
-import { createCardConflict } from './card-conflict.js';
+import { createCardConflict, showBlockComparison } from './card-conflict.js';
+import { createBlockNotice } from './card-block-notice.js';
+import { cardBlockTable } from './card-block-html.js';
+
 import { createCardHostSync } from './card-host-sync.js';
 import { createCardReading } from './card-reading.js';
 import { currentCardWriteScope, pendingCardWrite, cardWriteQueue, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, forgetCardSnapshot, forgetCardWrite, needsCardDisplay, runCardWrite } from './card-write.js';
@@ -423,6 +426,11 @@ function render() {
   const mode = pageMode.state;
   if (!ui.cardPaneActive()) clearPointerContext();
   if (mode !== 'read') clearEditNotice();
+  if (mode !== 'edit' && mode !== 'new') {
+    editBlockNotice?.clear();
+    editBlockNotice = null;
+    editNoticeFrame = null;
+  }
   if (mode === 'closed' && ui.cardPaneActive()) refreshListIfNeeded();
   // An open card takes the place of the list under the tabs; the tabs, and the way back to speech, stay.
   // On a computer the same card sits in its own pane while the conversation stays in the other.
@@ -635,6 +643,157 @@ function editorActivelyEditing() {
   return performance.now() - lastInputAt < EDIT_ACTIVE_MS;
 }
 
+function ensureEditNotice() {
+  const frame = livePane.querySelector('iframe');
+  const doc = frame?.contentDocument;
+  if (!doc) return null;
+  if (editNoticeFrame !== frame || !editBlockNotice) {
+    editBlockNotice?.clear();
+    editNoticeFrame = frame;
+    editBlockNotice = createBlockNotice({
+      doc, onDiff: showBlockComparison,
+      onRevert: revertMergedBlock, onResolve: resolveBlockConflict,
+    });
+  }
+  return editBlockNotice;
+}
+
+function revertMergedBlock(entry) {
+  if (!editing() || !htmlEditor) return;
+  const result = htmlEditor.revertMerged(entry.id);
+  if (!result.ok) { ui.toast('这一处没能撤回，请稍后再试'); return; }
+  editBlockNotice?.removeMark(entry.id);
+  sourcePane.value = result.source;
+  const frame = livePane.querySelector('iframe');
+  if (frame) frame.cardSource = result.source;
+  recordInput();
+}
+
+function resolveBlockConflict(conflict, choice) {
+  if (!editing() || !htmlEditor) return;
+  const result = htmlEditor.resolveConflict(conflict.id, choice);
+  if (!result.ok) { ui.toast('这一处暂时没法处理，请稍后再试'); return; }
+  editBlockNotice?.removeConflict(conflict.id);
+  if (result.changed) {
+    sourcePane.value = result.source;
+    const frame = livePane.querySelector('iframe');
+    if (frame) frame.cardSource = result.source;
+  }
+  activeBlockConflicts = Math.max(0, activeBlockConflicts - 1);
+  if (activeBlockConflicts > 0) {
+    const value = fields();
+    const stored = editor.rememberMergeConflict(value);
+    if (stored.status === 'storage_error') showWriteRejection('storage_error', value.name, value.text);
+    saveStatus('这一块两边都改了，请选择保留哪一份');
+    return;
+  }
+  const snapshot = pendingMergeSnapshot;
+  pendingMergeSnapshot = null;
+  if (snapshot) {
+    const clean = sameCardBlocks(sourcePane.value, snapshot.content);
+    if (clean) {
+      sourcePane.value = snapshot.content;
+      const frame = livePane.querySelector('iframe');
+      if (frame) frame.cardSource = snapshot.content;
+    }
+    const applied = editor.applyMerge({snapshot, fields:fields()});
+    resetUndo();
+    if (applied.dirty) {
+      if (!composing) { clearTimeout(saveTimer); saveTimer = setTimeout(autoSave, 0); }
+      saveStatus('已保存本机草稿');
+    } else saveStatus('');
+  } else recordInput();
+}
+
+function sameCardBlocks(source, snapshotContent) {
+  const left = cardBlockTable(source), right = cardBlockTable(snapshotContent);
+  if (!left.ok || !right.ok || left.blocks.length !== right.blocks.length) return false;
+  return left.blocks.every((block, index) =>
+    block.tag === right.blocks[index].tag && block.html === right.blocks[index].html);
+}
+
+function mergeSnapshotIntoEditor(snapshot) {
+  if (composing) {
+    pendingExternalRefresh = true;
+    saveStatus('这张卡在别处被改过');
+    return {handled:true, deferred:true};
+  }
+  if (editor.pending()) { showWriteRetry(); return {handled:true, pending:true}; }
+  if (editor.rejected && editor.rejected !== 'version_conflict') return {unsupported:true};
+  if (activeBlockConflicts > 0) {
+    if (pendingMergeSnapshot?.revision !== snapshot.revision) saveStatus('这张卡在别处被改过');
+    return {handled:true, conflicts:activeBlockConflicts};
+  }
+  const frame = livePane.querySelector('iframe');
+  if (!frame || !htmlEditor?.mergeExternal) return {unsupported:true};
+  let result;
+  try {
+    result = htmlEditor.mergeExternal({
+      baseText: editor.base.text, theirsText: snapshot.content,
+      sourceLabel: snapshot.sourceLabel, time: Date.now(),
+    });
+  } catch { return {unsupported:true}; }
+  if (!result.ok) return {unsupported:true, reason:result.reason};
+  const clean = sameCardBlocks(result.source, snapshot.content);
+  sourcePane.value = clean ? snapshot.content : result.source;
+  frame.cardSource = sourcePane.value;
+  const notice = ensureEditNotice();
+  if (result.merged.length) notice?.addMerged(result.merged);
+  if (result.conflicts.length) {
+    activeBlockConflicts = result.conflicts.length;
+    pendingMergeSnapshot = snapshot;
+    editor.rejected = undefined;
+    const value = fields();
+    const stored = editor.rememberMergeConflict(value);
+    if (stored.status === 'storage_error') showWriteRejection('storage_error', value.name, value.text);
+    for (const conflict of result.conflicts) notice?.addConflict(conflict);
+    saveStatus('这一块两边都改了，请选择保留哪一份');
+    return {handled:true, conflicts:result.conflicts.length};
+  }
+  activeBlockConflicts = 0;
+  pendingMergeSnapshot = null;
+  const applied = editor.applyMerge({snapshot, fields:fields()});
+  resetUndo();
+  if (applied.dirty) {
+    if (!composing) { clearTimeout(saveTimer); saveTimer = setTimeout(autoSave, 0); }
+    saveStatus('已保存本机草稿');
+  } else saveStatus('');
+  return {handled:true, conflicts:0, dirty:applied.dirty};
+}
+
+function fallbackWholeCardConflict(snapshot) {
+  if (composing) {
+    if (!hasUnsavedCardDraft()) pendingExternalRefresh = true;
+    saveStatus('这张卡在别处被改过');
+    return;
+  }
+  if (hasUnsavedCardDraft()) {
+    if (editor.rejected === 'version_conflict') showVersionConflict();
+    else saveStatus('这张卡在别处被改过');
+    return;
+  }
+  if (editorActivelyEditing()) {
+    const current = fields();
+    const result = editor.markConflict(current);
+    if (result.status === 'storage_error') showWriteRejection('storage_error', current.name, current.text);
+    else showVersionConflict();
+    return;
+  }
+  const path = snapshot.path;
+  const result = editor.refresh({snapshot, content:snapshot.content, path,
+    fields:fields(), containsDraft:includesDraftWithFigures});
+  if (result.pending) { showWriteRetry(); render(); return; }
+  if (result.accepted) {
+    if (result.draftIncluded) saveStatus('已保存');
+    ui.els.cardNameInput.value = path;
+    if (result.bodyChanged || result.draftIncluded) {
+      ui.els.cardText.value = snapshot.content;
+      resetUndo();
+      refreshDraftPreview();
+    }
+  }
+}
+
 function refreshOpenCard() {
   if (pageMode.state === 'edit' && !exists(state.cardName) && !hasUnsavedCardDraft()) {
     enter(CARD_PAGE_EVENTS.close);
@@ -650,32 +809,8 @@ function refreshOpenCard() {
       if (editor.rejected === 'version_conflict') showVersionConflict();
       else saveStatus('这张卡在别处被改过，暂时没能读到新内容。');
     } else if (snapshot.revision !== editor.base.revision) {
-      if (composing) {
-        if (!hasUnsavedCardDraft()) pendingExternalRefresh = true;
-        saveStatus('这张卡在别处被改过');
-      } else if (hasUnsavedCardDraft()) {
-        if (editor.rejected === 'version_conflict') showVersionConflict();
-        else saveStatus('这张卡在别处被改过');
-      } else if (editorActivelyEditing()) {
-        const current = fields();
-        const result = editor.markConflict(current);
-        if (result.status === 'storage_error') showWriteRejection('storage_error', current.name, current.text);
-        else showVersionConflict();
-      } else {
-        const path = snapshot.path;
-        const result = editor.refresh({snapshot, content:snapshot.content, path,
-          fields:fields(), containsDraft:includesDraftWithFigures});
-        if (result.pending) { showWriteRetry(); render(); return; }
-        if (result.accepted) {
-          if (result.draftIncluded) saveStatus('已保存');
-          ui.els.cardNameInput.value = path;
-          if (result.bodyChanged || result.draftIncluded) {
-            ui.els.cardText.value = snapshot.content;
-            resetUndo();
-            refreshDraftPreview();
-          }
-        }
-      }
+      const outcome = mergeSnapshotIntoEditor(snapshot);
+      if (outcome.unsupported) fallbackWholeCardConflict(snapshot);
     }
   }
   if (pageMode.state !== 'closed') render();
@@ -831,6 +966,10 @@ let saveTimer;
 let composing = false;
 let pendingExternalRefresh = false;
 let deferredPreview = false;
+let activeBlockConflicts = 0;
+let pendingMergeSnapshot = null;
+let editBlockNotice = null;
+let editNoticeFrame = null;
 let lastEdit = {type:'', explicitDelete:false};
 function setComposing(active) {
   if (composing === active) return;
@@ -1011,6 +1150,9 @@ function refreshDraftPreview(pictureIndex) {
     }
     return;
   }
+  editBlockNotice?.clear();
+  editBlockNotice = null;
+  editNoticeFrame = null;
   htmlEditor = createCardEditor(source);
   renderHtmlCard(livePane, htmlEditor.html, pictureIndex ?? cardScroll(livePane), source, htmlEditor);
   const mounted = livePane.querySelector('iframe');
@@ -1039,6 +1181,7 @@ function createCardEditor(text) {
     },
     composing: setComposing,
     input: noteInput,
+    edited: blocks => editBlockNotice?.edited(blocks),
   });
 }
 // A saved document may already contain the entire draft plus newly inserted figures.
@@ -1060,6 +1203,11 @@ let attachmentSession = 0;
 function beginEditing(position, snapshot) {
   attachmentSession++;
   lastInputAt = -Infinity;
+  activeBlockConflicts = 0;
+  pendingMergeSnapshot = null;
+  editBlockNotice?.clear();
+  editBlockNotice = null;
+  editNoticeFrame = null;
   flushSnapshot();
   clearTimeout(saveTimer);
   const base = snapshot ? editorBase(snapshot) : {text:ui.els.cardText.value, path:cardPath(), scope:currentCardWriteScope()};
@@ -1089,6 +1237,7 @@ function autoSave(retry = false, divergenceAttempt = 0) {
   flushSnapshot();
   clearTimeout(saveTimer);
   if (!editing()) return;
+  if (activeBlockConflicts > 0) { saveStatus('这一块两边都改了，请选择保留哪一份'); return; }
   if (editor.rejected === 'version_conflict') { showVersionConflict(); return; }
   const value = fields();
   const baseBefore = {...editor.base};
@@ -1115,7 +1264,18 @@ function autoSave(retry = false, divergenceAttempt = 0) {
     document.getElementById('cardSaveState').append(stop);
     return;
   }
-  if (!result.applied) { showWriteRejection(status,value.name,value.text); observe(); return; }
+  if (!result.applied) {
+    if (status === 'version_conflict' && !result.applied) {
+      const latest = fetchCardSnapshot(state.cardName);
+      if (latest && latest.revision !== editor.base.revision) {
+        editor.rejected = undefined;
+        const outcome = mergeSnapshotIntoEditor(latest);
+        if (outcome.handled) { observe(); return; }
+        editor.rejected = 'version_conflict';
+      }
+    }
+    showWriteRejection(status,value.name,value.text); observe(); return;
+  }
   if (!result.retainDraft) ui.els.cardNameInput.value = result.fields.name;
   // The receipt is what moves the stored version and body forward for every view of this card.
   if (result.cardId && result.base) rememberCardSnapshot({cardId:result.cardId, path:result.base.path, revision:result.base.revision, scope:result.base.scope, content:result.base.text});
@@ -1210,8 +1370,8 @@ function recordInput(remember = true, undo = false) {
   if (result.status === 'storage_error') {saveStatus('本机草稿保存失败，请复制当前内容');return;}
   if (editor.rejected === 'version_conflict') { showVersionConflict(); return; }
   if (result.pending) showWriteRetry();
-  else saveStatus('已保存本机草稿');
-  if (!composing) saveTimer=setTimeout(autoSave,700);
+  else saveStatus(activeBlockConflicts > 0 ? '这一块两边都改了，请选择保留哪一份' : '已保存本机草稿');
+  if (!composing && activeBlockConflicts === 0) saveTimer=setTimeout(autoSave,700);
 }
 
 ui.els.cardNameInput.addEventListener('compositionstart', () => setComposing(true));
@@ -1250,6 +1410,8 @@ export function editCard(heading) {
   if (heading?.tag) position.heading = heading;
   beginEditing(position, snapshot);
   startEditing();
+  if (!editor.rejected && editor.base.revision && snapshot && editor.base.revision !== snapshot.revision)
+    refreshOpenCard();
 }
 
 export function newCard() {
