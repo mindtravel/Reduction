@@ -531,9 +531,9 @@ class AppCore private constructor(private val context: Context) {
     internal val phoneSync: PhoneSync = PhoneSync(
         sealedExchange, pcGateway, settingsRepository, scope,
         onApplied = { result ->
-            if (result.cards.isNotEmpty())
-                cardRepository.recordChangeSource(result.cards,
-                    com.mindtravel.reduction.plugin.standard.cards.CardChangeSource.device(result.device))
+            if (result.cards.isNotEmpty() && result.device.isNotBlank())
+                runCatching { cardRepository.recordChangeSource(result.cards,
+                    com.mindtravel.reduction.plugin.standard.cards.CardChangeSource.device(result.device)) }
             cardRepository.onChange("")
             devices.afterExchange(memoStore)
             conversation.reloadPersonalMessages()
