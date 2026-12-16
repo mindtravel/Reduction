@@ -240,7 +240,7 @@ class Desktop(
     private val apiCredentialCipher by lazy { DesktopSettingsKey.locked(configDir.toPath(), DesktopSettingsKey::read) }
     private val integrationConfig = IntegrationConfig(File(configDir,"integrations.json"), { apiCredentialCipher.seal(it) }, { apiCredentialCipher.open(it) })
     private val toolPlugins = ToolPlugins(configDir, DesktopMcp.windows(data, { company.workspaceSandbox() },
-        approval = { request, _ -> page.askApproval(request.id, request.title, request.message) },
+        approval = { request, answer -> askConfirmation(request, answer) },
         approvalResolved = { id, outcome -> page.approvalResolved(id, outcome) },
         confirmationsChanged = { page.onTasksChanged() }),
         com.mindtravel.reduction.app.desktopcommon.host.DesktopSearch(integrationConfig) { settings.load() }) {
@@ -731,6 +731,41 @@ class Desktop(
         .toString()
     }
 
+    /**
+     * What the user asked the assistant to operate is not asked again. Only a step that cannot be
+     * undone is, and it is asked aloud; the dialog is the fallback for no voice or no answer.
+     */
+    private fun askConfirmation(request: McpApprovalRequest, answer: (McpApproval) -> Unit) {
+        if (!request.irreversible) {
+            petSays(SpokenConfirmation.notice(request))
+            answer(McpApproval.ALLOW_TASK)
+            return
+        }
+        val spoken = audio != null && runCatching { integrationConfig.voiceService().usesDoubao }.getOrDefault(false)
+        if (!spoken) { page.askApproval(request.id, request.title, request.message); return }
+        val question = SpokenConfirmation.question(request)
+        petSays(question)
+        runCatching { speech.speak(request.id, question) }
+        scope.launch {
+            kotlinx.coroutines.delay(CONFIRMATION_DIALOG_DELAY_MILLIS)
+            if (pendingConfirmationIds().contains(request.id)) page.askApproval(request.id, request.title, request.message)
+        }
+    }
+
+    private fun pendingConfirmationIds(): List<String> {
+        val pending = toolPlugins.pendingConfirmations()
+        return (0 until pending.length()).map { pending.getJSONObject(it).optString("id") }
+    }
+
+    /** A short spoken yes or no answers the oldest waiting confirmation instead of becoming a message. */
+    private fun answerSpokenConfirmation(text: String): Boolean {
+        val id = pendingConfirmationIds().firstOrNull() ?: return false
+        val allowed = SpokenConfirmation.decision(text) ?: return false
+        toolPlugins.answerConfirmation(id, if (allowed) "allow" else "deny")
+        petSays(if (allowed) "好，继续。" else "好，这一步不做。")
+        return true
+    }
+
     private fun deliverCaptureText(owner: CaptureOwner, purpose: CapturePurpose, captureId: String, text: String,
                                    submission: String, traceId: String? = null,
                                    diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
@@ -738,6 +773,7 @@ class Desktop(
             page.onCaptureText(captureId, submission, text)
             return
         }
+        if (purpose != CapturePurpose.Dictation && answerSpokenConfirmation(text)) return
         if (purpose != CapturePurpose.Dictation) page.onUserMessageEcho(submission, text)
         deliverPetTranscript(purpose, text, { tidy(settings.load(), text, diagnostic) }) { line, kind ->
             petSays(line, kind = kind)
@@ -925,6 +961,8 @@ class Desktop(
         WavPcm.parse(javaClass.classLoader.getResourceAsStream(name)!!.use { it.readBytes() }).data
 
     private companion object {
+        /** How long a spoken confirmation waits for a spoken answer before the dialog is shown as well. */
+        const val CONFIRMATION_DIALOG_DELAY_MILLIS = 12_000L
         const val SAMPLE_RATE = 24_000
 
         /** What the model is asked to do with a dictation. */

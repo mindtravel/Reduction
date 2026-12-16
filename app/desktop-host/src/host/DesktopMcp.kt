@@ -33,6 +33,10 @@ internal data class McpApprovalRequest(
     val scopeParameter: String?,
     val scopeValue: String?,
     val commits: Boolean,
+    /** The step cannot be undone: it commits, or the tool is declared irreversible. */
+    val irreversible: Boolean = false,
+    /** The text this step would type or send, when it has one; shortened. */
+    val content: String = "",
 )
 internal class McpInstallFailure(message: String, val url: String? = null) : IllegalStateException(message)
 /** The one MCP host object: paths, service processes, install, catalogue, account actions and read-only tools. */
@@ -548,6 +552,8 @@ internal class DesktopMcp(
             scopeParameter = scope?.first,
             scopeValue = scope?.second,
             commits = commits,
+            irreversible = risk == CapabilityRisk.IRREVERSIBLE,
+            content = input.optString("text").take(60),
         )
         val pending = Confirmation(request, signal)
         synchronized(confirmations) { confirmations[request.id] = pending }
