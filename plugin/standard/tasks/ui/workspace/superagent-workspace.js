@@ -31,6 +31,8 @@ function ensureStyles(target){
     .native-workspace .waiting-question:first-of-type {border-top:0}
     .native-workspace .waiting-question-title {display:block;font-weight:600;margin-bottom:6px}
     .native-workspace .waiting-question-text {white-space:pre-wrap;margin:8px 0;overflow-wrap:anywhere}
+    .native-workspace .waiting-confirmation-line {margin:4px 0;overflow-wrap:anywhere}
+    .native-workspace .waiting-confirmation-commits {font-weight:600}
     .native-workspace .waiting-answer {display:block;width:100%;min-height:64px;resize:vertical;margin:0}
     .native-workspace .waiting-question-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 0}
     .native-workspace .waiting-status {color:var(--muted);font-size:.9em}
@@ -117,7 +119,7 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
 }
 
 /** The 等你 list. It is the same task panel, one form per waiting ticket. */
-export function renderWaitingQuestions(target, data, {draftOf, statusOf, onDraft, onSend, onBack}) {
+export function renderWaitingQuestions(target, data, {draftOf, statusOf, onDraft, onSend, onConfirm, onBack}) {
   ensureStyles(target);
   target.classList.add('native-workspace');
   target.replaceChildren();
@@ -128,32 +130,60 @@ export function renderWaitingQuestions(target, data, {draftOf, statusOf, onDraft
     return;
   }
   for(const entry of entries){
-    const id=String(entry.ticket_id || '');
-    const state=statusOf(id), title=entry.title || '任务';
-    const item=node('article',undefined,'waiting-question');
+    const confirmation=entry.kind==='confirmation';
+    const id=String(confirmation ? entry.id || '' : entry.ticket_id || '');
+    const state=statusOf(id), title=entry.title || (confirmation ? '当前对话' : '任务');
+    const item=node('article',undefined,'waiting-question'+(confirmation?' waiting-confirmation':''));
     item.dataset.waitingTicket=id;
+    if(confirmation)item.dataset.waitingKind='confirmation';
     if(state?.status)item.dataset.waitingStatus=state.status;
-    item.append(node('strong',title,'waiting-question-title'));
-    const question=node('p',entry.question || '','waiting-question-text');
-    question.dataset.waitingQuestion=id;
-    item.append(question);
-    const input=node('textarea',undefined,'waiting-answer');
-    input.rows=2;input.value=draftOf(id) || '';input.placeholder='写下你的回答';
-    input.setAttribute('aria-label','回答「'+title+'」的问题');
-    input.disabled=state?.status==='sending' || state?.status==='sent';
-    input.addEventListener('input',()=>onDraft(id,input.value));
-    item.append(input);
-    const actions=node('div',undefined,'waiting-question-actions');
-    const send=node('button','发送','secondary-btn waiting-send');
-    send.type='button';
-    send.disabled=input.disabled || !input.value.trim();
-    send.onclick=()=>{if(!send.disabled)onSend(id);};
-    actions.append(send);
-    if(state?.status==='sending')actions.append(node('span','发送中…','waiting-status'));
-    else if(state?.status==='sent')actions.append(node('span','已发送，等待处理','waiting-status'));
-    else if(state?.status==='failed')actions.append(node('span',state.reason || '发送失败，请重试','waiting-status'));
-    if(actions.children.length>1)actions.lastChild.setAttribute('role','status');
-    item.append(actions);
+    item.append(node('strong',confirmation ? '任务：'+title : title,'waiting-question-title'));
+    if(confirmation){
+      const scope=entry.scope_value
+        ? '同意范围（'+(entry.scope_parameter || '范围')+'）：'+entry.scope_value
+        : '同意范围：未指定';
+      item.append(node('p',scope,'waiting-confirmation-line waiting-confirmation-scope'));
+      item.append(node('p','动作：'+(entry.tool || '')+(entry.description ? '（'+entry.description+'）' : ''),
+        'waiting-confirmation-line waiting-confirmation-action'));
+      item.append(node('p','是否会提交：'+(entry.commits ? '会提交' : '不会提交'),
+        'waiting-confirmation-line waiting-confirmation-commits'));
+      const actions=node('div',undefined,'waiting-question-actions');
+      const locked=state?.status==='sending' || state?.status==='sent' || state?.status==='handled';
+      const allow=node('button','同意','secondary-btn waiting-confirm-allow');
+      allow.type='button';allow.disabled=locked;
+      allow.onclick=()=>{if(!allow.disabled)onConfirm(id,'allow');};
+      const deny=node('button','拒绝','secondary-btn waiting-confirm-deny');
+      deny.type='button';deny.disabled=locked;
+      deny.onclick=()=>{if(!deny.disabled)onConfirm(id,'deny');};
+      actions.append(allow,deny);
+      if(state?.status==='sending')actions.append(node('span','处理中…','waiting-status'));
+      else if(state?.status==='sent')actions.append(node('span',state.label || '已处理','waiting-status'));
+      else if(state?.status==='handled')actions.append(node('span','已处理','waiting-status'));
+      else if(state?.status==='failed')actions.append(node('span',state.reason || '处理失败，请重试','waiting-status'));
+      if(actions.children.length>2)actions.lastChild.setAttribute('role','status');
+      item.append(actions);
+    }else{
+      const question=node('p',entry.question || '','waiting-question-text');
+      question.dataset.waitingQuestion=id;
+      item.append(question);
+      const input=node('textarea',undefined,'waiting-answer');
+      input.rows=2;input.value=draftOf(id) || '';input.placeholder='写下你的回答';
+      input.setAttribute('aria-label','回答「'+title+'」的问题');
+      input.disabled=state?.status==='sending' || state?.status==='sent';
+      input.addEventListener('input',()=>onDraft(id,input.value));
+      item.append(input);
+      const actions=node('div',undefined,'waiting-question-actions');
+      const send=node('button','发送','secondary-btn waiting-send');
+      send.type='button';
+      send.disabled=input.disabled || !input.value.trim();
+      send.onclick=()=>{if(!send.disabled)onSend(id);};
+      actions.append(send);
+      if(state?.status==='sending')actions.append(node('span','发送中…','waiting-status'));
+      else if(state?.status==='sent')actions.append(node('span','已发送，等待处理','waiting-status'));
+      else if(state?.status==='failed')actions.append(node('span',state.reason || '发送失败，请重试','waiting-status'));
+      if(actions.children.length>1)actions.lastChild.setAttribute('role','status');
+      item.append(actions);
+    }
     target.append(item);
   }
 }

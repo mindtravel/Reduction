@@ -9,6 +9,7 @@ import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.skill.PromptPack
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.api.ToolOperationRetry
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
 import com.mindtravel.reduction.runtime.config.AppSettings
@@ -52,7 +53,7 @@ fun workspaceToolFactory(
     },
     /** The desk's to-do tool; null means this host keeps no to-dos, so workers are not offered `todo`. */
     memoTool: ChatTool? = null,
-    registerBusiness: (CompanyToolCatalog, CancelSignal) -> Unit
+    registerBusiness: (CompanyToolCatalog, CancelSignal, ToolTask?) -> Unit
 ): ToolFactory = DesktopWorkspaceToolFactory(platform) { context, catalog ->
     val binding = context.binding
     val root = File(context.workspace.root).canonicalFile
@@ -168,7 +169,7 @@ fun workspaceToolFactory(
             organizeEnabled = { binding.grants().personal && binding.grants().permitsTool("organize_cards") },
             memoTool = memoTool,
             memoEnabled = { binding.grants().permitsTool("todo") })
-    ) { registerBusiness(it, context.signal) }
+    ) { current -> registerBusiness(current, context.signal, context.binding.task) }
 }
 
 /**

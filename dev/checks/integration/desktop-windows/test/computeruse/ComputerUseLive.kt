@@ -324,8 +324,8 @@ object ComputerUseLive {
         try {
             mcp = DesktopMcp(
                 home = options.mcpHome, accountRoot = accounts, node = options.node, draft = draft,
-                approval = { title, message, callback ->
-                    confirmations += JSONObject().put("title", title).put("message", message)
+                approval = { request, callback ->
+                    confirmations += JSONObject().put("title", request.title).put("message", request.message)
                     callback(McpApproval.ALLOW)
                 },
                 approvalTimeoutMillis = 300_000L, queryTimeoutMillis = 60_000L, closeTimeoutMillis = 5_000L,

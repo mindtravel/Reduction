@@ -2,6 +2,7 @@ package com.mindtravel.reduction.app.desktophost.host
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.plugin.tool.workspace.*
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.api.model.*
 import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.workspace.*
@@ -20,6 +21,18 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 internal data class McpReply(val text: String, val pictures: List<ChatImage> = emptyList())
 internal enum class McpApproval { DENY, ALLOW, ALLOW_TASK }
+internal data class McpApprovalRequest(
+    val id: String,
+    val title: String,
+    val message: String,
+    val taskId: String?,
+    val taskTitle: String,
+    val tool: String,
+    val description: String,
+    val scopeParameter: String?,
+    val scopeValue: String?,
+    val commits: Boolean,
+)
 internal class McpInstallFailure(message: String, val url: String? = null) : IllegalStateException(message)
 /** The one MCP host object: paths, service processes, install, catalogue, account actions and read-only tools. */
 internal class DesktopMcp(
@@ -31,7 +44,9 @@ internal class DesktopMcp(
     private val draft: File? = null,
     private val sandbox: (() -> WorkspaceSandbox)? = null,
     private val env: Map<String, String> = System.getenv(),
-    private val approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null,
+    private val approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null,
+    private val approvalResolved: ((String, String) -> Unit)? = null,
+    private val confirmationsChanged: (() -> Unit)? = null,
     private val approvalTimeoutMillis: Long = 300_000L,
     private val queryTimeoutMillis: Long = 45_000L,
     private val closeTimeoutMillis: Long = 5_000L,
@@ -72,6 +87,87 @@ internal class DesktopMcp(
             hooks.forEach { runCatching { it.close() } }
         }
     }
+    private inner class Confirmation(val request: McpApprovalRequest, val signal: CancelSignal) {
+        private val lock = Any()
+        private var state = "pending"
+        private var hook: AutoCloseable? = null
+        val outcome = CompletableFuture<McpApproval>()
+
+        fun state(): String = synchronized(lock) { state }
+
+        fun attach(close: AutoCloseable) {
+            val keep = synchronized(lock) {
+                if (state == "pending") { hook = close; true } else false
+            }
+            if (!keep) runCatching { close.close() }
+        }
+
+        fun closeHook() {
+            val close = synchronized(lock) { hook.also { hook = null } }
+            runCatching { close?.close() }
+        }
+
+        fun settle(next: String, decision: McpApproval): Boolean {
+            val removed = synchronized(lock) {
+                if (state != "pending") return false
+                state = next
+                hook?.let { runCatching { it.close() } }
+                hook = null
+                synchronized(confirmations) { confirmations.remove(request.id, this) }
+            }
+            outcome.complete(decision)
+            runCatching { approvalResolved?.invoke(request.id, next) }
+            if (removed) notifyConfirmationsChanged()
+            return true
+        }
+    }
+
+    private val confirmations = LinkedHashMap<String, Confirmation>()
+    private val confirmationIds = AtomicLong()
+
+    private fun notifyConfirmationsChanged() {
+        runCatching { confirmationsChanged?.invoke() }
+    }
+
+    private fun clearConfirmations(signal: CancelSignal? = null) {
+        val pending = synchronized(confirmations) {
+            confirmations.values.filter { signal == null || it.signal === signal }
+        }
+        for (confirmation in pending) confirmation.settle("cancelled", McpApproval.DENY)
+    }
+
+    internal fun pendingConfirmations(): JSONArray = synchronized(confirmations) {
+        JSONArray(confirmations.values.map { pending ->
+            val request = pending.request
+            JSONObject()
+                .put("kind", "confirmation")
+                .put("id", request.id)
+                .apply { request.taskId?.let { put("ticket_id", it) } }
+                .put("title", request.taskTitle)
+                .put("tool", request.tool)
+                .put("description", request.description)
+                .apply {
+                    request.scopeParameter?.let { put("scope_parameter", it) }
+                    request.scopeValue?.let { put("scope_value", it) }
+                }
+                .put("commits", request.commits)
+        })
+    }
+
+    internal fun answerConfirmation(id: String, decision: String): JSONObject {
+        val answer = when (decision) {
+            "allow" -> McpApproval.ALLOW
+            "deny" -> McpApproval.DENY
+            else -> throw IllegalArgumentException("确认结果只能是 allow 或 deny")
+        }
+        val pending = synchronized(confirmations) { confirmations[id] }
+        if (pending != null) {
+            val next = if (answer == McpApproval.DENY) "denied" else "approved"
+            if (pending.settle(next, answer)) return JSONObject().put("ok", true).put("outcome", next)
+        }
+        return JSONObject().put("ok", true).put("outcome", "handled")
+    }
+
     private val ready = lazy {
         val target = requireNotNull(draft); Files.createDirectories(target.toPath())
         check(target.toPath().toRealPath() == target.toPath())
@@ -85,6 +181,7 @@ internal class DesktopMcp(
         catalog = plugins
         toolCache.clear()
         consents.clearAll()
+        clearConfirmations()
         if (home != null) { configuration = config(plugins); sessions.closeAll() }
     }
     private fun declaration(plugin: JSONObject): JSONObject? {
@@ -307,7 +404,8 @@ internal class DesktopMcp(
         }
         return DeclaredTool(risk, idempotent)
     }
-    fun tools(signal: CancelSignal, interactive: Boolean, guard: (ChatTool) -> ChatTool, permits: (String) -> Boolean): List<ChatTool> =
+    fun tools(signal: CancelSignal, interactive: Boolean, guard: (ChatTool) -> ChatTool, permits: (String) -> Boolean,
+              task: ToolTask? = null): List<ChatTool> =
         catalog.filter { it.has("mcp") }.flatMap { plugin ->
             val id = plugin.optString("id")
             if (!installed(id.removePrefix("mcp-")) || !ready(plugin)) return@flatMap emptyList()
@@ -320,7 +418,7 @@ internal class DesktopMcp(
                 val item = methods.getJSONObject(name)
                 val declaration = declared(server, item.getString("method"), item, serviceTools)
                 val schema = schemaFor(plugin, item, serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema(), declaration.risk)
-                guard(tool(server, name, item, schema, declaration, signal, interactive) { permits(name) })
+                guard(tool(server, name, item, schema, declaration, signal, interactive, task) { permits(name) })
             }
         }
     fun groups(): Set<String> = catalog.filter { it.has("mcp") && installed(it.optString("id").removePrefix("mcp-")) && ready(it) }
@@ -332,13 +430,14 @@ internal class DesktopMcp(
     fun holders(): List<JSONObject> = sessions.holders()
     fun closeTask(signal: CancelSignal): JSONObject {
         consents.clear(signal)
+        clearConfirmations(signal)
         return sessions.closeTask(signal)
     }
-    fun closeAccounts() { consents.clearAll(); sessions.closeAll(); accounts?.close() }
+    fun closeAccounts() { consents.clearAll(); clearConfirmations(); sessions.closeAll(); accounts?.close() }
     fun localTurn() { accounts?.foreground() }
     private fun requiresAccount(server: String): Boolean = server(server)?.optJSONObject("account")?.optString("mode") == "login"
     private fun tool(server: String, name: String, item: JSONObject, schema: JSONObject, declared: DeclaredTool,
-             signal: CancelSignal, interactive: Boolean, allowed: () -> Boolean): ChatTool {
+             signal: CancelSignal, interactive: Boolean, task: ToolTask?, allowed: () -> Boolean): ChatTool {
         val method = item.getString("method")
         return object : ChatTool {
             val usage = catalog.firstOrNull { it.optString("id") == "mcp-$server" }?.optString("usage")?.trim().orEmpty()
@@ -378,7 +477,7 @@ internal class DesktopMcp(
                 val risk = if (declared.risk == CapabilityRisk.IRREVERSIBLE || commits) CapabilityRisk.IRREVERSIBLE else declared.risk
                 if (risk != CapabilityRisk.READ) {
                     val declarationText = server(server)?.toString()
-                    confirm(server, name, method, item, input, risk, signal)
+                    confirm(server, name, method, item, input, risk, commits, signal, task)
                     active()
                     ensureKey()
                     if (server(server)?.toString() != declarationText)
@@ -406,43 +505,66 @@ internal class DesktopMcp(
         return parameter to text
     }
     private fun confirm(server: String, name: String, method: String, item: JSONObject, input: JSONObject,
-                        risk: CapabilityRisk, signal: CancelSignal) {
-        val scope = if (risk == CapabilityRisk.IRREVERSIBLE) null else consentScope(server, input)
-        val remembered = if (scope != null) consents.get(signal) else null
+                        risk: CapabilityRisk, commits: Boolean, signal: CancelSignal, task: ToolTask?) {
+        val scope = consentScope(server, input)
+        val remembered = if (risk != CapabilityRisk.IRREVERSIBLE && scope != null) consents.get(signal) else null
         if (scope != null && remembered != null && (remembered.taskWide || scope.second in remembered.scopes)) return
         val ask = approval ?: throw ToolProblem("denied", "已停止 $name：需要用户确认后才能执行")
         val description = item.optString("description").lineSequence().firstOrNull()?.trim().orEmpty()
         val title = if (risk == CapabilityRisk.IRREVERSIBLE) "确认执行不可逆的工具" else "确认执行会修改的工具"
         val riskLabel = if (risk == CapabilityRisk.IRREVERSIBLE) "这是不可逆操作，执行后无法撤销。" else "这会修改外部状态。"
-        val previous = remembered?.scopes?.toList().orEmpty()
+        val previous = if (risk == CapabilityRisk.IRREVERSIBLE) emptyList() else remembered?.scopes?.toList().orEmpty()
         val scopeLine = when {
             scope == null -> ""
             previous.isNotEmpty() && scope.second !in previous ->
-                "\n范围已变化：${scope.first}=${scope.second}（之前同意的是 ${previous.joinToString("、")}），需要重新确认。"
+                "\n同意范围：${scope.first}=${scope.second}（范围已变化：之前同意的是 ${previous.joinToString("、")}，需要重新确认）"
             else -> "\n同意范围：${scope.first}=${scope.second}"
         }
-        val message = "工具：$name\n服务：$server\n操作：$method" +
+        val taskTitle = task?.title?.takeIf(String::isNotBlank) ?: "当前对话"
+        val message = "任务：$taskTitle\n工具：$name\n服务：$server\n操作：$method" +
             (if (description.isNotEmpty()) "（$description）" else "") +
-            "\n内容：${input.toString().take(4000)}$scopeLine\n$riskLabel"
-        val outcome = CompletableFuture<McpApproval>()
-        val state = AtomicReference("pending")
-        val hook = signal.onCancel { if (state.compareAndSet("pending", "cancelled")) outcome.complete(McpApproval.DENY) }
+            "\n内容：${input.toString().take(4000)}$scopeLine\n是否会提交：${if (commits) "是" else "否"}\n$riskLabel"
+        val request = McpApprovalRequest(
+            id = "confirm-" + confirmationIds.incrementAndGet(),
+            title = title,
+            message = message,
+            taskId = task?.id?.takeIf(String::isNotBlank),
+            taskTitle = taskTitle,
+            tool = name,
+            description = description,
+            scopeParameter = scope?.first,
+            scopeValue = scope?.second,
+            commits = commits,
+        )
+        val pending = Confirmation(request, signal)
+        synchronized(confirmations) { confirmations[request.id] = pending }
+        notifyConfirmationsChanged()
+        val hook = signal.onCancel { pending.settle("cancelled", McpApproval.DENY) }
+        pending.attach(hook)
         try {
-            ask(title, message) { decision ->
-                if (state.compareAndSet("pending", if (decision == McpApproval.DENY) "denied" else "approved")) outcome.complete(decision)
+            if (pending.state() == "pending") {
+                ask(request) { decision ->
+                    pending.settle(if (decision == McpApproval.DENY) "denied" else "approved", decision)
+                }
             }
-            val decision = try {
-                outcome.get(approvalTimeoutMillis, TimeUnit.MILLISECONDS)
+            var timedOut = false
+            var decision: McpApproval? = try {
+                pending.outcome.get(approvalTimeoutMillis, TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
-                if (state.compareAndSet("pending", "expired")) outcome.complete(McpApproval.DENY)
-                null
+                timedOut = true; null
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
-                if (state.compareAndSet("pending", "cancelled")) outcome.complete(McpApproval.DENY)
+                pending.settle("cancelled", McpApproval.DENY)
                 null
             } catch (_: Exception) { null }
+            if (timedOut) {
+                if (pending.settle("expired", McpApproval.DENY)) {
+                    throw ToolProblem("expired", "已停止 $name：确认已过期，未执行")
+                }
+                decision = pending.outcome.getNow(McpApproval.DENY)
+            }
             signal.ensureActive()
-            when (state.get()) {
+            when (pending.state()) {
                 "expired" -> throw ToolProblem("expired", "已停止 $name：确认已过期，未执行")
                 "approved" -> {
                     if (decision == null || decision == McpApproval.DENY)
@@ -455,7 +577,10 @@ internal class DesktopMcp(
                 }
                 else -> throw ToolProblem("denied", "已停止 $name：需要用户确认后才能执行")
             }
-        } finally { hook.close() }
+        } finally {
+            if (pending.state() == "pending") pending.settle("cancelled", McpApproval.DENY)
+            pending.closeHook()
+        }
     }
     private fun isolation(signal: CancelSignal) {
         ready.value; val probe = File(requireNotNull(accountRoot), "probe")
@@ -789,13 +914,16 @@ internal class DesktopMcp(
         const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
         const val COMMITS_DESCRIPTION = "这一步会不会发送消息、保存文件、删除内容，或者关闭有未保存内容的窗口？会就填 true，不会就填 false。填 false 执行后也要读回实际结果；如果出现没声明的发送、保存、删除或关闭未保存窗口变化，立刻停下说明。"
         fun windows(data: File, sandbox: () -> WorkspaceSandbox,
-                    approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null): DesktopMcp? {
+                    approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null,
+                    approvalResolved: ((String, String) -> Unit)? = null,
+                    confirmationsChanged: (() -> Unit)? = null): DesktopMcp? {
             if (File.separatorChar != '\\') return null
             val env = System.getenv(); val local = env["LOCALAPPDATA"] ?: return null
             val profile = env["USERPROFILE"] ?: env["HOME"] ?: return null
             return DesktopMcp(home = File(local, "ReductionMCP"), accountRoot = File(profile, ".reduction-mcp-accounts"),
                 node = findNode(env), draft = File(DesktopBetaWorkspace(data).stateDirectory, "work/mcp-queries"),
-                sandbox = sandbox, env = env, approval = approval)
+                sandbox = sandbox, env = env, approval = approval, approvalResolved = approvalResolved,
+                confirmationsChanged = confirmationsChanged)
         }
         fun findNode(env: Map<String, String> = System.getenv()): File? {
             env["REDUCTION_NODE"]?.let { configured -> File(configured).takeIf(File::isFile)?.let { return it } }

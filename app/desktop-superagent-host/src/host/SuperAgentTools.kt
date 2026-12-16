@@ -3,6 +3,7 @@ package com.mindtravel.reduction.app.desktopsuperagent.host
 import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceResearchSettings
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
@@ -24,8 +25,8 @@ class SuperAgentTools(
 
     private val search = com.mindtravel.reduction.app.desktopcommon.host.DesktopSearch(integrationConfig, settings)
 
-    fun registerNativeTools(catalog: CompanyToolCatalog, signal: CancelSignal) {
-        toolPlugins.registerWorkspaceTools(catalog, signal, search.binding(signal), settings)
+    fun registerNativeTools(catalog: CompanyToolCatalog, signal: CancelSignal, task: ToolTask? = null) {
+        toolPlugins.registerWorkspaceTools(catalog, signal, search.binding(signal), settings, task)
     }
 
 }

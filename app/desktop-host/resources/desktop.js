@@ -509,6 +509,64 @@
 
   window.Android = new Proxy({}, { get: (_, method) => here[method] || ((...args) => typeof method === 'string' && asynchronous.has(method) ? requestAsync(method, args) : call(method, args)) });
 
+  // ── one non-blocking confirmation box; the pending list can answer the same item ──
+  const approvalDialogs = new Map();
+  function closeApproval(id) {
+    const dialog = approvalDialogs.get(id);
+    if (!dialog) return;
+    approvalDialogs.delete(id);
+    try { dialog.close?.(); } catch (_) {}
+    dialog.remove?.();
+  }
+  function showApproval(event) {
+    closeApproval(event.id);
+    const dialog = document.createElement('dialog');
+    dialog.className = 'approval-dialog';
+    dialog.dataset.approvalId = event.id;
+    dialog.setAttribute('aria-modal', 'true');
+    const title = document.createElement('h2');
+    title.textContent = event.title;
+    const message = document.createElement('pre');
+    message.className = 'approval-message';
+    message.textContent = event.message;
+    const status = document.createElement('p');
+    status.className = 'approval-status';
+    status.setAttribute('role', 'status');
+    const actions = document.createElement('div');
+    actions.className = 'approval-actions';
+    const allow = document.createElement('button');
+    allow.type = 'button'; allow.className = 'approval-allow'; allow.textContent = '同意';
+    const deny = document.createElement('button');
+    deny.type = 'button'; deny.className = 'approval-deny'; deny.textContent = '拒绝';
+    actions.append(allow, deny);
+    dialog.append(title, message, status, actions);
+    document.body.append(dialog);
+    approvalDialogs.set(event.id, dialog);
+    if (typeof dialog.show === 'function') dialog.show();
+    const answer = async allowed => {
+      allow.disabled = true; deny.disabled = true;
+      try {
+        const response = await post('/approve', JSON.stringify({id: event.id, allowed}));
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          status.textContent = result.error || '处理失败';
+          allow.disabled = false; deny.disabled = false;
+          return;
+        }
+        if (result.outcome === 'handled') {
+          status.textContent = '已处理';
+          return;
+        }
+        closeApproval(event.id);
+      } catch (_) {
+        status.textContent = '处理失败';
+        allow.disabled = false; deny.disabled = false;
+      }
+    };
+    allow.addEventListener('click', () => answer(true));
+    deny.addEventListener('click', () => answer(false));
+  }
+
   // ── what the server tells this page ─────────────────────────────────────
   function listen({decodeDesktopSignal, decodeDesktopNative}) {
     let socket = null;
@@ -602,8 +660,9 @@
           else if (event.signal === 'gazeSelection') {
             window.dispatchEvent(new CustomEvent('reduction-gaze-selection', {detail:{id:event.id,epoch:event.epoch}}));
           } else if (event.signal === 'approval') {
-            const allowed = window.confirm(event.title + '\n\n' + event.message);
-            post('/approve', JSON.stringify({ id: event.id, allowed }));
+            showApproval(event);
+          } else if (event.signal === 'approvalResolved') {
+            closeApproval(event.id);
           }
         } catch (error) {
           console.warn('Chat event stream requires a fresh snapshot', error);

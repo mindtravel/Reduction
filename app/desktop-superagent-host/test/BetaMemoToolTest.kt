@@ -58,7 +58,7 @@ class BetaMemoToolTest {
         val grant = WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"))
         val factory = workspaceToolFactory(platform, { settings }, cards,
             CardFiles(platform, cards, File(root, "exports")), CardSources(File(root, "mounts.json")),
-            memoTool = memoTool) { _, _ -> }
+            memoTool = memoTool) { _, _, _ -> }
         return factory.create(ToolBinding(
             project = "personal",
             workspace = requireNotNull(WorkspaceAccess.read("personal", settings, platform::localPath)),

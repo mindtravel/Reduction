@@ -178,7 +178,7 @@ class DesktopMcpTest {
 
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
-                        approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null): FakeMcp {
+                        approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -340,10 +340,10 @@ if (process.argv.includes('--session')) session(); else oneShot();
         var asks = 0
         var title = ""
         var message = ""
-        val fake = fakeMcp(approval = { requestedTitle, requestedMessage, callback ->
+        val fake = fakeMcp(approval = { request, callback ->
             asks++
-            title = requestedTitle
-            message = requestedMessage
+            title = request.title
+            message = request.message
             callback(if (allow) McpApproval.ALLOW else McpApproval.DENY)
         })
         val mcp = fake.desktop
@@ -386,7 +386,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals(3, fake.log().count { it.optString("kind") == "query" })
 
         var late: ((McpApproval) -> Unit)? = null
-        val expiring = fakeMcp(approvalTimeoutMillis = 80, approval = { _, _, callback -> late = callback })
+        val expiring = fakeMcp(approvalTimeoutMillis = 80, approval = { _, callback -> late = callback })
         val expiringSignal = CancelSignal()
         val expiringTools = expiring.desktop.tools(expiringSignal, true, { it }, { true }).associateBy { it.spec.name }
         expiringTools.getValue("read_note").execute("""{"note":"keep"}""")
@@ -398,7 +398,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         println("MCP_CAP_TRACE confirm expire C03=Confirming C07=Expired")
 
         var permitted = true
-        val changing = fakeMcp(approval = { _, _, callback -> permitted = false; callback(McpApproval.ALLOW) })
+        val changing = fakeMcp(approval = { _, callback -> permitted = false; callback(McpApproval.ALLOW) })
         val changingSignal = CancelSignal()
         val changingTools = changing.desktop.tools(changingSignal, true, { it }, { permitted }).associateBy { it.spec.name }
         changingTools.getValue("read_note").execute("""{"note":"open"}""")
@@ -420,7 +420,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
     @Test fun mcpConsentRemembersScopeAndForgetsItAtTaskEnd() {
         var asks = 0
         var message = ""
-        val allow = fakeMcp(consentScope = "note", approval = { _, text, callback -> asks++; message = text; callback(McpApproval.ALLOW) })
+        val allow = fakeMcp(consentScope = "note", approval = { request, callback -> asks++; message = request.message; callback(McpApproval.ALLOW) })
         val signal = CancelSignal()
         val tools = allow.desktop.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
         fun write(scope: String) = tools.getValue("write_note").execute(JSONObject().put("note", scope).toString())
@@ -436,7 +436,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertTrue(allow.log().any { it.optString("method") == "write_note" && it.getJSONObject("arguments").getString("note") == "beta" })
         allow.desktop.closeTask(signal)
         println("MCP_CONSENT_TRACE scope G01=Idle G03=Confirm G05=Idle G02=Execute G09=Idle G03=Confirm G05=Idle G02=Execute G09=Idle G11=Cleared")
-        val next = fakeMcp(consentScope = "note", approval = { _, _, callback -> asks++; callback(McpApproval.ALLOW) })
+        val next = fakeMcp(consentScope = "note", approval = { _, callback -> asks++; callback(McpApproval.ALLOW) })
         val nextSignal = CancelSignal()
         val nextTool = next.desktop.tools(nextSignal, true, { it }, { true }).single { it.spec.name == "write_note" }
         val asksBefore = asks
@@ -448,8 +448,8 @@ if (process.argv.includes('--session')) session(); else oneShot();
         var wideAsks = 0
         var wideTitle = ""
         var wideMessage = ""
-        val wide = fakeMcp(consentScope = "note", approval = { title, text, callback ->
-            wideAsks++; wideTitle = title; wideMessage = text
+        val wide = fakeMcp(consentScope = "note", approval = { request, callback ->
+            wideAsks++; wideTitle = request.title; wideMessage = request.message
             callback(if (wideAsks == 1) McpApproval.ALLOW_TASK else McpApproval.ALLOW)
         })
         val wideSignal = CancelSignal()
@@ -469,7 +469,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         wide.desktop.closeTask(wideSignal)
         println("MCP_CONSENT_TRACE taskwide G01=Idle G03=Confirm G05=Idle G10=Execute G09=Idle G04=Irreversible G07=Idle G04=Irreversible G07=Idle G11=Cleared")
 
-        val denied = fakeMcp(consentScope = "note", approval = { _, _, callback -> callback(McpApproval.DENY) })
+        val denied = fakeMcp(consentScope = "note", approval = { _, callback -> callback(McpApproval.DENY) })
         val deniedSignal = CancelSignal()
         val deniedTools = denied.desktop.tools(deniedSignal, true, { it }, { true }).associateBy { it.spec.name }
         assertEquals("denied", assertThrows(ToolProblem::class.java) { deniedTools.getValue("write_note").execute("""{"note":"alpha"}""") }.code)
@@ -477,7 +477,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         denied.desktop.closeTask(deniedSignal)
         println("MCP_CONSENT_TRACE denied G01=Idle G03=Confirm G06=Denied")
 
-        val irreversible = fakeMcp(approval = { _, _, callback -> callback(McpApproval.DENY) })
+        val irreversible = fakeMcp(approval = { _, callback -> callback(McpApproval.DENY) })
         val irreversibleSignal = CancelSignal()
         val irreversibleTool = irreversible.desktop.tools(irreversibleSignal, true, { it }, { true }).single { it.spec.name == "delete_note" }
         assertEquals("denied", assertThrows(ToolProblem::class.java) { irreversibleTool.execute("""{"note":"alpha"}""") }.code)
@@ -517,8 +517,8 @@ if (process.argv.includes('--session')) session(); else oneShot();
         var message = ""
         var first = true
         var decision = McpApproval.ALLOW
-        val fake = fakeMcp(consentScope = "note", mayCommit = true, approval = { requestedTitle, requestedMessage, callback ->
-            asks++; title = requestedTitle; message = requestedMessage
+        val fake = fakeMcp(consentScope = "note", mayCommit = true, approval = { request, callback ->
+            asks++; title = request.title; message = request.message
             val choice = if (first) McpApproval.ALLOW_TASK.also { first = false } else decision
             callback(choice)
         })
@@ -566,8 +566,101 @@ if (process.argv.includes('--session')) session(); else oneShot();
         mcp.closeTask(signal)
     }
 
+    @Test fun mcpConfirmationAppearsInPendingListAndFirstAnswerWins() {
+        val task = com.mindtravel.reduction.runtime.api.host.ToolTask("t1", "整理会议记录")
+        var allowMcp: DesktopMcp? = null
+        var allowSeen: McpApprovalRequest? = null
+        var allowFirst = ""
+        val allow = fakeMcp(consentScope = "note", mayCommit = true, approval = { request, callback ->
+            allowSeen = request
+            val mcp = requireNotNull(allowMcp)
+            val pending = mcp.pendingConfirmations()
+            assertEquals(1, pending.length())
+            val item = pending.getJSONObject(0)
+            assertEquals("confirmation", item.getString("kind"))
+            assertEquals(request.id, item.getString("id"))
+            assertEquals("t1", item.getString("ticket_id"))
+            assertEquals("整理会议记录", item.getString("title"))
+            assertEquals("write_note", item.getString("tool"))
+            assertEquals("写入内容", item.getString("description"))
+            assertEquals("note", item.getString("scope_parameter"))
+            assertEquals("alpha", item.getString("scope_value"))
+            assertTrue(item.getBoolean("commits"))
+            assertEquals("approved", mcp.answerConfirmation(request.id, "allow").getString("outcome"))
+            assertEquals("handled", mcp.answerConfirmation(request.id, "deny").getString("outcome"))
+            assertEquals(0, mcp.pendingConfirmations().length())
+            callback(McpApproval.DENY)
+        })
+        allowMcp = allow.desktop
+        val allowSignal = CancelSignal()
+        val allowTool = allow.desktop.tools(allowSignal, true, { it }, { true }, task).single { it.spec.name == "write_note" }
+        allowFirst = allowTool.execute("""{"note":"alpha","commits":true}""")
+        assertTrue(allowFirst.startsWith("done:write_note"))
+        assertEquals(1, allow.log().count { it.optString("kind") == "query" })
+        assertTrue(requireNotNull(allowSeen).message.contains("任务：整理会议记录"))
+        assertTrue(requireNotNull(allowSeen).message.contains("同意范围：note=alpha"))
+        assertTrue(requireNotNull(allowSeen).message.contains("是否会提交：是"))
+        assertEquals("handled", allow.desktop.answerConfirmation(requireNotNull(allowSeen).id, "deny").getString("outcome"))
+        println("MCP_CONFIRM_TRACE allow CF01=Waiting CF02=Approved CF05=Approved")
+        allow.desktop.closeTask(allowSignal)
+
+        var denyMcp: DesktopMcp? = null
+        var denySeen: McpApprovalRequest? = null
+        val deny = fakeMcp(consentScope = "note", mayCommit = true, approval = { request, callback ->
+            denySeen = request
+            val mcp = requireNotNull(denyMcp)
+            assertEquals(1, mcp.pendingConfirmations().length())
+            callback(McpApproval.DENY)
+            assertEquals("handled", mcp.answerConfirmation(request.id, "allow").getString("outcome"))
+            assertEquals(0, mcp.pendingConfirmations().length())
+        })
+        denyMcp = deny.desktop
+        val denySignal = CancelSignal()
+        val denyTool = deny.desktop.tools(denySignal, true, { it }, { true }, task).single { it.spec.name == "write_note" }
+        val denied = assertThrows(ToolProblem::class.java) { denyTool.execute("""{"note":"beta","commits":true}""") }
+        assertEquals("denied", denied.code)
+        assertTrue(denied.message.orEmpty().contains("已停止 write_note"))
+        assertEquals(0, deny.log().count { it.optString("kind") == "query" })
+        assertEquals("handled", deny.desktop.answerConfirmation(requireNotNull(denySeen).id, "allow").getString("outcome"))
+        println("MCP_CONFIRM_TRACE deny CF01=Waiting CF03=Denied CF06=Denied")
+        deny.desktop.closeTask(denySignal)
+
+        val entered = java.util.concurrent.CountDownLatch(1)
+        var cancelledId = ""
+        var cancelMcp: DesktopMcp? = null
+        val cancelled = fakeMcp(consentScope = "note", mayCommit = true, approval = { request, _ ->
+            cancelledId = request.id
+            assertEquals(1, requireNotNull(cancelMcp).pendingConfirmations().length())
+            entered.countDown()
+        })
+        cancelMcp = cancelled.desktop
+        val cancelSignal = CancelSignal()
+        val cancelTool = cancelled.desktop.tools(cancelSignal, true, { it }, { true }, task).single { it.spec.name == "write_note" }
+        val running = java.util.concurrent.CompletableFuture.supplyAsync {
+            runCatching { cancelTool.execute("""{"note":"gamma","commits":true}""") }
+        }
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(cancelledId.isNotBlank())
+        cancelSignal.cancel()
+        val outcome = running.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertTrue(outcome.isFailure)
+        assertEquals(0, requireNotNull(cancelMcp).pendingConfirmations().length())
+        assertEquals("handled", cancelled.desktop.answerConfirmation(cancelledId, "allow").getString("outcome"))
+        assertEquals(0, cancelled.log().count { it.optString("kind") == "query" })
+        println("MCP_CONFIRM_TRACE cancel CF01=Waiting CF04=Withdrawn CF07=Withdrawn")
+        cancelled.desktop.closeTask(cancelSignal)
+
+        val expiring = fakeMcp(consentScope = "note", mayCommit = true, approvalTimeoutMillis = 50, approval = { _, _ -> })
+        val expiringSignal = CancelSignal()
+        val expiringTool = expiring.desktop.tools(expiringSignal, true, { it }, { true }, task).single { it.spec.name == "write_note" }
+        val expired = assertThrows(ToolProblem::class.java) { expiringTool.execute("""{"note":"delta","commits":true}""") }
+        assertEquals("expired", expired.code)
+        assertEquals(0, expiring.desktop.pendingConfirmations().length())
+        expiring.desktop.closeTask(expiringSignal)
+    }
+
     @Test fun mcpTaskReusesOneConnectionAndClosesItsTree() {
-        val fake = fakeMcp(approval = { _, _, callback -> callback(McpApproval.ALLOW) })
+        val fake = fakeMcp(approval = { _, callback -> callback(McpApproval.ALLOW) })
         val mcp = fake.desktop
         val signal = CancelSignal()
         val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
@@ -684,7 +777,7 @@ input.on('line', line => {
     }
 
     @Test fun mcpCancelCallsDeclaredCleanupBeforeClosingTheTree() {
-        val fake = fakeMcp(cleanupTool = "wrapup", approval = { _, _, callback -> callback(McpApproval.ALLOW) })
+        val fake = fakeMcp(cleanupTool = "wrapup", approval = { _, callback -> callback(McpApproval.ALLOW) })
         val mcp = fake.desktop
         val signal = CancelSignal()
         val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
@@ -702,7 +795,7 @@ input.on('line', line => {
         assertEquals(1, fake.log().count { it.optString("method") == "wrapup" && it.optString("kind") == "query" })
         println("MCP_CLEANUP_TRACE declared E01=Cancelled E02=Wrapped E04=Closed")
 
-        val plain = fakeMcp(approval = { _, _, callback -> callback(McpApproval.ALLOW) })
+        val plain = fakeMcp(approval = { _, callback -> callback(McpApproval.ALLOW) })
         val plainSignal = CancelSignal()
         val plainTool = plain.desktop.tools(plainSignal, true, { it }, { true }).single { it.spec.name == "write_note" }
         plainTool.execute("""{"note":"x"}""")

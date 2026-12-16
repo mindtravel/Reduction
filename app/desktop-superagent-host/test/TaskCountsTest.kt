@@ -11,6 +11,7 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +37,23 @@ class TaskCountsTest {
         val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
         val cards = CardRepository(store, File(data, "card-cache"))
         val settings = AppSettings()
+        var confirmations = JSONArray()
+        val confirmationAnswers = mutableListOf<Pair<String, String>>()
+        val taskTools = DesktopHostTools(
+            pendingConfirmations = { JSONArray(confirmations.toString()) },
+            answerConfirmation = { id, decision ->
+                confirmationAnswers += id to decision
+                if (decision == "allow" || decision == "deny") {
+                    val next = JSONArray()
+                    for (index in 0 until confirmations.length()) {
+                        val item = confirmations.getJSONObject(index)
+                        if (item.optString("id") != id) next.put(item)
+                    }
+                    confirmations = next
+                }
+                JSONObject().put("ok", true).put("outcome",
+                    if (decision == "allow") "approved" else if (decision == "deny") "denied" else "handled")
+            })
         val owner = DesktopSuperAgent(
             authority = DesktopHostAuthority({ settings }, Any(), TestDesktopPeerAuthority()),
             conversations = DesktopHostConversations(
@@ -47,6 +65,7 @@ class TaskCountsTest {
             diagnostics = DesktopHostDiagnostics(
                 DiagnosticLog(File(data, "diagnostics"), "folder-task-facts", freeSpace = { Long.MAX_VALUE }), {}),
             execution = DesktopHostExecution(platform(workspace)),
+            tools = taskTools,
         )
 
         /** The one global runtime's task store. */
@@ -111,6 +130,36 @@ class TaskCountsTest {
             ))
             assertEquals(listOf(1, 1, 1, 1), allCounts(fixture.owner.taskCounts("beta")))
             assertAgreesWithWorkspaces(fixture.owner)
+        }
+    }
+
+    @Test fun pendingConfirmationSharesTheWaitingListAndAnswerEntry() {
+        Fixture().use { fixture ->
+            fixture.ticketDatabase().createTicketDatabase(listOf(
+                """{"id":"q1","title":"任务问题","attention":{"question":"选哪一个？"},"assignments":[{"state":"pending"}]}"""
+            ))
+            fixture.confirmations.put(JSONObject()
+                .put("kind", "confirmation").put("id", "confirm-1").put("ticket_id", "t2")
+                .put("title", "整理会议记录").put("tool", "write_note").put("description", "写入内容")
+                .put("scope_parameter", "pid").put("scope_value", "4242").put("commits", true))
+            val row = fixture.owner.workspaces().getJSONArray("workspaces")
+                .let { rows -> (0 until rows.length()).map { rows.getJSONObject(it) } }
+                .single { it.getString("project") == "beta" }
+            assertEquals(2, row.getJSONObject("taskCounts").getInt("waiting"))
+            val waiting = row.getJSONArray("waiting")
+            assertEquals(2, waiting.length())
+            assertEquals("confirmation", waiting.getJSONObject(1).getString("kind"))
+            assertEquals("confirm-1", waiting.getJSONObject(1).getString("id"))
+            assertEquals("4242", waiting.getJSONObject(1).getString("scope_value"))
+            assertAgreesWithWorkspaces(fixture.owner)
+
+            val receipt = fixture.owner.answer(JSONObject().put("confirmation", "confirm-1").put("decision", "allow"), "", null)
+            assertEquals("approved", receipt.getString("outcome"))
+            assertEquals("confirm-1" to "allow", fixture.confirmationAnswers.single())
+            assertEquals(1, fixture.owner.workspaces().getJSONArray("workspaces")
+                .let { rows -> (0 until rows.length()).map { rows.getJSONObject(it) } }
+                .single { it.getString("project") == "beta" }
+                .getJSONObject("taskCounts").getInt("waiting"))
         }
     }
 

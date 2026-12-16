@@ -692,7 +692,16 @@ internal class DesktopSuperAgent(
      * from a UI cache, before any engine starts.
      */
     private fun registeredTaskFacts(registered: DesktopWorkspaceBinding): JSONObject =
-        manager.taskFacts(registered).also { checkBinding(registered) }
+        manager.taskFacts(registered).also { facts ->
+            val confirmations = tools.pendingConfirmations()
+            if (confirmations.length() > 0) {
+                val waiting = facts.getJSONArray("waiting")
+                for (index in 0 until confirmations.length()) waiting.put(confirmations.getJSONObject(index))
+                val counts = facts.getJSONObject("taskCounts")
+                counts.put("waiting", counts.getInt("waiting") + confirmations.length())
+            }
+            checkBinding(registered)
+        }
     override fun taskCounts(project: String): JSONObject =
         if (folderOnly(project)) JSONObject()
         else registeredTaskFacts(binding(project)).getJSONObject("taskCounts")
@@ -700,8 +709,15 @@ internal class DesktopSuperAgent(
     override fun questions(): JSONArray = JSONArray()
     override fun ask(project: String, turn: String, prompt: String, choices: List<String>, subjectContext: String): JSONObject =
         error("这个 Harness 不接收助手提问")
-    override fun answer(args: JSONObject, origin: String, authority: WorkspaceAuthorization?): JSONObject =
-        error("这个 Harness 没有待答问题")
+    override fun answer(args: JSONObject, origin: String, authority: WorkspaceAuthorization?): JSONObject {
+        require(args.keySet() == setOf("confirmation", "decision")) { "确认回答字段无效" }
+        val id = args.getString("confirmation")
+        val decision = args.getString("decision")
+        require(decision == "allow" || decision == "deny") { "确认结果只能是同意或拒绝" }
+        val result = tools.answerConfirmation(id, decision)
+        if (result.optString("outcome") != "handled") tools.tasksChanged()
+        return result
+    }
     override fun deliverQueuedAnswers() = Unit
     override fun pending(source: String) = JSONArray()
     override fun acknowledge(source: String, id: String, receipt: JSONObject?) = false

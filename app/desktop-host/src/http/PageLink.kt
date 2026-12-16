@@ -58,6 +58,8 @@ class PageLink(initialHistoryReader: () -> String = { "[]" }, private val queueC
         .put("id",binding.first).put("epoch",binding.second))
     fun askApproval(id: String, title: String, message: String) =
         send(JSONObject().put("signal","approval").put("id",id).put("title",title).put("message",message))
+    fun approvalResolved(id: String, outcome: String) =
+        send(JSONObject().put("signal","approvalResolved").put("id",id).put("outcome",outcome))
 
     private fun send(message: JSONObject) = synchronized(lock) { enqueue(message) }
 

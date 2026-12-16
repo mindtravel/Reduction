@@ -194,7 +194,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             val repository = DesktopWorkspaceRepository(platform, project, bound, { settings }, { grant }, cards, sources, listOf(state),
                 roots = roots)
             val factory = workspaceToolFactory(platform, { settings }, cards, CardFiles(platform, cards, File(state, "exports")), sources,
-                roots = roots) { _, _ -> }
+                roots = roots) { _, _, _ -> }
             return DesktopSuperAgentWorkspaceHost(
                 binding = binding,
                 authority = WorkspaceHostAuthority(

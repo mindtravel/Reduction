@@ -235,6 +235,8 @@ const gazeSelection = fields({
   signal:choice('gazeSelection'), id:text, epoch:text
 });
 const approval = fields({signal:choice('approval'), id:text, title:text, message:text});
+const approvalResolved = fields({signal:choice('approvalResolved'), id:text,
+  outcome:choice('approved','denied','cancelled','expired')});
 const streamIdentity: Decoder<string> = (value,path) => {
   const id = text(value,path);
   return id.trim() ? id : invalid(path,'a nonempty identity');
@@ -280,6 +282,7 @@ export function decodeDesktopSignal(value:unknown) {
     case 'audioStop': return audioStop(row,'audioStop');
     case 'gazeSelection': return gazeSelection(row,'gazeSelection');
     case 'approval': return approval(row,'approval');
+    case 'approvalResolved': return approvalResolved(row,'approvalResolved');
     case 'chatSnapshot': return decodeChatSnapshot(row);
     default: return invalid('desktop signal','a supported signal');
   }

@@ -58,7 +58,6 @@ import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessOwner
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.logging.diagnostics.Logs
-import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
@@ -96,10 +95,8 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import com.mindtravel.reduction.logging.audit.VoiceTrace
-import java.util.concurrent.atomic.AtomicLong
 import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory
@@ -125,7 +122,7 @@ class Desktop(
     val configDir: File,
     private val port: Int = DesktopDefaults.port,
     private val dataLock: DataDirectoryLock = DataDirectoryLock.acquire(data),
-) : ToolApprovalHost {
+) {
     private val company = DesktopRuntime.company
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
     private val personalWorkspace = DesktopBetaWorkspace(data)
@@ -165,9 +162,10 @@ class Desktop(
     }
     private val apiCredentialCipher by lazy { DesktopSettingsKey.locked(configDir.toPath(), DesktopSettingsKey::read) }
     private val integrationConfig = IntegrationConfig(File(configDir,"integrations.json"), { apiCredentialCipher.seal(it) }, { apiCredentialCipher.open(it) })
-    private val toolPlugins = ToolPlugins(configDir, DesktopMcp.windows(data, { company.workspaceSandbox() }) { title, message, callback ->
-        requestToolApproval(title, message) { allowed -> callback(if (allowed) McpApproval.ALLOW else McpApproval.DENY) }
-    },
+    private val toolPlugins = ToolPlugins(configDir, DesktopMcp.windows(data, { company.workspaceSandbox() },
+        approval = { request, _ -> page.askApproval(request.id, request.title, request.message) },
+        approvalResolved = { id, outcome -> page.approvalResolved(id, outcome) },
+        confirmationsChanged = { page.onTasksChanged() }),
         com.mindtravel.reduction.app.desktopcommon.host.DesktopSearch(integrationConfig) { settings.load() }) {
         val connection=integrationConfig.localApi("mika")
         com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint(connection.endpoint, connection.credential)
@@ -466,7 +464,9 @@ class Desktop(
                 }, { Logs.add(it) }, company,
                 integrationConfig, toolPlugins,
                 { page.onTasksChanged() },
-                memoTool = MemoTool(memos, page))
+                memoTool = MemoTool(memos, page),
+                pendingConfirmations = { toolPlugins.pendingConfirmations() },
+                answerConfirmation = { id, decision -> toolPlugins.answerConfirmation(id, decision) })
         },
         cardsThroughWorkspace = true,
         journal = personalLog,
@@ -674,9 +674,6 @@ class Desktop(
     private fun tidy(settings: AppSettings, spoken: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null): String =
         com.mindtravel.reduction.runtime.model.tidyDictation(routingGateway, settings, DICTATION, spoken, diagnostic)
 
-    private val approvals = ConcurrentHashMap<String, (Boolean) -> Unit>()
-    private val approvalIds = AtomicLong()
-
     init {
         page.historyReader = conversation::historyJson
         AgentActivity.onChange = { page.onAgentActivity(activity(5)) }
@@ -723,12 +720,6 @@ class Desktop(
         }
     }
 
-    override fun requestToolApproval(title: String, message: String, callback: (Boolean) -> Unit) {
-        val id = approvalIds.incrementAndGet().toString()
-        approvals[id] = callback
-        page.askApproval(id, title, message)
-    }
-
     // ── the web server ──────────────────────────────────────────────────────
 
 
@@ -769,7 +760,8 @@ class Desktop(
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
-            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = { workspacesOwner.currentOrNull()?.saveRoleModels(it) ?: error("当前工作区尚未启动") }, asrReady = ::asrReady,
+            answerApproval = { id, allowed -> toolPlugins.answerConfirmation(id, if (allowed) "allow" else "deny") },
+            firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = { workspacesOwner.currentOrNull()?.saveRoleModels(it) ?: error("当前工作区尚未启动") }, asrReady = ::asrReady,
             onPhonePaired = { pair -> relayTunnel?.allow(pair.phone, pair.relayCredential()) },
             onPhoneRemoved = { phone -> relayTunnel?.revoke(phone) }
         )
