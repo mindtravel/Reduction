@@ -12,11 +12,11 @@ Reduction 把运行数据放在一个数据目录里。旧版本留下的文件�
 | 升级前快照 | `personal-library-snapshots/` | LibrarySnapshots.beforeOpen | 是，恢复时读取 | 保留最近 3 份，由 LibrarySnapshots 自己轮转，本模块不清理 | 库 |
 | 安装回退检查点 | `personal-library-recovery/` | LibraryRecovery（安装器） | 是，安装和回退读取 | 安装结束后由安装器删除；失败候选保留供回退，本模块不清理 | 库 |
 | 迁移备份 | `*.before-*` | 历史迁移留下的备份，当前不再写入 | 否，无当前代码路径读取 | 每类保留最近 2 份，且最近 14 天内的都保留；更早的移入 `retired/`，30 天后删除 | 库 |
-| 转换前备份 | `backup-before-personal/` | 旧个人资料转换前留下的备份 | 仅检查存在性，防止缺少当前库时误建空库；不解析内容 | 同迁移备份：每类保留最近 2 份且不早于 14 天，其余移入 `retired/`，30 天后删除 | 库 |
+| 转换前备份 | `backup-before-personal/` | 旧个人资料转换前留下的备份 | 是，`OpenPersonalLibrary` 仅检查存在性，防止缺少当前库时误建空库；不解析内容 | 受保护，不清理：移走会让「旧个人资料存在时拒绝建空库」的护栏失效 | 库 |
 | 本机上下文检查点 | `chat_history.json.context` | HistoryRepository / ContextCheckpoint | 是，本机模型上下文 | 不自动清理 | 历史 |
 | 卡片历史 | `card-history.git/`、`card-history-empty/` | CardVersionStore | 是，卡片历史读写 | 另任务处理，本任务不清理 | 历史 |
 | 私有操作日志与录音 | `personal-log/` | PersonalLog | 是，用户私有日志 | 不自动清理；清空聊天记录只删除消息行 | 库 |
-| 诊断 | `diagnostics/` | DiagnosticLog（v1 历史只读，新记录写 v2） | 是，诊断查询与核验 | `v1` 原件不动；`v2/traces`、`v2/reports`、`v2/evidence` 按 trace 滚动：超过 14 天或总量超过 500 MB 时从最旧的 trace 开始移入 `retired/`，相关并无人引用的证据一并移入，30 天后删除；正在写的 trace 不碰 | 诊断 |
+| 诊断 | `diagnostics/v1/`、`diagnostics/v2/traces/`、`diagnostics/v2/reports/`、`diagnostics/v2/evidence/` | DiagnosticLog（v1 历史只读，新记录写 v2） | 是，诊断查询与核验 | `v1` 原件和 `v2/evidence` 不动；`v2/traces` 与同名 `v2/reports` 按目录时间滚动：超过 14 天或总量超过 500 MB 时从最旧的 trace 开始移入 `retired/`，30 天后删除；正在写的 trace 不碰；单次最多检查 500 个 trace，其余下次继续 | 诊断 |
 | 导出文件 | `exports/` | CardFileOperations / CardFiles | 是，用户成果 | 不自动删除；设置页显示占用并提供「打开文件夹」 | 导出 |
 | 导出暂存 | `.card-export-*` | CardFileOperations 导出期间的暂存目录 | 仅导出期间使用 | 导出结束后自行删除，本模块不碰 | 导出 |
 | 朗读缓存 | `tts_cache/` | TtsCache | 是，朗读缓存 | 自带上限 50 MB，超过时清到 40 MB；本模块不碰 | 库 |
@@ -24,15 +24,15 @@ Reduction 把运行数据放在一个数据目录里。旧版本留下的文件�
 | 卡片渲染缓存 | `.cards-render/` | CardRepository | 是，程序生成的视图缓存 | 随个人库重建，不自动清理 | 库 |
 | 任务账本与授权 | `native-runtime/workspace-bindings.sqlite3`、`native-runtime/ticket-grants.json`、`native-runtime/ticket-workspaces.json`、`native-runtime/superagent-beta/orchestrator.sqlite3`、`native-runtime/superagent-beta/orchestrator.sqlite3-wal`、`native-runtime/superagent-beta/orchestrator.sqlite3-shm` | DesktopSuperAgent / DesktopWorkspaces / 引擎 Store | 是，任务状态与授权 | 不自动清理 | 库 |
 | 工作区运行目录 | `native-runtime/superagent-beta/workspace/`、`native-runtime/superagent-beta/orchestrator-work/`、`native-runtime/superagent-beta/work-artifacts/`、`native-runtime/command-staging/` | 工作区运行时、主会话和命令暂存 | 是 | 不自动清理 | 任务工作目录 |
-| 任务工作目录 | `native-runtime/superagent-beta/work/*` | 任务执行目录（`ticketExecution`；包括 `ticket-*` 和 `<短名>-<编号>`） | 是，未结束任务与交付核对读取 | 任务结束满 7 天、最新交付里有卡片且卡片仍在卡库里时移入 `retired/`，30 天后删除；未交付、未结束、未登记或卡片已不在库里的目录保留，并在设置页标出保留数量 | 任务工作目录 |
+| 任务工作目录 | `native-runtime/superagent-beta/work/`（其中每个 `ticket-*`、`<短名>-<编号>` 目录） | 任务执行目录（`ticketExecution`） | 是，未结束任务与交付核对读取 | 任务结束满 7 天、最新交付里有卡片且卡片仍在卡库里时移入 `retired/`，30 天后删除；未交付、未结束、未登记或卡片已不在库里的目录保留，并在设置页标出保留数量；数据目录旁的新任务工作根（`<数据目录名>-work`）不在数据目录内，本模块绝不触碰 | 任务工作目录 |
 | 手机更新文件 | `updates/` | DesktopUpdateRoutes / 发布工具 | 是，手机读取更新 | 更新工具只保留最近两个版本；本模块不碰 | 库 |
 | 目录锁 | `.reduction-desktop.lock` | DataDirectoryLock | 是，单实例互斥 | 不自动清理 | 库 |
 | 清理状态与回执 | `.data-maintenance/` | DataDirectoryMaintenance | 是，读取第一次运行标记、上次清理时间和回执 | 不自动清理 | 库 |
-| 待删除 | `retired/` | DataDirectoryMaintenance | 是，清理时检查并删除过期批次 | 移入后保留 30 天再删除；第一次运行不删除任何内容 | 待删除 |
+| 待删除 | `retired/` | DataDirectoryMaintenance | 是，清理时检查并删除过期批次 | 每个批次带自己的 `.batch.json` 回执；移入满 30 天且之后成功清理过 2 次、跨 2 个不同自然日才删除；没有回执的批次不碰；第一次运行不删除任何内容 | 待删除 |
 | 旧任务与计划 | `agent-runs.json`、`agent-runs.json.events/`、`agent-workflow.json`、`review-question.json` | 旧版任务、计划与事件数据，当前不再写入 | 否，无当前代码路径读取 | 启动后移入 `retired/`，30 天后删除 | 历史 |
-| 旧聊天文件 | `chat_history.json`、`chat_history.json.cleared` | 旧版聊天 JSON，已迁入个人库 | 否，仅 `OpenPersonalLibrary` 检查存在性以阻止误建空库 | 启动后移入 `retired/`，30 天后删除 | 历史 |
+| 旧聊天文件 | `chat_history.json`、`chat_history.json.cleared` | 旧版聊天 JSON，已迁入个人库 | 是，`OpenPersonalLibrary` 仅检查存在性以阻止误建空库 | 受保护，不清理：移走会让「旧个人资料存在时拒绝建空库」的护栏失效 | 历史 |
 | 旧任务账本 | `harness.sqlite3`、`harness.sqlite3-wal`、`harness.sqlite3-shm` | 旧版任务账本，当前不再写入 | 否，无当前代码路径读取 | 启动后移入 `retired/`，30 天后删除 | 历史 |
-| 旧个人资料文件 | `cards/`、`memos.json`、`appearance.json` | 旧版个人资料文件，已迁入个人库 | 否，仅 `OpenPersonalLibrary` 检查存在性 | 启动后移入 `retired/`，30 天后删除 | 历史 |
+| 旧个人资料文件 | `cards/`、`memos.json`、`appearance.json` | 旧版个人资料文件，已迁入个人库 | 是，`OpenPersonalLibrary` 仅检查存在性以阻止误建空库 | 受保护，不清理：移走会让「旧个人资料存在时拒绝建空库」的护栏失效 | 历史 |
 | 旧回看与预览 | `review-recordings/`、`native-agent-runs/`、`.edge-chat-preview/`、`turn-replay/` | 旧版回看、运行记录和预览数据，当前不再写入 | 否，无当前代码路径读取 | 启动后移入 `retired/`，30 天后删除 | 历史 |
 | 运行日志 | `logs/`、`desktop.log` | 桌面启动脚本写入后端输出 | 否，供人查看 | 不自动清理 | 诊断 |
 | 未知 | 未在上表登记的文件或目录 | 未知 | 未知 | 不移动、不删除，清理时跳过；未计入六个占用分项 | — |
@@ -49,6 +49,9 @@ Reduction 把运行数据放在一个数据目录里。旧版本留下的文件�
 | `retired/` 删除期限 | 30 天 | 与旧版文件一致，第一次运行不执行删除 |
 | 诊断 trace 最长保留 | 14 天 | 一次草稿保存就可能生成一个 trace，两周足够回查近期问题 |
 | 诊断 trace 总量上限 | 500 MB | 单个 trace 通常很小，500 MB 能覆盖近期排障，同时把诊断目录限制在可预期大小；超出后从最旧的 trace 开始移入 `retired/` |
+| 待删除批次最少后续清理次数 | 2 次、跨 2 个不同自然日 | 防系统时钟前跳：只看日期会把刚移入的批次当成过期；批次自己的移入时间和之后的成功清理天数一起判断 |
+| 单次清理时间上限 | 2 秒 | 大量诊断 trace 时一次只做一部分，下次启动继续，不拖慢启动 |
+| 单次诊断 trace 检查上限 | 500 个 | 与时间上限一起兜底，最旧优先 |
 | 已结束任务工作目录保留 | 7 天 | 任务结束后可能马上追问或继续修改，一周后且交付卡片还在才清理 |
 
 ## 清理状态机
@@ -67,6 +70,8 @@ stateDiagram-v2
     Ready --> Ready: DC06 后续清理中途被杀死，重启后跳过已完成项并继续剩余项
     Ready --> Ready: DC07 根外路径、符号链接、使用中文件或未登记文件被跳过，原样保留
     Ready --> Ready: DC08 点「现在清理」与启动后后台清理走同一条清理通路
+    Fresh --> Fresh: DC09 个人库不健康（缺失、0 字节或正在恢复）时不执行任何清理，也不写状态或回执
+    Ready --> Ready: DC10 系统时钟前跳时，待删除批次按自己的移入回执和后续成功清理天数判断，不整批删除
 ```
 
 | 边 | 实际证据 |
@@ -79,12 +84,18 @@ stateDiagram-v2
 | DC06 | 已初始化的数据目录在清理中途被杀死后再次清理，已完成移动的项不重复移动，剩余项继续处理，最终回执和状态完整 |
 | DC07 | 指向数据目录外的任务目录、符号链接、持有文件锁的备份和未登记文件在清理后仍在原处，外部目标字节未变，回执只记跳过数量 |
 | DC08 | 设置页按钮调用与后台清理相同的清理入口，返回同结构回执并刷新数据占用和上次清理时间 |
+| DC09 | 库文件缺失或 0 字节、或 `personal-library-recovery/` 存在时，清理返回 `library_unhealthy`，任何登记项和旧个人资料都在原处，状态与回执未写入，`openPersonalLibrary` 仍拒绝建空库 |
+| DC10 | 时钟前跳 30 天以上时，刚移入的批次因 `.batch.json` 的移入时间和不足 2 个后续清理日仍保留；没有 `.batch.json` 的 `retired/` 目录也保留 |
 
 ## 安全边界
 
 - 只处理上表登记了规则的路径。未知文件和目录不移动、不删除。
 - 每项在操作前核对真实路径仍在数据目录之内，路径本身和上级目录都不是符号链接；递归移动、统计和删除都不跟随目录里的链接。
-- 正在打开的个人库、目录锁、正在写入的诊断 trace、活动任务工作目录和无法取得独占锁的普通文件不碰。
+- 个人库缺失、0 字节、正在恢复或完整性无法确认时，整次清理不运行。
+- 正在打开的个人库、目录锁、正在写入的诊断 trace、活动任务工作目录和无法取得独占锁的普通文件不碰；只读文件用共享锁探测，不会被永久当成「使用中」。
+- 任务或卡片信息只读 WAL 模式的库；不是 WAL 时视为不可读，任务工作目录一律保留。
 - `exports/` 不自动删除。设置页的「打开文件夹」只打开导出目录。
 - 每次清理追加一条回执到 `.data-maintenance/receipts.jsonl`，只记时间、是否第一次、类别、数量、字节和跳过原因，不含文件名或内容。状态写在 `.data-maintenance/state.json`。
-- 清理在启动完成后的低优先级后台线程执行，不在 `Desktop` 构造和页面首次绘制之前扫描目录；设置页按钮只是调用同一个入口。应用退出时后台线程在下一项前停下，未完成的清理下次启动重新扫描。
+- 清理在启动完成 10 秒后的低优先级后台线程执行，不在 `Desktop` 构造和页面首次绘制之前扫描目录；设置页按钮只是调用同一个入口。应用退出时后台线程在下一项前停下，未完成的清理下次启动重新扫描。
+- 单次清理有时间与数量上限，超出了下次继续；诊断只看目录时间和大小，不逐个解析 trace 内容。
+- 设置页的占用统计异步获取、30 秒缓存，不阻塞页面。

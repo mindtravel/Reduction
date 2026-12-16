@@ -2,7 +2,6 @@ package com.mindtravel.reduction.app.desktophost.host
 
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -29,7 +28,7 @@ private data class MaintenanceCounter(var count: Int = 0, var bytes: Long = 0)
 
 private data class MaintenanceWorkItem(val name: String, val eligible: Boolean, val reason: String)
 
-private data class MaintenanceWorkPlan(val items: List<MaintenanceWorkItem>, val outside: Int)
+private data class MaintenanceWorkPlan(val items: List<MaintenanceWorkItem>, val outside: Int, val notes: List<String>)
 
 private data class MaintenanceTicket(
     val id: String,
@@ -37,23 +36,22 @@ private data class MaintenanceTicket(
     val endedAt: Long?,
     val delivered: Boolean,
     val reason: String,
+    val cards: List<String>,
 )
 
 private data class MaintenanceTrace(
     val traceId: String,
     val directory: Path,
     val reportDirectory: Path?,
-    val bytes: Long,
     val newest: Long,
-    val hashes: Set<String>,
-    val active: Boolean,
 )
 
 /**
- * Automatic data-directory cleanup. The manifest in [DataDirectoryManifest] is the only list of
- * paths this class may touch. The first completed run only moves eligible entries to `retired/`;
- * later runs delete retired date folders older than the configured retention. Every run appends
- * one receipt with class, count and bytes only.
+ * Automatic data-directory cleanup. [DataDirectoryManifest] is the only list of paths this class
+ * may touch; every rule reads its roots from that table. The first completed run only moves
+ * eligible entries to `retired/<date>/` and writes a batch receipt there; later runs delete a
+ * batch only after its own receipt says it is old enough and enough later runs have happened.
+ * Every run appends one receipt with class, count and bytes only.
  */
 class DataDirectoryMaintenance(
     private val data: File,
@@ -61,6 +59,8 @@ class DataDirectoryMaintenance(
     private val clock: () -> Long = System::currentTimeMillis,
     private val activePaths: () -> Set<Path> = { emptySet() },
     private val activeTraceIds: () -> Set<String> = { emptySet() },
+    /** False when the personal library is missing, empty, being restored or otherwise unsafe. */
+    private val libraryHealthy: () -> Boolean = { true },
     private val onMoved: (String) -> Unit = {},
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
@@ -68,20 +68,31 @@ class DataDirectoryMaintenance(
     private val stateRelative = ".data-maintenance"
     private val stateFile = "state.json"
     private val receiptFile = "receipts.jsonl"
+    private val batchFile = ".batch.json"
+    private val usageCacheMillis = 30_000L
+    @Volatile private var cachedUsage: JSONObject? = null
+    @Volatile private var cachedUsageAt = 0L
 
     override fun close() {
         closed.set(true)
     }
 
-    /** Sizes and last cleanup time for Settings. Never throws for a missing or unreadable directory. */
+    /** Sizes and last cleanup time for Settings. Cached and budgeted so opening Settings never blocks. */
     fun usage(): JSONObject {
+        val cached = cachedUsage
+        if (cached != null && System.currentTimeMillis() - cachedUsageAt < usageCacheMillis) return cached
         val usage = JSONObject()
         for (group in DataUsageGroup.entries) usage.put(group.name.lowercase(), 0L)
         val root = runCatching { data.toPath().toRealPath() }.getOrNull()
-        if (root != null && Files.isDirectory(root, NOFOLLOW_LINKS)) {
+        val deadline = System.nanoTime() + 500_000_000L
+        if (root != null && !closed.get() && Files.isDirectory(root, NOFOLLOW_LINKS)) {
             runCatching {
                 Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+                    override fun preVisitDirectory(directory: Path, attributes: BasicFileAttributes): FileVisitResult =
+                        if (closed.get() || System.nanoTime() > deadline) FileVisitResult.TERMINATE else FileVisitResult.CONTINUE
+
                     override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
+                        if (closed.get() || System.nanoTime() > deadline) return FileVisitResult.TERMINATE
                         if (attributes.isRegularFile && !attributes.isSymbolicLink) {
                             val relative = root.relativize(file).joinToString("/") { it.toString() }
                             val group = DataDirectoryManifest.usageGroup(relative)
@@ -95,15 +106,22 @@ class DataDirectoryMaintenance(
             }
         }
         val state = readState(root) ?: JSONObject()
-        return JSONObject()
+        val result = JSONObject()
             .put("usage", usage)
             .put("lastCleanupAt", if (state.has("lastCleanupAt")) state.optLong("lastCleanupAt") else 0L)
             .put("retainedWork", JSONArray(retainedWork(root).map { JSONObject().put("name", it.first).put("reason", it.second) }))
+        cachedUsage = result
+        cachedUsageAt = System.currentTimeMillis()
+        return result
     }
 
     @Synchronized
     fun cleanup(): JSONObject {
         val now = clock()
+        if (closed.get()) return JSONObject().put("status", "closed").put("at", now)
+        // No cleanup at all while the personal library is missing, empty, restoring or otherwise
+        // not demonstrably healthy: moving old markers away would weaken its empty-library guard.
+        if (!libraryHealthy()) return JSONObject().put("status", "library_unhealthy").put("at", now)
         val root = data.toPath().toRealPath()
         val stateDirectory = ensureDirectory(root, stateRelative)
         val currentState = readState(root)
@@ -111,6 +129,8 @@ class DataDirectoryMaintenance(
         val actions = linkedMapOf<String, LinkedHashMap<String, MaintenanceCounter>>()
         val skipped = linkedMapOf<String, MaintenanceCounter>()
         val retainedWork = ArrayList<Pair<String, String>>()
+        val deadline = System.nanoTime() + policy.runBudgetMillis * 1_000_000L
+        fun outOfTime() = closed.get() || System.nanoTime() > deadline
 
         fun action(category: String, name: String, bytes: Long) {
             val bucket = actions.getOrPut(category) { linkedMapOf() }
@@ -125,7 +145,7 @@ class DataDirectoryMaintenance(
             counter.count += count
         }
 
-        fun retire(candidate: Path, category: String, checkLocks: Boolean = true): Boolean {
+        fun retire(candidate: Path, category: String): Boolean {
             if (closed.get()) return false
             val verified = safeExisting(root, candidate)
             if (verified == null) {
@@ -133,7 +153,7 @@ class DataDirectoryMaintenance(
                 return false
             }
             if (!Files.exists(verified, NOFOLLOW_LINKS)) return false
-            if (inUse(root, verified, checkLocks)) {
+            if (inUse(root, verified)) {
                 skip(category, "in_use")
                 return false
             }
@@ -152,29 +172,31 @@ class DataDirectoryMaintenance(
             return true
         }
 
-        fun retireRelative(relative: String, category: String, checkLocks: Boolean = true): Boolean {
+        fun retireRelative(relative: String, category: String): Boolean {
             val candidate = safeCandidate(root, relative) ?: run {
                 skip(category, "outside_or_symlink")
                 return false
             }
             if (!Files.exists(candidate, NOFOLLOW_LINKS)) return false
-            return retire(candidate, category, checkLocks)
+            return retire(candidate, category)
         }
 
-        if (!closed.get() && stateDirectory == null) return cleanupResult(now, firstRun, actions, skipped, retainedWork)
+        if (stateDirectory == null) return cleanupResult(now, firstRun, actions, skipped, retainedWork)
 
         // Old versions' files: verified not read by current production paths; move, never delete here.
         for (entry in DataDirectoryManifest.entries.filter { it.policy == DataDirectoryPolicy.LEGACY }) {
             for (relative in entry.paths) {
-                if (closed.get()) break
+                if (outOfTime()) break
                 retireRelative(relative, "legacy")
             }
         }
 
         // Migration backups: keep the newest N per class and everything younger than the minimum age.
-        if (!closed.get()) {
+        for (entry in DataDirectoryManifest.entries.filter { it.policy == DataDirectoryPolicy.MIGRATION_BACKUP }) {
+            if (outOfTime()) break
+            val pattern = entry.paths.first()
             val backups = root.toFile().listFiles().orEmpty()
-                .filter { it.name.contains(".before-") }
+                .filter { DataDirectoryManifest.matches(pattern, it.name) }
                 .mapNotNull { file ->
                     val path = file.toPath()
                     val attributes = runCatching { Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS) }.getOrNull()
@@ -188,7 +210,7 @@ class DataDirectoryMaintenance(
             for ((_, group) in backups.groupBy { it.third.substringBefore(".before-") }) {
                 val ordered = group.sortedByDescending { it.second }
                 for ((index, item) in ordered.withIndex()) {
-                    if (closed.get()) break
+                    if (outOfTime()) break
                     val fresh = now - item.second < policy.migrationMinDays.toLong() * dayMillis
                     if (index < policy.migrationKeepCount || fresh) continue
                     retire(item.first, "migration-backup")
@@ -196,54 +218,40 @@ class DataDirectoryMaintenance(
             }
         }
 
-        if (!closed.get()) {
-            cleanupDiagnostics(root, now, ::action, ::skip, ::retire)
+        if (!outOfTime()) {
+            cleanupDiagnostics(root, now, ::action, ::skip, ::retire, deadline)
             if (closed.get()) return cleanupResult(now, firstRun, actions, skipped, retainedWork)
+        } else {
+            skip("diagnostics-trace", "budget")
         }
 
-        if (!closed.get()) {
+        if (!outOfTime()) {
             val plan = workPlan(root, now)
             retainedWork += plan.items.filter { !it.eligible }.map { it.name to it.reason }
             if (plan.outside > 0) skip("task-work", "outside", plan.outside)
-            val workRoot = safeCandidate(root, "native-runtime/superagent-beta/work")
+            plan.notes.forEach { skip("task-work", it) }
+            val workRoot = safeCandidate(root, DataDirectoryManifest.directoryPath(DataDirectoryManifest.entry("task-work")))
             if (workRoot != null) {
                 for (item in plan.items) {
-                    if (closed.get()) break
+                    if (outOfTime()) break
                     if (!item.eligible) continue
                     val candidate = workRoot.resolve(item.name)
                     if (!retire(candidate, "task-work")) {
-                        // If retirement was refused, keep the reason visible in the retained list.
                         if (!retainedWork.any { it.first == item.name }) retainedWork += item.name to "retained"
                     }
                 }
             }
+        } else {
+            skip("task-work", "budget")
         }
 
-        // Purge old retired date folders only after the first completed run.
+        // Purge old retired batches only after the first completed run, from the batch's own receipt.
         if (!closed.get() && !firstRun) {
-            val retiredRoot = safeCandidate(root, "retired")
-            if (retiredRoot != null && Files.isDirectory(retiredRoot, NOFOLLOW_LINKS) && !Files.isSymbolicLink(retiredRoot)) {
-                val today = LocalDate.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault())
-                val cutoff = today.minusDays(policy.retiredPurgeDays.toLong())
-                val batchDirectories = runCatching { Files.newDirectoryStream(retiredRoot).use { it.toList() } }.getOrDefault(emptyList())
-                    .sortedBy { it.fileName.toString() }
-                for (batch in batchDirectories) {
-                    if (closed.get()) break
-                    if (!Files.isDirectory(batch, NOFOLLOW_LINKS) || Files.isSymbolicLink(batch)) continue
-                    val date = try { LocalDate.parse(batch.fileName.toString()) } catch (_: DateTimeParseException) { continue }
-                    if (!date.isBefore(cutoff)) continue
-                    if (inUse(root, batch, true)) {
-                        skip("retired", "in_use")
-                        continue
-                    }
-                    val bytes = sizeOf(batch)
-                    val deleted = runCatching { deleteTree(batch) }.isSuccess
-                    if (deleted) action("retired", "deleted", bytes) else skip("retired", "delete_failed")
-                }
-            }
+            purgeRetired(root, now, currentState, ::action, ::skip)
         }
 
         if (closed.get()) return cleanupResult(now, firstRun, actions, skipped, retainedWork)
+        val runDays = runDays(currentState, now)
         val receiptId = UUID.randomUUID().toString()
         val receipt = JSONObject()
             .put("schema", 1)
@@ -253,8 +261,48 @@ class DataDirectoryMaintenance(
             .put("actions", actionsArray(actions))
             .put("skipped", skippedArray(skipped))
         appendReceipt(root, receipt)
-        writeState(root, JSONObject().put("schema", 1).put("initialized", true).put("lastCleanupAt", now).put("lastReceipt", receiptId))
+        writeState(root, JSONObject().put("schema", 1).put("initialized", true).put("lastCleanupAt", now)
+            .put("lastReceipt", receiptId).put("runDays", JSONArray(runDays)))
+        cachedUsage = null
         return cleanupResult(now, firstRun, actions, skipped, retainedWork).put("receipt", receipt)
+    }
+
+    private fun purgeRetired(
+        root: Path,
+        now: Long,
+        state: JSONObject?,
+        action: (String, String, Long) -> Unit,
+        skip: (String, String, Int) -> Unit,
+    ) {
+        val retiredRoot = safeCandidate(root, "retired") ?: return
+        if (!Files.isDirectory(retiredRoot, NOFOLLOW_LINKS) || Files.isSymbolicLink(retiredRoot)) return
+        val recordedDays = runDays(state, now).filter { it < today(now) }.toSet()
+        val batches = runCatching { Files.newDirectoryStream(retiredRoot).use { it.toList() } }.getOrDefault(emptyList())
+            .sortedBy { it.fileName.toString() }
+        for (batch in batches) {
+            if (closed.get()) break
+            if (!Files.isDirectory(batch, NOFOLLOW_LINKS) || Files.isSymbolicLink(batch)) continue
+            // Only batches this module created carry a receipt; anything else is left alone.
+            val receipt = batch.resolve(batchFile)
+            if (!Files.isRegularFile(receipt, NOFOLLOW_LINKS) || Files.isSymbolicLink(receipt)) {
+                skip("retired", "no_receipt", 1)
+                continue
+            }
+            val data = runCatching { JSONObject(Files.readString(receipt, Charsets.UTF_8)) }.getOrNull()
+            val movedAt = data?.optLong("movedAt", 0L) ?: 0L
+            if (movedAt <= 0L || now < movedAt) continue
+            if (now - movedAt < policy.retiredPurgeDays.toLong() * dayMillis) continue
+            val movedDay = today(movedAt)
+            val laterRuns = recordedDays.count { it > movedDay }
+            if (laterRuns < policy.retiredMinRuns) continue
+            if (inUse(root, batch)) {
+                skip("retired", "in_use", 1)
+                continue
+            }
+            val bytes = sizeOf(batch)
+            val deleted = runCatching { deleteTree(batch) }.isSuccess
+            if (deleted) action("retired", "deleted", bytes) else skip("retired", "delete_failed", 1)
+        }
     }
 
     private fun cleanupDiagnostics(
@@ -262,104 +310,88 @@ class DataDirectoryMaintenance(
         now: Long,
         action: (String, String, Long) -> Unit,
         skip: (String, String, Int) -> Unit,
-        retire: (Path, String, Boolean) -> Boolean,
+        retire: (Path, String) -> Boolean,
+        deadline: Long,
     ) {
-        val v2 = safeCandidate(root, "diagnostics/v2") ?: return
-        if (!Files.isDirectory(v2, NOFOLLOW_LINKS) || Files.isSymbolicLink(v2)) return
-        val tracesRoot = safeCandidate(root, "diagnostics/v2/traces") ?: return
+        val entry = DataDirectoryManifest.entry("diagnostics")
+        val tracesRelative = entry.paths.firstOrNull { it.endsWith("v2/traces/") } ?: return
+        val reportsRelative = entry.paths.firstOrNull { it.endsWith("v2/reports/") }
+        val tracesRoot = safeCandidate(root, tracesRelative.dropLast(1)) ?: return
         if (!Files.isDirectory(tracesRoot, NOFOLLOW_LINKS) || Files.isSymbolicLink(tracesRoot)) return
-        val reportsRoot = safeCandidate(root, "diagnostics/v2/reports")
-        val evidenceRoot = safeCandidate(root, "diagnostics/v2/evidence")
+        val reportsRoot = reportsRelative?.let { safeCandidate(root, it.dropLast(1)) }
         val activeIds = activeTraceIds()
         val active = activePaths().map { it.toAbsolutePath().normalize() }.toSet()
         val traceDirectories = runCatching { Files.newDirectoryStream(tracesRoot).use { it.toList() } }.getOrDefault(emptyList())
             .filter { Files.isDirectory(it, NOFOLLOW_LINKS) && !Files.isSymbolicLink(it) }
         if (traceDirectories.isEmpty()) return
+        // Roll by directory time; never parse trace content. Oldest first, so one run continues where
+        // the last stopped and a 10,000-directory directory stays inside the per-run budget.
+        val sorted = traceDirectories.mapNotNull { directory ->
+            runCatching { Files.getLastModifiedTime(directory, NOFOLLOW_LINKS).toMillis() }.getOrNull()
+                ?.let { directory to it }
+        }.sortedBy { it.second }
+        val inspected = sorted.take(policy.diagnosticEntryBudget)
+        if (sorted.size > inspected.size) skip("diagnostics-trace", "budget", sorted.size - inspected.size)
         val traces = ArrayList<MaintenanceTrace>()
-        for (directory in traceDirectories) {
+        for ((directory, attributeTime) in inspected) {
+            if (closed.get() || System.nanoTime() > deadline) break
+            val newest = newestModified(directory)
             val traceId = directory.fileName.toString()
             val reportDirectory = reportsRoot?.resolve(traceId)?.takeIf { Files.isDirectory(it, NOFOLLOW_LINKS) && !Files.isSymbolicLink(it) }
-            val hashes = LinkedHashSet<String>()
-            collectEvidenceHashes(directory, hashes)
-            if (reportDirectory != null) collectEvidenceHashes(reportDirectory, hashes)
-            val bytes = sizeOf(directory) + (reportDirectory?.let(::sizeOf) ?: 0L)
-            val newest = newestModified(directory, reportDirectory)
             val isActive = traceId in activeIds || active.any { directory == it || directory.startsWith(it) || it.startsWith(directory) }
-            traces += MaintenanceTrace(traceId, directory, reportDirectory, bytes, newest, hashes, isActive)
+            if (isActive) {
+                skip("diagnostics-trace", "active", 1)
+                continue
+            }
+            traces += MaintenanceTrace(traceId, directory, reportDirectory, newest)
         }
-        val activeCount = traces.count { it.active }
-        if (activeCount > 0) skip("diagnostics-trace", "active", activeCount)
-        val maxAgeCutoff = now - policy.diagnosticsMaxDays.toLong() * dayMillis
+        traces.sortBy { it.newest }
+        val cutoff = now - policy.diagnosticsMaxDays.toLong() * dayMillis
         val selected = LinkedHashSet<String>()
-        val countByHash = HashMap<String, Int>()
-        for (trace in traces) for (hash in trace.hashes) countByHash[hash] = (countByHash[hash] ?: 0) + 1
-        var total = traces.sumOf { it.bytes } + (evidenceRoot?.let(::sizeOf) ?: 0L)
-        val eligible = traces.filter { !it.active }.sortedBy { it.newest }
-        fun select(trace: MaintenanceTrace) {
-            if (!selected.add(trace.traceId)) return
-            total -= trace.bytes
-            for (hash in trace.hashes) {
-                val remaining = (countByHash[hash] ?: 0) - 1
-                countByHash[hash] = remaining
-                if (remaining == 0 && evidenceRoot != null) {
-                    val evidence = evidenceRoot.resolve(hash.take(2)).resolve(hash)
-                    if (Files.isRegularFile(evidence, NOFOLLOW_LINKS) && !Files.isSymbolicLink(evidence) &&
-                        runCatching { Files.getLastModifiedTime(evidence, NOFOLLOW_LINKS).toMillis() }.getOrDefault(now) < now - 60_000L) {
-                        total -= sizeOf(evidence)
-                    }
-                }
+        for (trace in traces) if (trace.newest < cutoff) selected += trace.traceId
+        if (selected.size < traces.size) {
+            var total = 0L
+            for (trace in traces) {
+                if (System.nanoTime() > deadline) break
+                total += sizeOf(trace.directory) + (trace.reportDirectory?.let(::sizeOf) ?: 0L)
+            }
+            for (trace in traces) {
+                if (System.nanoTime() > deadline) break
+                if (total <= policy.diagnosticsMaxBytes) break
+                if (!selected.add(trace.traceId)) continue
+                total -= sizeOf(trace.directory) + (trace.reportDirectory?.let(::sizeOf) ?: 0L)
             }
         }
-        for (trace in eligible) if (trace.newest < maxAgeCutoff) select(trace)
-        for (trace in eligible) {
-            if (total <= policy.diagnosticsMaxBytes) break
-            if (trace.traceId !in selected) select(trace)
-        }
-        val allSelected = eligible.filter { it.traceId in selected }
-        for (trace in allSelected) {
-            if (closed.get()) return
-            val traceDirectory = trace.directory
-            if (Files.exists(traceDirectory, NOFOLLOW_LINKS)) retire(traceDirectory, "diagnostics-trace", false)
-            trace.reportDirectory?.let { report ->
-                if (!closed.get() && Files.exists(report, NOFOLLOW_LINKS)) retire(report, "diagnostics-report", false)
-            }
-        }
-        // Retire evidence only when it belonged to a selected trace, is no longer referenced by any
-        // surviving trace, and is not freshly written.
-        val referencedBySurviving = HashSet<String>()
         for (trace in traces) {
-            if (trace.traceId in selected) continue
-            referencedBySurviving += trace.hashes
-        }
-        val selectedHashes = allSelected.flatMap { it.hashes }.toSet()
-        if (evidenceRoot != null && Files.isDirectory(evidenceRoot, NOFOLLOW_LINKS) && !Files.isSymbolicLink(evidenceRoot)) {
-            for (hash in selectedHashes) {
-                if (closed.get()) break
-                if (hash in referencedBySurviving) continue
-                val evidence = evidenceRoot.resolve(hash.take(2)).resolve(hash)
-                if (!Files.isRegularFile(evidence, NOFOLLOW_LINKS) || Files.isSymbolicLink(evidence)) continue
-                val modified = runCatching { Files.getLastModifiedTime(evidence, NOFOLLOW_LINKS).toMillis() }.getOrNull() ?: now
-                if (modified >= now - 60_000L) continue
-                retire(evidence, "diagnostics-evidence", false)
+            if (closed.get()) return
+            if (trace.traceId !in selected) continue
+            if (Files.exists(trace.directory, NOFOLLOW_LINKS)) retire(trace.directory, "diagnostics-trace")
+            trace.reportDirectory?.let { report ->
+                if (!closed.get() && Files.exists(report, NOFOLLOW_LINKS)) retire(report, "diagnostics-report")
             }
         }
     }
 
     private fun workPlan(root: Path, now: Long): MaintenanceWorkPlan {
-        val workRoot = safeCandidate(root, "native-runtime/superagent-beta/work")
-        val tickets = readTickets(root)
+        val workRoot = safeCandidate(root, DataDirectoryManifest.directoryPath(DataDirectoryManifest.entry("task-work")))
+        val database = safeCandidate(root, DataDirectoryManifest.entry("native-runtime-ledger").paths
+            .first { it.endsWith("orchestrator.sqlite3") })
+        val tickets = database?.let { readTickets(root, it) }
+            ?: return MaintenanceWorkPlan(emptyList(), 0, listOf("ledger_unreadable"))
         val outside = tickets.count { record ->
             val directory = record.directory ?: return@count false
             workRoot == null || !directory.startsWith(workRoot)
         }
         if (workRoot == null || !Files.isDirectory(workRoot, NOFOLLOW_LINKS) || Files.isSymbolicLink(workRoot)) {
-            return MaintenanceWorkPlan(emptyList(), outside)
+            return MaintenanceWorkPlan(emptyList(), outside, emptyList())
         }
         val directories = runCatching { Files.newDirectoryStream(workRoot).use { it.toList() } }.getOrDefault(emptyList())
             .filter { Files.isDirectory(it, NOFOLLOW_LINKS) && !Files.isSymbolicLink(it) }
             .sortedBy { it.fileName.toString() }
-        if (directories.isEmpty()) return MaintenanceWorkPlan(emptyList(), outside)
-        val liveCards = readLiveCardIds(root)
+        if (directories.isEmpty()) return MaintenanceWorkPlan(emptyList(), outside, emptyList())
+        // Card liveness through the same read-only WAL view the main process holds; a rollback-journal
+        // library could block the user's save, so it is treated as unknown and nothing is cleaned.
+        val liveCards = readLiveCardIds(root) ?: return MaintenanceWorkPlan(emptyList(), outside, listOf("library_unreadable"))
         val byDirectory = tickets.filter { it.directory != null }.groupBy { it.directory!!.toAbsolutePath().normalize() }
         val cutoff = now - policy.taskWorkDays.toLong() * dayMillis
         val items = directories.map { directory ->
@@ -376,7 +408,7 @@ class DataDirectoryMaintenance(
             if (cards.isEmpty() || cards.any { it !in liveCards }) return@map MaintenanceWorkItem(name, false, "card_missing")
             MaintenanceWorkItem(name, true, "")
         }
-        return MaintenanceWorkPlan(items, outside)
+        return MaintenanceWorkPlan(items, outside, emptyList())
     }
 
     private fun retainedWork(root: Path?): List<Pair<String, String>> {
@@ -393,12 +425,12 @@ class DataDirectoryMaintenance(
         val cards: List<String>,
     )
 
-    private fun readTickets(root: Path): List<TicketRecord> {
-        val database = root.resolve("native-runtime/superagent-beta/orchestrator.sqlite3")
+    private fun readTickets(root: Path, database: Path): List<TicketRecord>? {
         if (!Files.isRegularFile(database, NOFOLLOW_LINKS)) return emptyList()
         return runCatching {
             DriverManager.getConnection("jdbc:sqlite:" + database.toUri().toASCIIString() + "?mode=ro").use { connection ->
                 connection.createStatement().use { it.execute("PRAGMA busy_timeout=2000") }
+                if (!isWal(connection)) return@use null
                 val tables = HashSet<String>()
                 connection.createStatement().use { statement ->
                     statement.executeQuery("SELECT name FROM sqlite_master WHERE type='table'").use { rows ->
@@ -482,7 +514,7 @@ class DataDirectoryMaintenance(
                 }
                 records
             }
-        }.getOrDefault(emptyList())
+        }.getOrNull()
     }
 
     private fun latestReadyReport(ticket: JSONObject): JSONObject? {
@@ -494,12 +526,14 @@ class DataDirectoryMaintenance(
         return null
     }
 
-    private fun readLiveCardIds(root: Path): Set<String> {
-        val database = root.resolve("personal.sqlite3")
-        if (!Files.isRegularFile(database, NOFOLLOW_LINKS) || Files.size(database) == 0L) return emptySet()
+    /** Card ids for the liveness check, or null when the library cannot be read without risk. */
+    private fun readLiveCardIds(root: Path): Set<String>? {
+        val database = safeCandidate(root, DataDirectoryManifest.entry("library-core").paths.first()) ?: return null
+        if (!Files.isRegularFile(database, NOFOLLOW_LINKS) || Files.size(database) == 0L) return null
         return runCatching {
             DriverManager.getConnection("jdbc:sqlite:" + database.toUri().toASCIIString() + "?mode=ro").use { connection ->
                 connection.createStatement().use { it.execute("PRAGMA busy_timeout=2000") }
+                if (!isWal(connection)) return@use null
                 val ids = HashSet<String>()
                 connection.createStatement().use { statement ->
                     statement.executeQuery("SELECT id FROM records WHERE kind='card' AND deleted=0").use { rows ->
@@ -508,65 +542,34 @@ class DataDirectoryMaintenance(
                 }
                 ids
             }
-        }.getOrDefault(emptySet())
+        }.getOrNull()
     }
 
-    private fun collectEvidenceHashes(directory: Path, hashes: MutableSet<String>) {
-        if (!Files.isDirectory(directory, NOFOLLOW_LINKS) || Files.isSymbolicLink(directory)) return
+    private fun isWal(connection: java.sql.Connection): Boolean =
+        connection.createStatement().use { statement ->
+            statement.executeQuery("PRAGMA journal_mode").use { rows -> rows.next() && rows.getString(1).equals("wal", true) }
+        }
+
+    /**
+     * Newest file time under a trace directory. Stat only; trace content is never parsed. The
+     * directory's own time is used only when it holds no files, because creating a directory does
+     * not make an old trace fresh.
+     */
+    private fun newestModified(directory: Path): Long {
+        var newest = 0L
+        var sawFile = false
         runCatching {
             Files.walkFileTree(directory, object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
-                    if (!attributes.isRegularFile || attributes.isSymbolicLink) return FileVisitResult.CONTINUE
-                    val name = file.fileName.toString()
-                    if (name.endsWith(".jsonl")) {
-                        runCatching {
-                            file.toFile().useLines { lines ->
-                                lines.forEach { line ->
-                                    val parsed = runCatching { JSONObject(line) }.getOrNull()
-                                    if (parsed != null) collectHashes(parsed, hashes)
-                                }
-                            }
-                        }
-                    } else if (name.endsWith(".json")) {
-                        val parsed = runCatching { JSONTokener(Files.readString(file, Charsets.UTF_8)).nextValue() }.getOrNull()
-                        collectHashes(parsed, hashes)
+                    if (!attributes.isSymbolicLink) {
+                        sawFile = true
+                        newest = maxOf(newest, attributes.lastModifiedTime().toMillis())
                     }
                     return FileVisitResult.CONTINUE
                 }
 
                 override fun visitFileFailed(file: Path, error: java.io.IOException): FileVisitResult = FileVisitResult.CONTINUE
             })
-        }
-    }
-
-    private fun collectHashes(value: Any?, hashes: MutableSet<String>) {
-        when (value) {
-            is JSONObject -> for (key in value.keys()) {
-                val child = value.opt(key)
-                if (key == "sha256" && child is String && child.length == 64) hashes += child else collectHashes(child, hashes)
-            }
-            is JSONArray -> for (index in 0 until value.length()) collectHashes(value.opt(index), hashes)
-        }
-    }
-
-    private fun newestModified(directory: Path, report: Path?): Long {
-        var newest = 0L
-        var sawFile = false
-        for (root in listOfNotNull(directory, report)) {
-            if (!Files.isDirectory(root, NOFOLLOW_LINKS) || Files.isSymbolicLink(root)) continue
-            runCatching {
-                Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
-                    override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
-                        if (!attributes.isSymbolicLink) {
-                            sawFile = true
-                            newest = maxOf(newest, attributes.lastModifiedTime().toMillis())
-                        }
-                        return FileVisitResult.CONTINUE
-                    }
-
-                    override fun visitFileFailed(file: Path, error: java.io.IOException): FileVisitResult = FileVisitResult.CONTINUE
-                })
-            }
         }
         if (sawFile) return newest
         return runCatching { Files.getLastModifiedTime(directory, NOFOLLOW_LINKS).toMillis() }.getOrDefault(0L)
@@ -604,6 +607,18 @@ class DataDirectoryMaintenance(
         return result
     }
 
+    private fun today(millis: Long): String =
+        LocalDate.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).toString()
+
+    private fun runDays(state: JSONObject?, now: Long): List<String> {
+        val days = linkedSetOf<String>()
+        state?.optJSONArray("runDays")?.let { array ->
+            for (index in 0 until array.length()) array.optString(index).takeIf { it.isNotBlank() }?.let(days::add)
+        }
+        days += today(now)
+        return days.toList().takeLast(10)
+    }
+
     private fun readState(root: Path?): JSONObject? {
         if (root == null) return null
         val file = safeCandidate(root, "$stateRelative/$stateFile") ?: return null
@@ -626,10 +641,13 @@ class DataDirectoryMaintenance(
     }
 
     private fun appendReceipt(root: Path, receipt: JSONObject) {
-        ensureDirectory(root, stateRelative) ?: return
+        val directory = ensureDirectory(root, stateRelative) ?: return
         val target = safeCandidate(root, "$stateRelative/$receiptFile") ?: return
         if (Files.isSymbolicLink(target)) return
         runCatching {
+            if (Files.isRegularFile(target, NOFOLLOW_LINKS) && Files.size(target) > 256L * 1024L) {
+                Files.move(target, directory.resolve("receipts.1.jsonl"), REPLACE_EXISTING)
+            }
             FileChannel.open(target, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND).use { channel ->
                 channel.lock().use {
                     val bytes = (receipt.toString() + "\n").toByteArray(Charsets.UTF_8)
@@ -683,7 +701,15 @@ class DataDirectoryMaintenance(
     }
 
     private fun retiredDestination(root: Path, category: String, name: String, now: Long): Path? {
-        val date = LocalDate.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault()).toString()
+        val date = today(now)
+        val batch = ensureDirectory(root, "retired/$date") ?: return null
+        val batchReceipt = safeCandidate(root, "retired/$date/$batchFile") ?: return null
+        if (!Files.exists(batchReceipt, NOFOLLOW_LINKS)) {
+            // A date folder without our receipt was not created by this module; never adopt it.
+            if (runCatching { Files.newDirectoryStream(batch).use { it.iterator().hasNext() } }.getOrDefault(true)) return null
+            runCatching { Files.writeString(batchReceipt, JSONObject().put("schema", 1).put("movedAt", now).toString(), Charsets.UTF_8) }
+                .onFailure { return null }
+        }
         val directory = ensureDirectory(root, "retired/$date/$category") ?: return null
         var candidate = directory.resolve(name)
         var suffix = 1
@@ -723,11 +749,11 @@ class DataDirectoryMaintenance(
     private fun sizeOf(path: Path): Long {
         if (!Files.exists(path, NOFOLLOW_LINKS)) return 0L
         if (Files.isSymbolicLink(path)) return 0L
-        var total = 0L
         val attributes = runCatching { Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS) }.getOrNull()
             ?: return 0L
         if (attributes.isRegularFile) return attributes.size()
         if (!attributes.isDirectory) return 0L
+        var total = 0L
         runCatching {
             Files.walkFileTree(path, object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
@@ -741,12 +767,11 @@ class DataDirectoryMaintenance(
         return total
     }
 
-    private fun inUse(root: Path, candidate: Path, checkLocks: Boolean): Boolean {
+    private fun inUse(root: Path, candidate: Path): Boolean {
         val active = activePaths().map { it.toAbsolutePath().normalize() }.toSet()
         if (active.any { it == candidate || candidate.startsWith(it) || it.startsWith(candidate) }) return true
         val attributes = runCatching { Files.readAttributes(candidate, BasicFileAttributes::class.java, NOFOLLOW_LINKS) }.getOrNull()
             ?: return true
-        if (!checkLocks) return false
         if (attributes.isRegularFile) return !canLock(candidate)
         if (!attributes.isDirectory) return false
         var locked = false
@@ -770,10 +795,24 @@ class DataDirectoryMaintenance(
         return locked
     }
 
+    /**
+     * A file is free when this process can take an exclusive lock on it. Read-only files (restored
+     * from backup media or a memory card) cannot be opened for writing; they are probed with a
+     * shared lock on a read channel instead, so they are not treated as permanently in use.
+     */
     private fun canLock(path: Path): Boolean {
-        return try {
+        try {
             FileChannel.open(path, StandardOpenOption.WRITE, NOFOLLOW_LINKS).use { channel ->
-                val lock: FileLock? = try { channel.tryLock() } catch (_: OverlappingFileLockException) { null }
+                return exclusiveProbe(channel)
+            }
+        } catch (_: java.nio.file.AccessDeniedException) {
+            // Fall through to the read-only probe below.
+        } catch (_: Exception) {
+            return false
+        }
+        return try {
+            FileChannel.open(path, StandardOpenOption.READ, NOFOLLOW_LINKS).use { channel ->
+                val lock = try { channel.tryLock(0L, Long.MAX_VALUE, true) } catch (_: OverlappingFileLockException) { null }
                 if (lock == null) false else {
                     runCatching { lock.release() }
                     true
@@ -782,5 +821,12 @@ class DataDirectoryMaintenance(
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun exclusiveProbe(channel: FileChannel): Boolean {
+        val lock: FileLock? = try { channel.tryLock() } catch (_: OverlappingFileLockException) { null }
+        if (lock == null) return false
+        runCatching { lock.release() }
+        return true
     }
 }

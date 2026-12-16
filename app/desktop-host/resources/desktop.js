@@ -28,7 +28,7 @@
   // Sending a message must not hold the page while the host saves the turn and answers: the
   // user keeps typing and scrolling, and the same answer decides E07/E08 or E10/E11.
   // Render acknowledgements likewise wait for the host without blocking the page.
-  const asynchronous = new Set(['submitText', 'submitVoice', 'submitPictures', 'acknowledgeChatRender', 'cleanupDataNow']);
+  const asynchronous = new Set(['submitText', 'submitVoice', 'submitPictures', 'acknowledgeChatRender', 'cleanupDataNow', 'dataUsage']);
   async function requestAsync(method, args) {
     const response = await fetch('/bridge/' + method, { method: 'POST',
       headers: { 'X-Reduction': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(args) });

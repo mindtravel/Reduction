@@ -35,9 +35,15 @@ data class DataDirectoryMaintenancePolicy(
     val migrationKeepCount: Int = 2,
     val migrationMinDays: Int = 14,
     val retiredPurgeDays: Int = 30,
+    /** A retired batch also needs this many successful runs on distinct days after it was moved. */
+    val retiredMinRuns: Int = 2,
     val diagnosticsMaxDays: Int = 14,
     val diagnosticsMaxBytes: Long = 500L * 1024 * 1024,
     val taskWorkDays: Int = 7,
+    /** One cleanup run stops after this long and resumes next run. */
+    val runBudgetMillis: Long = 2_000L,
+    /** One cleanup run inspects at most this many diagnostic trace directories. */
+    val diagnosticEntryBudget: Int = 500,
 )
 
 /** The single manifest table; docs/data/storage/data-directory.md repeats the same rows and defaults. */
@@ -85,10 +91,10 @@ object DataDirectoryManifest {
             "backup-before-personal",
             listOf("backup-before-personal/"),
             "旧个人资料转换前留下的备份",
-            "仅检查存在性，防止缺少当前库时误建空库；不解析内容",
-            "同迁移备份：每类保留最近 2 份且不早于 14 天，其余移入 retired/，30 天后删除",
+            "是，OpenPersonalLibrary 仅检查存在性，防止缺少当前库时误建空库；不解析内容",
+            "受保护，不清理：移走会让「旧个人资料存在时拒绝建空库」的护栏失效",
             DataUsageGroup.LIBRARY,
-            DataDirectoryPolicy.MIGRATION_BACKUP,
+            DataDirectoryPolicy.KEEP,
         ),
         DataDirectoryManifestEntry(
             "chat-context",
@@ -119,10 +125,10 @@ object DataDirectoryManifest {
         ),
         DataDirectoryManifestEntry(
             "diagnostics",
-            listOf("diagnostics/"),
+            listOf("diagnostics/v1/", "diagnostics/v2/traces/", "diagnostics/v2/reports/", "diagnostics/v2/evidence/"),
             "DiagnosticLog（v1 历史只读，新记录写 v2）",
             "是，诊断查询与核验",
-            "v1 原件不动；v2/traces、v2/reports、v2/evidence 按 trace 滚动：超过 14 天或总量超过 500 MB 时从最旧的 trace 开始移入 retired/，相关并无人引用的证据一并移入，30 天后删除；正在写的 trace 不碰",
+            "v1 原件不动；v2/traces 与同名 v2/reports 按 trace 滚动：超过 14 天或总量超过 500 MB 时从最旧的 trace 开始移入 retired/，30 天后删除；正在写的 trace 不碰；v2/evidence 可能仍被保留的 trace 引用，不自动清理",
             DataUsageGroup.DIAGNOSTICS,
             DataDirectoryPolicy.DIAGNOSTICS,
         ),
@@ -208,10 +214,10 @@ object DataDirectoryManifest {
         ),
         DataDirectoryManifestEntry(
             "task-work",
-            listOf("native-runtime/superagent-beta/work/*"),
+            listOf("native-runtime/superagent-beta/work/"),
             "任务执行目录（ticketExecution；包括 ticket-* 和 <短名>-<编号>）",
             "是，未结束任务与交付核对读取",
-            "任务结束满 7 天、最新交付里有卡片且卡片仍在卡库里时移入 retired/，30 天后删除；未交付、未结束、未登记或卡片已不在库里的目录保留，并在设置页标出保留数量",
+            "任务结束满 7 天、最新交付里有卡片且卡片仍在卡库里时移入 retired/，30 天后删除；未交付、未结束、未登记或卡片已不在库里的目录保留，并在设置页标出保留数量；数据目录旁的新任务工作根（<数据目录名>-work）不在数据目录内，本模块绝不触碰",
             DataUsageGroup.WORK,
             DataDirectoryPolicy.TASK_WORK,
         ),
@@ -264,10 +270,10 @@ object DataDirectoryManifest {
             "legacy-chat",
             listOf("chat_history.json", "chat_history.json.cleared"),
             "旧版聊天 JSON，已迁入个人库",
-            "否，仅 OpenPersonalLibrary 检查存在性以阻止误建空库",
-            "启动后移入 retired/，30 天后删除",
+            "是，OpenPersonalLibrary 仅检查存在性以阻止误建空库",
+            "受保护，不清理：移走会让「旧个人资料存在时拒绝建空库」的护栏失效",
             DataUsageGroup.HISTORY,
-            DataDirectoryPolicy.LEGACY,
+            DataDirectoryPolicy.KEEP,
         ),
         DataDirectoryManifestEntry(
             "legacy-ledger",
@@ -282,10 +288,10 @@ object DataDirectoryManifest {
             "legacy-personal",
             listOf("cards/", "memos.json", "appearance.json"),
             "旧版个人资料文件，已迁入个人库",
-            "否，仅 OpenPersonalLibrary 检查存在性",
-            "启动后移入 retired/，30 天后删除",
+            "是，OpenPersonalLibrary 仅检查存在性以阻止误建空库",
+            "受保护，不清理：移走会让「旧个人资料存在时拒绝建空库」的护栏失效",
             DataUsageGroup.HISTORY,
-            DataDirectoryPolicy.LEGACY,
+            DataDirectoryPolicy.KEEP,
         ),
         DataDirectoryManifestEntry(
             "legacy-review",
@@ -339,6 +345,12 @@ object DataDirectoryManifest {
         }
         return path == rule
     }
+
+    fun entry(id: String): DataDirectoryManifestEntry = entries.first { it.id == id }
+
+    /** The directory a manifest path names; a trailing slash marks a directory rather than a file. */
+    fun directoryPath(entry: DataDirectoryManifestEntry): String =
+        entry.paths.first().let { if (it.endsWith("/")) it.dropLast(1) else it }
 
     fun usageGroup(relative: String): DataUsageGroup? {
         for (entry in entries) {

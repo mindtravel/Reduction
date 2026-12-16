@@ -141,6 +141,8 @@ class Desktop(
         relayTunnel?.start()
         if (maintenanceThread == null) {
             maintenanceThread = Thread({
+                // Let the first screen settle; this is a startup delay, not a state poll.
+                runCatching { Thread.sleep(10_000L) }
                 runCatching { DesktopStartupTiming.measure("dataMaintenance") { dataMaintenance.cleanup() } }
                     .onFailure { Logs.add("数据清理失败：" + (it.message ?: it.javaClass.simpleName)) }
             }, "reduction-data-maintenance").apply {
@@ -237,12 +239,17 @@ class Desktop(
     private val page: PageLink = PageLink(playingId = { speech.playingId })
     private val dataMaintenance = DataDirectoryMaintenance(data,
         activePaths = {
-            listOf(
-                ".reduction-desktop.lock", "personal.sqlite3", "personal.sqlite3-wal", "personal.sqlite3-shm",
-                "personal.sqlite3-journal", "chat_history.json.context"
-            ).map { File(data, it).toPath().toAbsolutePath().normalize() }.toSet()
+            listOf("library-core", "directory-lock", "chat-context", "personal-log", "library-snapshots", "library-recovery")
+                .flatMap { DataDirectoryManifest.entry(it).paths }
+                .map { File(data, it.trimEnd('/')).toPath().toAbsolutePath().normalize() }.toSet()
         },
-        activeTraceIds = { diagnosticLog.activeTraceIds() })
+        activeTraceIds = { diagnosticLog.activeTraceIds() },
+        // The library was opened successfully before this object exists. A pending recovery folder or a
+        // missing/empty database means no cleanup at all, so the empty-library guard keeps its evidence.
+        libraryHealthy = {
+            File(data, DataDirectoryManifest.entry("library-core").paths.first()).let { it.isFile && it.length() > 0L } &&
+                !File(data, DataDirectoryManifest.entry("library-recovery").paths.first().trimEnd('/')).exists()
+        })
     private val diagnosticLog = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
         build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
         recoveryExecutor = java.util.concurrent.Executor { task ->

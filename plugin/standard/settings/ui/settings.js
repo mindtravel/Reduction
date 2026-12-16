@@ -409,10 +409,9 @@ function renderDataUsage(snapshot) {
 }
 function refreshDataUsage() {
   if (!desktopFolders) return;
-  try {
-    const raw = callBridge('dataUsage');
-    if (typeof raw === 'string' && raw) renderDataUsage(JSON.parse(raw));
-  } catch (_) {}
+  callBridgeAsync('dataUsage')
+    .then(raw => { if (typeof raw === 'string' && raw) renderDataUsage(JSON.parse(raw)); })
+    .catch(() => {});
 }
 const cleanupDataButton = document.getElementById('cleanupDataNow');
 if (cleanupDataButton) cleanupDataButton.addEventListener('click', async () => {

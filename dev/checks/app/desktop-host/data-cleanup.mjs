@@ -13,12 +13,14 @@ const labels = {
   DC06: '后续清理中途被杀死，重启后跳过已完成项并继续剩余项',
   DC07: '根外路径、符号链接、使用中文件或未登记文件被跳过，原样保留',
   DC08: '点「现在清理」与启动后后台清理走同一条清理通路',
+  DC09: '个人库不健康（缺失、0 字节或正在恢复）时不执行任何清理，也不写状态或回执',
+  DC10: '系统时钟前跳时，待删除批次按自己的移入回执和后续成功清理天数判断，不整批删除',
 };
 const {machine} = await readDocumentedMachine(new URL('../../../../docs/data/storage/data-directory.md', import.meta.url), {
   section: '清理状态机', labels,
 });
 const traces = JSON.parse(await readFile(evidence, 'utf8'));
-assert(Array.isArray(traces) && traces.length >= 8, 'Missing cleanup state traces');
+assert(Array.isArray(traces) && traces.length >= 10, 'Missing cleanup state traces');
 for (const trace of traces) machine.verifyTrace(trace);
 const covered = machine.verifyCoverage(traces);
 assert.deepEqual([...covered].sort(), Object.keys(labels).sort(), 'Covered cleanup transitions');
