@@ -357,7 +357,6 @@ try {
         revision = [string]$snapshot.revision
         content = $editedContent
         purpose = 'regression'
-        path = $path
     }
     $saved = ConvertFrom-Json -InputObject ([string](Invoke-BridgeResult 'submitCardWrite' (StringArgs (ConvertTo-Json -InputObject $save -Compress))))
     $editedDocument = [string](Invoke-BridgeResult 'readCard' (StringArgs $cardId))
