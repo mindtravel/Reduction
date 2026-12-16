@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -33,6 +36,19 @@ class HostFailureDetailTest {
         assertEquals("first", HostFailure.readableDetail("  first \t\n second\nthird"))
         assertEquals("first line with spaces", HostFailure.readableDetail("  first \t line with   spaces  "))
         assertEquals("fatal: failed 空格", HostFailure.readableDetail("fatal: failed \t 空格"))
+    }
+
+    @Test fun diagnosticsKeepTheFullRedactedDetailRatherThanTheShortDisplay() {
+        val key = "sk-diagnostic-secret-key"
+        val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi("https://fixture.invalid/v1", "model", key)))
+        val roles = RoleModels(profile, profile, profile)
+        val diagnostics = WorkspaceModelDiagnostics({ roles }, { _, _, _ -> })
+        val detail = "fatal: " + "很长的说明 ".repeat(40) + "\nstack frame two\nleaked " + key
+        val value = diagnostics.failureDetail(HostFailureException(HostFailure.launch(detail)))
+        assertTrue("full first line must stay longer than display limit", value.length > 160)
+        assertTrue(value.contains("stack frame two"))
+        assertFalse(value.contains(key))
+        assertEquals(1, value.split("stack frame two").size - 1)
     }
 
     @Test fun modelAndStoppedDetailLinesAreShownWithoutRepeatingPlainReason() {

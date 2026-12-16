@@ -9,27 +9,47 @@ import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** One redaction registry shared by diagnostics, conversation lines and stored task failure messages. */
+class ModelSecrets {
+    private val values = ConcurrentHashMap.newKeySet<String>()
+
+    fun add(value: String) {
+        value.takeIf(String::isNotBlank)?.let(values::add)
+    }
+
+    fun addRoles(roles: () -> RoleModels) {
+        runCatching { roles() }.getOrNull()?.let { current ->
+            listOf(current.assistant, current.worker).flatMap { it.apis.values }
+                .map { it.key }.filter(String::isNotBlank).forEach(values::add)
+        }
+    }
+
+    fun redact(text: String): String =
+        (listOf("") + values.sortedByDescending(String::length)).fold(text) { current, secret ->
+            TurnReplay.Redactor(secret).safe(current) as String
+        }
+}
+
 internal class WorkspaceModelDiagnostics(
     private val roles: () -> RoleModels,
-    private val observation: (SessionInfo?, String, JSONObject) -> Unit
+    private val observation: (SessionInfo?, String, JSONObject) -> Unit,
+    private val secrets: ModelSecrets = ModelSecrets()
 ) {
-    private val modelSecrets = ConcurrentHashMap.newKeySet<String>()
-
     fun register(apiKey: String, context: DiagnosticSpan) {
-        apiKey.takeIf(String::isNotBlank)?.let(modelSecrets::add)
+        secrets.add(apiKey)
         context.registerSecrets(apiKey)
     }
 
+    fun redact(text: String): String {
+        secrets.addRoles(roles)
+        return secrets.redact(text)
+    }
+
     fun failureDetail(failure: Throwable): String {
-        runCatching { roles() }.getOrNull()?.let { roles ->
-            listOf(roles.assistant, roles.worker).flatMap { it.apis.values }
-                .map { it.key }.filter(String::isNotBlank).forEach(modelSecrets::add)
-        }
-        val detail = (failure as? HostFailureException)?.failure?.display
+        secrets.addRoles(roles)
+        val detail = (failure as? HostFailureException)?.failure?.detail
             ?: failure.message ?: failure.javaClass.simpleName
-        return (listOf("") + modelSecrets.sortedByDescending(String::length)).fold(detail) { text, secret ->
-            TurnReplay.Redactor(secret).safe(text) as String
-        }
+        return secrets.redact(detail)
     }
 
     fun modelRequest(info:SessionInfo,input:ModelInput) {

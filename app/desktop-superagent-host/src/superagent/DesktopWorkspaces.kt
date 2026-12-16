@@ -217,9 +217,10 @@ class DesktopWorkspaces(
             val code=failure.optString("code")
             val message=failure.optString("user_message")
             val detail=failure.optString("detail")
+            val display = failure.optString("message").ifEmpty { HostFailure(code, message, detail).display }
             card.put("failure",JSONObject().put("code",code)
                 .put("user_message",message)
-                .put("message",HostFailure(code,message,detail).display)
+                .put("message",display)
                 .put("detail_read","ticket/${ticket.id}/failure-detail"))
         }
         if(panel) {

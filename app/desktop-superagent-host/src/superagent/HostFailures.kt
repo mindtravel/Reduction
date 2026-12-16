@@ -56,8 +56,8 @@ data class HostFailure(val code: String, val userMessage: String, val detail: St
 }
 
 /** The worker turn fails with the host's sentence rather than an English stack-like string. */
-class HostFailureException(val failure: HostFailure, cause: Throwable? = null) :
-    RuntimeException(failure.display, cause)
+class HostFailureException(val failure: HostFailure, cause: Throwable? = null, message: String = failure.display) :
+    RuntimeException(message, cause)
 
 /**
  * Turns host facts into one stored cause per ticket and one direct conversation line. The full
@@ -68,11 +68,12 @@ class HostFailures(
     private val announce: (String) -> Unit = {},
     /** A stop has no master turn to replace; the host states it as its own conversation line. */
     private val notice: (String) -> Unit = {},
+    private val sanitize: (String) -> String = { it },
 ) {
     fun fail(runtime: WorkspaceRuntime, ticketId: String, failure: HostFailure, cause: Throwable? = null): Throwable {
         record(runtime, ticketId, failure)
-        announce(failure.sentence)
-        return HostFailureException(failure, cause)
+        announce(sanitize(failure.sentence))
+        return HostFailureException(failure, cause, sanitize(failure.display))
     }
 
     /**
@@ -85,18 +86,19 @@ class HostFailures(
         val host = HostFailure.model(detail, reason)
         record(runtime, ticketId, host)
         val transient = transientFailure(failure)
-        if (!transient) announce(host.sentence)
+        if (!transient) announce(sanitize(host.sentence))
+        val display = sanitize(host.display)
         return when {
-            failure is HttpStatusException -> HttpStatusException(failure.status, host.display)
-            transient -> NetworkException(host.display, failure)
-            else -> HostFailureException(host, failure)
+            failure is HttpStatusException -> HttpStatusException(failure.status, display)
+            transient -> NetworkException(display, failure)
+            else -> HostFailureException(host, failure, display)
         }
     }
 
     fun stopped(runtime: WorkspaceRuntime, ticketId: String, detail: String) {
         val host = HostFailure.stopped(detail)
         record(runtime, ticketId, host)
-        notice(host.sentence)
+        notice(sanitize(host.sentence))
     }
 
     private fun record(runtime: WorkspaceRuntime, ticketId: String, failure: HostFailure) {
@@ -104,7 +106,8 @@ class HostFailures(
         val assignment = runCatching { runtime.store.tickets.get(ticketId)?.assignments?.lastOrNull()?.id }.getOrNull()
         runCatching {
             runtime.store.set(key(ticketId), JSONObject().put("code", failure.code)
-                .put("user_message", failure.userMessage).put("detail", failure.detail).put("at", at)
+                .put("user_message", failure.userMessage).put("detail", failure.detail)
+                .put("message", sanitize(failure.display)).put("at", at)
                 .also { if (assignment != null) it.put("assignment", assignment) })
         }
         runCatching {

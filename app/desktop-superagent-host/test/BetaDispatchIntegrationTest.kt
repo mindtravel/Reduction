@@ -1815,7 +1815,7 @@ class BetaDispatchIntegrationTest {
 
     @Test fun modelFailureReachesTheConversationWithItsOwnCause() {
         fixture("model-failure").use { h ->
-            h.gateway.workerFailure = IllegalStateException("provider exploded with a stack-like detail")
+            h.gateway.workerFailure = IllegalStateException("provider exploded with a stack-like detail; key fixture-key")
             h.submit("帮我整理卡片")
             h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
             h.gateway.workerGate.countDown()
@@ -1828,6 +1828,12 @@ class BetaDispatchIntegrationTest {
             }
             val line = h.assistantRows().first { it.getString("content").contains("模型请求失败") }
             assertTrue("the model failure detail line is shown: " + line.getString("content"), line.getString("content").contains("provider exploded with a stack-like detail"))
+            assertFalse("the conversation line leaked the provider key: " + line.getString("content"),
+                line.getString("content").contains("fixture-key"))
+            val rows = h.taskRows()
+            val row = (0 until rows.length()).map(rows::getJSONObject).first { it.has("failure") }
+            assertFalse("the projected failure message leaked the provider key",
+                row.getJSONObject("failure").getString("message").contains("fixture-key"))
         }
     }
 
