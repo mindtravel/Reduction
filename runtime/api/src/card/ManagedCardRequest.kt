@@ -23,7 +23,7 @@ data class ManagedCardRequest(val action: String, val reference: String, val fro
             if (action == "card.move") require(to != null) { "移动需要目标完整卡名" }
             val reference = if (args.has("card")) args.getString("card") else ""
             val revision = if (action == "card.restore") null else op.getString("revision").also {
-                require(reference.isNotBlank() && it.matches(Regex("[0-9a-f]{64}"))) { "先读取源卡的 id 和 lifecycleRevision" }
+                require(reference.isNotBlank() && it.matches(Regex("[0-9a-f]{64}"))) { "先读取源卡的 id 和读卡得到的 revision" }
             }
             val trash = if (action == "card.restore") op.getString("trashId").also { require(it.isNotBlank()) } else null
             return ManagedCardRequest(action, reference, path("from"), to, revision, trash)

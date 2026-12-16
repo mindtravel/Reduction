@@ -65,11 +65,14 @@ class CardBridge(
     fun cardEditorSnapshot(cardId: String): String = cards.cardEditorSnapshot(cardId)
     fun submitCardWrite(request: String): String = cards.submitCardWrite(request).also { result ->
         when (org.json.JSONObject(result).optString("status")) {
-            "created", "saved", "saved-move-rejected" -> journal?.action("card.save")
+            "created", "saved" -> journal?.action("card.save")
             "moved" -> journal?.action("card.move")
             "deleted" -> journal?.action("card.delete")
             "restored" -> journal?.action("card.restore")
         }
+    }
+    fun renameCard(request: String): String = cards.renameCard(request).also { result ->
+        if (org.json.JSONObject(result).optString("status") == "renamed") journal?.action("card.rename")
     }
     fun undoCard(request: String): String = cards.undoCard(request).also { result ->
         if (org.json.JSONObject(result).optString("status") == "saved") journal?.action("card.undo")

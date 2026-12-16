@@ -119,7 +119,7 @@ class OverlayCardEditorTest {
             val before = f.revision()
             editor.update("浮窗旧版本上的编辑")
             when (change) {
-                "move" -> assertTrue(f.cards.rename(f.id, "新目录/笔记"))
+                "move" -> assertEquals("renamed", f.cards.rename(f.id, "新目录/笔记").status)
                 "attachment" -> f.cards.attach(f.id, "原件.txt", "text/plain", ByteArrayInputStream("原件内容".toByteArray()))
                 "purpose" -> assertTrue(f.cards.save("原目录/笔记", "原文", "新用途"))
                 else -> { f.externalWrite("临时新正文"); f.externalWrite("原文") }

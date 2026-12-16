@@ -11,7 +11,7 @@ import com.google.gson.JsonPrimitive
 internal object CardWriteContract {
     private data class FieldRule(val type: String, val required: Boolean, val nullable: Boolean, val requiredKinds: Set<String>)
     private data class ResultRule(val kind: String, val actions: Set<String>?, val retainDraft: Boolean)
-    private val actions = setOf("create", "save", "move", "delete", "restore")
+    private val actions = setOf("create", "save", "move", "delete", "restore", "rename")
     private const val discriminator = "status"
     private const val invalid = "unconfirmed"
     private const val additionalProperties = true
@@ -26,7 +26,7 @@ internal object CardWriteContract {
     private val results = mapOf(
         "created" to ResultRule("success", setOf("create"), false),
         "saved" to ResultRule("success", setOf("save"), false),
-        "saved-move-rejected" to ResultRule("success", setOf("save"), true),
+        "renamed" to ResultRule("success", setOf("rename"), false),
         "moved" to ResultRule("success", setOf("move"), false),
         "deleted" to ResultRule("success", setOf("delete"), false),
         "restored" to ResultRule("success", setOf("restore"), false),
@@ -36,7 +36,8 @@ internal object CardWriteContract {
         "operation_conflict" to ResultRule("rejected", null, false),
         "not_found" to ResultRule("rejected", null, false),
         "invalid" to ResultRule("rejected", null, false),
-        "limit" to ResultRule("rejected", null, false)
+        "limit" to ResultRule("rejected", null, false),
+        "forbidden" to ResultRule("rejected", null, false)
     )
 
     fun validate(value: Any?, action: String? = null): Boolean {

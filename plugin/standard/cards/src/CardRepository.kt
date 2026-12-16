@@ -51,7 +51,23 @@ class CardRepository(
 
     data class Info(val id: String, val name: String, val purpose: String, val chars: Int, val updatedAt: Long, val label: String? = null)
     data class OpenedCard(override val name: String, override val text: String) : ArticleDocument
-    data class ReadSnapshot(val info: Info, val text: String)
+    data class ReadSnapshot(val info: Info, val text: String, val revision: String)
+    data class RenameResult(
+        val status: String, val cardId: String? = null, val from: String? = null, val to: String? = null,
+        val revision: String? = null, val reason: String? = null,
+        val existingCardId: String? = null, val existingPath: String? = null, val renamedTo: String? = null
+    ) {
+        fun toJson(): JSONObject = JSONObject().put("status", status).apply {
+            cardId?.let { put("cardId", it) }
+            from?.let { put("from", it) }
+            to?.let { put("to", it) }
+            revision?.let { put("revision", it) }
+            reason?.let { put("reason", it) }
+            existingCardId?.let { put("existingCardId", it) }
+            existingPath?.let { put("existingPath", it) }
+            renamedTo?.let { put("renamedTo", it) }
+        }
+    }
     private data class Generated(val info: Info, val body: String)
     private val generated = java.util.concurrent.ConcurrentHashMap<String, Generated>()
     @Volatile var onChange: (String) -> Unit = {}
@@ -101,6 +117,23 @@ class CardRepository(
     fun idOf(reference: String): CardId = requireNotNull(resolve(reference)) { "卡片不存在" }.id
     override fun pathOf(reference: String): String = generated[reference]?.info?.name ?: resolve(reference)?.path ?: reference
     override fun isProgramCard(reference: String) = reference == TASK_LEDGER_ID || generated.containsKey(reference)
+    /** The current name when [reference] is a name this card had before a rename or move. */
+    fun renamedPathOf(reference: String): String? = runCatching {
+        val key = cleanName(reference) ?: return@runCatching null
+        store.transaction {
+            val known = meta("card-link:path:" + key)?.takeIf { it.isNotBlank() }
+            if (known != null) {
+                val current = runCatching { CardId(known) }.getOrNull()?.let(::card)?.path
+                if (current != null && current != key) return@transaction current
+            }
+            val matches = cards().filter { card ->
+                historicalCardPaths(card.id).any { old ->
+                    old == key || ('/' !in key && old.substringAfterLast('/') == key)
+                }
+            }
+            matches.singleOrNull()?.path?.takeIf { it != key }
+        }
+    }.getOrNull()
     override fun exportId(reference: String): String = if (isProgramCard(reference)) reference else idOf(reference).value
     override fun agentEditable(reference: String, creatingDraft: Boolean) =
         WorkflowPromptCards.requireAgentEditable(pathOf(reference), creatingDraft)
@@ -140,10 +173,11 @@ class CardRepository(
         }
     }
     /** Reads the name and body from one card version after discovery selected a stable ID. */
-    fun readSnapshot(id: String): ReadSnapshot? = generated[id]?.let { ReadSnapshot(it.info, it.body) }
+    fun readSnapshot(id: String): ReadSnapshot? = generated[id]?.let { ReadSnapshot(it.info, it.body, generatedRevision(it.body)) }
         ?: store.transaction {
             card(CardId(id))?.let { card ->
-                ReadSnapshot(Info(card.id.value, card.path, card.purpose, card.document.length, card.updatedAt), card.document)
+                ReadSnapshot(Info(card.id.value, card.path, card.purpose, card.document.length, card.updatedAt),
+                    card.document, card.lifecycleRevision())
             }
         }
     fun directoryJson(): String = JSONArray(list().map { card ->
@@ -294,9 +328,9 @@ class CardRepository(
 
     private fun undoKey(cardId: String) = "card-undo:" + cardId
 
-    /** Record what an assistant reply changed; edits in the same reply fold into one undo. */
+    /** Record what an assistant reply changed, including a rename; changes in one reply fold into one undo. */
     fun recordAssistantUndo(before: Card, after: Card, reply: String? = null) {
-        if (CardDocument.from(before.document) == CardDocument.from(after.document)) return
+        if (before.lifecycleRevision() == after.lifecycleRevision()) return
         val tag = reply?.takeIf(String::isNotBlank).orEmpty()
         store.transaction {
             val existing = meta(undoKey(after.id.value))?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -304,8 +338,10 @@ class CardRepository(
                 (if (reply.isNullOrBlank()) existing.optString("reply").isEmpty() else existing.optString("reply") == tag)
             val record = if (sameReply) JSONObject(existing.toString()).put("title", after.path)
                 .put("afterRevision", after.lifecycleRevision()).put("undone", false)
+                .put("beforePath", existing.optString("beforePath").ifEmpty { before.path })
             else JSONObject().put("title", after.path).put("beforeRevision", before.lifecycleRevision()).put("afterRevision", after.lifecycleRevision())
-                .put("beforeContent", CardDocument.from(before.document)).put("undone", false).put("reply", tag)
+                .put("beforeContent", CardDocument.from(before.document)).put("beforePath", before.path)
+                .put("undone", false).put("reply", tag)
             setMeta(undoKey(after.id.value), record.toString())
         }
     }
@@ -375,7 +411,15 @@ class CardRepository(
             record.getString("beforeContent")
         }
         WorkflowPromptCards.requireEditable(current.path, WorkflowPromptCards.Writer.USER)
-        val next = current.copy(document = CardDocument.from(previous),
+        val beforePath = if (content == null) record?.optString("beforePath")?.takeIf { it.isNotBlank() } else null
+        val restored = if (beforePath != null && beforePath != current.path) {
+            val folder = beforePath.substringBeforeLast('/', "")
+            val title = beforePath.substringAfterLast('/')
+            if (cardDestinationOccupied(current.id, folder, title)) return editorWriteResult("path_conflict")
+            WorkflowPromptCards.requireEditable(beforePath, WorkflowPromptCards.Writer.USER)
+            current.copy(folder = folder, title = title)
+        } else current
+        val next = restored.copy(document = CardDocument.from(previous),
             updatedAt = maxOf(System.currentTimeMillis(), Math.addExact(current.updatedAt, 1L)))
         putWithMedia(next)
         if (record != null && (record.optString("beforeRevision") == revision || content != null && record.optString("afterRevision") == revision))
@@ -442,10 +486,8 @@ class CardRepository(
         val next = current.copy(document = CardDocument.from(requireNotNull(request.content)),
             purpose = request.purpose?.let(::normalize) ?: current.purpose,
             updatedAt = maxOf(System.currentTimeMillis(), Math.addExact(current.updatedAt, 1L)))
-        val occupied = path != null && path != current.path &&
-            cardDestinationOccupied(current.id, requireNotNull(folder), requireNotNull(title))
-        putWithMedia(if (path == null || occupied) next else next.withPath(path))
-        return editorWriteResult(if (occupied) "saved-move-rejected" else "saved", requireNotNull(card(current.id)))
+        putWithMedia(next)
+        return editorWriteResult("saved", requireNotNull(card(current.id)))
     }
 
     private fun editorWriteResult(status: String, row: Card? = null): JSONObject = JSONObject().put("status", status).apply {
@@ -461,22 +503,72 @@ class CardRepository(
         (findCard(reference) ?: throw CardLifecycleException("not_found","卡片不存在")).lifecycleRevision()
     }
 
-    @JvmOverloads fun rename(from: String, to: String, expectedRevision: String? = null): Boolean {
-        val path = cleanName(to) ?: return false
-        if (isProgramCard(from) || isProgramCard(path)) return false
-        WorkflowPromptCards.requireEditable(path, WorkflowPromptCards.Writer.USER)
-        val receipt = try {
-            store.transaction {
-                val row = findCard(from) ?: return@transaction null
-                moveCard(row.id,path.substringBeforeLast('/',""),path.substringAfterLast('/'),
-                    expectedRevision ?: row.lifecycleRevision(),UUID.randomUUID().toString())
+    /** The one card rename entry for the editor, its bridge and the model card tool. */
+    @JvmOverloads fun rename(from: String, to: String, expectedRevision: String? = null,
+                             writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.USER,
+                             operationId: String? = null): RenameResult {
+        val path = cleanName(to)
+            ?: return RenameResult("forbidden", from = from, reason = "卡名无效")
+        if (isProgramCard(from))
+            return RenameResult("forbidden", from = from, to = path, reason = "内置卡片不能改名")
+        var found: Card? = null
+        val result = store.transaction {
+            val row = findCard(from)
+            if (row == null) {
+                val old = renamedPathOf(from)
+                return@transaction RenameResult("not_found", reason = "卡片不存在", renamedTo = old)
             }
-        } catch (error: CardLifecycleException) {
-            if (error.code == "path_conflict") return false
-            throw error
-        } ?: return false
-        notifyChanges(listOf(receipt.cardId.value))
-        return true
+            found = row
+            if (isProgramCard(row.id.value) || isProgramCard(row.path) || isProgramCard(path))
+                return@transaction RenameResult("forbidden", cardId = row.id.value, from = row.path, to = path,
+                    reason = "内置卡片不能改名")
+            try {
+                WorkflowPromptCards.requireEditable(row.path, writer)
+                WorkflowPromptCards.requireEditable(path, writer)
+            } catch (error: IllegalArgumentException) {
+                return@transaction RenameResult("forbidden", cardId = row.id.value, from = row.path, to = path,
+                    reason = error.message ?: "这张卡片不能改名")
+            }
+            val expected = expectedRevision ?: row.lifecycleRevision()
+            if (row.lifecycleRevision() != expected)
+                return@transaction RenameResult("version_conflict", cardId = row.id.value,
+                    from = row.path, to = path, reason = "卡片版本已变化，请重新读取")
+            val folder = path.substringBeforeLast('/', "")
+            val title = path.substringAfterLast('/')
+            if (path != row.path && cardDestinationOccupied(row.id, folder, title)) {
+                val existing = findCard(path)
+                return@transaction RenameResult("path_conflict", cardId = row.id.value, from = row.path, to = path,
+                    reason = "目标位置已有另一张卡片", existingCardId = existing?.id?.value,
+                    existingPath = existing?.path ?: path)
+            }
+            val opId = operationId ?: UUID.randomUUID().toString()
+            val previous = lifecycleReceipt(opId)
+            if (previous != null && (previous.action != "move" || previous.cardId != row.id ||
+                    previous.toPath != path || previous.beforeRevision != expected))
+                return@transaction RenameResult("version_conflict", cardId = row.id.value, from = row.path, to = path,
+                    reason = "操作编号已用于不同请求")
+            val receipt = moveCard(row.id, folder, title, expected, opId)
+            RenameResult("renamed", cardId = receipt.cardId.value, from = receipt.fromPath, to = receipt.toPath,
+                revision = receipt.afterRevision)
+        }
+        if (result.status == "renamed" && result.cardId != null) notifyChanges(listOf(result.cardId))
+        return result
+    }
+
+    /** Bridge request used by the editor: one independent rename request with its own operation identity. */
+    fun renameCard(requestJson: String): String {
+        val request = runCatching { JSONObject(requestJson) }.getOrNull()
+            ?: return JSONObject().put("status", "invalid").toString()
+        val scope = request.optString("scope")
+        if (scope.isNotEmpty() && scope != cardWriteScope()) return JSONObject().put("status", "scope_changed").toString()
+        val cardId = request.optString("cardId")
+        val path = request.optString("path")
+        val revision = request.optString("revision")
+        val operationId = request.optString("operationId").takeIf { it.isNotBlank() }
+        if (cardId.isBlank() || path.isBlank() || !revision.matches(Regex("[0-9a-f]{64}")) ||
+            operationId != null && (operationId.length > 256 || operationId.any(Char::isISOControl)))
+            return JSONObject().put("status", "invalid").toString()
+        return rename(cardId, path, revision, WorkflowPromptCards.Writer.USER, operationId).toJson().toString()
     }
 
     @JvmOverloads fun delete(name: String, expectedRevision: String? = null): Boolean {

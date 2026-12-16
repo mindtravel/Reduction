@@ -55,6 +55,10 @@ assert.ok(cua, 'catalog carries the computer-use plugin');
 assert.equal(cua.exclusiveGroup, 'computer-use');
 assert.equal(Object.hasOwn(cua, 'default'), false, 'installed computer use is not selected by default');
 assert.equal(cua.mcpServer.consentScope, 'pid');
+assert.ok(cua.usage && cua.usage.trim(), 'plugin carries model-facing usage notes');
+for (const word of ['z_index', 'list_windows', 'get_window_state', 'verify_state', '弹窗', '同名窗口', '结构化结果', '真实鼠标', '不直接改文件']) {
+  assert.ok(cua.usage.includes(word), 'usage mentions ' + word);
+}
 assert.deepEqual(cua.mcpServer.launch, {
   type: 'stdio', file: '../Reduction-tools/cua-driver/bin/cua-driver.exe', arguments: ['mcp']
 });
@@ -75,6 +79,15 @@ for (const [name, [risk, idempotent]] of Object.entries(expected)) {
   assert.equal(item.idempotent, idempotent, name + ' idempotent');
   assert.equal(item.method, name, name + ' method');
   assert.ok(item.description.trim(), name + ' description');
+  assert.equal(item.description.includes('Cua'), false, name + ' description stays short and plugin-neutral');
+  const usageWord = name === 'list_windows' ? 'z_index'
+    : name === 'zoom' ? '只读'
+    : name === 'move_cursor' ? '鼠标指针'
+    : name === 'verify_state' ? '动作后'
+    : name === 'get_window_state' ? '读回'
+    : 'get_window_state';
+  assert.ok(item.description.includes(usageWord), name + ' description carries its tool usage');
+  for (const phrase of ['pid', 'commits', '成功', '完成']) assert.equal(item.description.includes(phrase), false, name + ' description leaves generic parameters and behavior rules out');
   assert.equal(item.mayCommit === true, commitTools.has(name), name + ' mayCommit');
 }
 const excluded = ['list_apps','launch_app','kill_app','bring_to_front','invoke_menu','debug_window_info',

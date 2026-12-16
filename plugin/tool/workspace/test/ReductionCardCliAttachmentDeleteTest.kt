@@ -14,7 +14,7 @@ class ReductionCardCliAttachmentDeleteTest {
         val cli = ReductionCardCli { arguments, _ ->
             if (arguments.optJSONObject("do")?.optBoolean("source") == true) {
                 reads++
-                ToolExecution("""{"id":"card-1","name":"卡片016","revision":"r","lifecycleRevision":"life"}""")
+                ToolExecution("""{"id":"card-1","name":"卡片016","revision":"life"}""")
             } else {
                 request = arguments
                 ToolExecution("""{"status":"deleted"}""")

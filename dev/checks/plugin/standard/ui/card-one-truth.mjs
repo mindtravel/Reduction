@@ -1162,6 +1162,102 @@ try {
   assert.deepEqual(phonePage.previewErrors, []);
   await phonePage.close();
 
+  // Rename is its own request through the card library: a rejected name leaves the saved body
+  // intact and explains the reason next to the name; a later valid rename advances the same card.
+  const renamePage = await preview.newPage();
+  await renamePage.setViewportSize({width: 1120, height: 900});
+  await renamePage.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+    '主卡': {id: 'card-main', purpose: '', text: mainInitial},
+    '别的卡': {id: 'card-other', purpose: '', text: '<!doctype html><html><body><p>别的正文</p></body></html>'},
+  }, host: {}});
+  await renamePage.addInitScript(installPreviewCardWrites);
+  await renamePage.addInitScript(installTaskPreviewFixture);
+  await renamePage.addInitScript(() => {
+    const rawSubmit = window.Android.submitCardWrite;
+    const rawRename = window.Android.renameCard;
+    window.__renameSaves = [];
+    window.__renameCalls = [];
+    window.Android.submitCardWrite = raw => {
+      const request = JSON.parse(raw);
+      const reply = rawSubmit(raw);
+      window.__renameSaves.push({request, receipt: JSON.parse(reply)});
+      return reply;
+    };
+    window.Android.renameCard = raw => {
+      const request = JSON.parse(raw);
+      const reply = rawRename(raw);
+      window.__renameCalls.push({request, receipt: JSON.parse(reply)});
+      return reply;
+    };
+  });
+  await renamePage.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+  await enterCard(renamePage);
+  const renameScenario = await renamePage.evaluate(async () => {
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const waitFor = async (check, label, timeout = 5000) => {
+      const end = performance.now() + timeout;
+      while (performance.now() < end) {
+        if (check()) return;
+        await sleep(20);
+      }
+      throw Error('timed out: ' + label);
+    };
+    const text = document.getElementById('cardText');
+    const nameInput = document.getElementById('cardNameInput');
+    const state = () => document.getElementById('cardNameState').textContent;
+    text.value = '<!doctype html><html><body><p>改名时的正文已保存</p></body></html>';
+    text.dispatchEvent(new Event('input', {bubbles: true}));
+    nameInput.value = '别的卡';
+    nameInput.dispatchEvent(new Event('input', {bubbles: true}));
+    await waitFor(() => window.__renameCalls.length === 1 && state().includes('已有卡片'), 'rejected rename');
+    const rejected = {
+      body: window.__cards['主卡'].text,
+      path: JSON.parse(window.Android.cardEditorSnapshot('card-main')).path,
+      other: window.__cards['别的卡'].text,
+      nameState: state(),
+      call: window.__renameCalls[0],
+      saves: window.__renameSaves.slice(),
+    };
+    nameInput.value = '新目录/新名';
+    nameInput.dispatchEvent(new Event('input', {bubbles: true}));
+    await waitFor(() => window.__renameCalls.length === 2 && state() === '' &&
+      JSON.parse(window.Android.cardEditorSnapshot('card-main')).path === '新目录/新名', 'valid rename');
+    const renamed = {
+      path: JSON.parse(window.Android.cardEditorSnapshot('card-main')).path,
+      nameState: state(),
+      call: window.__renameCalls[1],
+      saves: window.__renameSaves.slice(),
+      list: JSON.parse(window.Android.listCards()),
+      crumb: document.querySelector('#cardCrumbs .crumb.here')?.textContent,
+      body: JSON.parse(window.Android.cardEditorSnapshot('card-main')).content,
+      linkedId: window.Android.resolveCardLink('card-main'),
+      pathId: window.Android.resolveCardLink('新目录/新名'),
+    };
+    return {rejected, renamed};
+  });
+  assert.equal(renameScenario.rejected.body.includes('改名时的正文已保存'), true);
+  assert.equal(renameScenario.rejected.path, '主卡');
+  assert.equal(renameScenario.rejected.other.includes('别的正文'), true);
+  assert.match(renameScenario.rejected.nameState, /已有卡片/);
+  assert.match(renameScenario.rejected.nameState, /别的卡/);
+  assert.equal(renameScenario.rejected.call.receipt.status, 'path_conflict');
+  assert.deepEqual(renameScenario.rejected.saves.map(row => 'path' in row.request), [false]);
+  assert.equal(renameScenario.rejected.call.request.revision, renameScenario.rejected.saves[0].receipt.revision);
+  assert.equal(renameScenario.renamed.path, '新目录/新名');
+  assert.equal(renameScenario.renamed.nameState, '');
+  assert.equal(renameScenario.renamed.call.receipt.status, 'renamed');
+  assert.deepEqual(renameScenario.renamed.saves.map(row => 'path' in row.request), [false, false]);
+  assert.equal(renameScenario.renamed.saves.at(-1).request.content.includes('改名时的正文已保存'), true);
+  assert.equal(renameScenario.renamed.call.request.revision, renameScenario.renamed.saves.at(-1).receipt.revision);
+  assert.equal(renameScenario.renamed.body.includes('改名时的正文已保存'), true);
+  assert.equal(renameScenario.renamed.crumb, '新名');
+  assert.equal(renameScenario.renamed.list.find(row => row.id === 'card-main').name, '新目录/新名');
+  assert.equal(renameScenario.renamed.linkedId, 'card-main');
+  assert.equal(renameScenario.renamed.pathId, 'card-main');
+  assert.deepEqual(renamePage.previewErrors, []);
+  await renamePage.close();
+  report.scenarios.push({name: 'rename-separate-from-save', ...renameScenario});
+
   report.status = 'passed';
 } catch (error) {
   report.status = 'failed';

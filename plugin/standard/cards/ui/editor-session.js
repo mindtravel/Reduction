@@ -1,4 +1,4 @@
-import { cardWritePolicy, cardWriteSucceeded } from './card-write-contract.js';
+import { cardWriteSucceeded } from './card-write-contract.js';
 
 export const CARD_DRAFT_PREFIX = 'reduction.card.draft.id:';
 export const editorBase = snapshot => ({text:snapshot.content,path:snapshot.path,revision:snapshot.revision,scope:snapshot.scope});
@@ -86,10 +86,9 @@ export class CardEditorSession {
         this.persist(fields);
       } catch { this.event('CE06','StorageBlocked');return {status:'storage_error'}; }
     }
-    const renamed=!creating && name!==this.base.path;
     if(!pending&&!creating&&!this.base.revision)return {status:'version_conflict'};
     const input=creating?{action:'create',path:name,content:text}:
-      {action:'save',cardId:this.id,revision:this.base.revision,content:text,...(renamed?{path:name}:{})};
+      {action:'save',cardId:this.id,revision:this.base.revision,content:text};
     let submitted=false;
     const result=this.writes.run(key,input,this.base.scope,()=>{
       submitted=true;this.event(pending?'CE04':'CE01','Waiting');
@@ -121,28 +120,35 @@ export class CardEditorSession {
       return {...result,status:'invalid'};
     }
     const id=result.cardId;
-    const moveRejected=Boolean(cardWritePolicy(status)?.retainDraft);
-    const savedPath=result.path??(moveRejected?this.base.path:name);
+    const savedPath=result.path??this.base.path;
     const latest=this.current;
-    const laterEdit=text!==request.content || name!==(request.path??this.base.path) ||
-      Boolean(latest&&(latest.text!==fields.text || latest.name!==fields.name));
-    const retainDraft=laterEdit||moveRejected;
+    const laterEdit=text!==request.content ||
+      Boolean(latest&&latest.text!==fields.text);
+    const namePending=!creating && normalizedCardName(name)!==savedPath;
+    const retainDraft=laterEdit||namePending;
     const retained=retainDraft&&latest?latest:fields;
     const previousPath=this.base.path;
     const base={text:request.content,path:savedPath,revision:result.revision,scope:request.scope};
     try {
-      if(retainDraft)this.persist(retained,moveRejected?status:undefined,CARD_DRAFT_PREFIX+id,base);
+      if(retainDraft)this.persist(retained,undefined,CARD_DRAFT_PREFIX+id,base);
       else this.storage().removeItem(CARD_DRAFT_PREFIX+id);
       this.settle(this.retainedTexts(retained.text),result.attachmentIds,request.scope);
       if(id!==this.id)this.storage().removeItem(key);
       // Consume only after the current draft/baseline has been preserved.
       this.writes.forget(key,request);
     } catch {this.state='StorageBlocked';return {...result,status:'storage_error',receiptApplied:false};}
-    this.base=base;this.rejected=moveRejected?status:undefined;
+    this.base=base;this.rejected=undefined;
     this.id=id;this.creating=false;
     if(!retainDraft)this.current={...fields,name:base.path,text:base.text};
     this.event(retainDraft?'CE10':'CE02',retainDraft?'Draft':'Saved');
-    return {...result,applied:true,base,fields:this.current,retainDraft,laterEdit,moveRejected,
-      reopen:creating||renamed||savedPath!==previousPath};
+    return {...result,applied:true,base,fields:this.current,retainDraft,laterEdit,namePending,
+      reopen:creating||savedPath!==previousPath};
+  }
+  applyRename({path,revision}) {
+    if(!this.base)return;
+    this.base={...this.base,path,...(revision?{revision}:{})};
+    this.rejected=undefined;
+    if(this.current)this.current={...this.current,name:path};
+    try { this.discardDraft(); } catch {}
   }
 }

@@ -1265,6 +1265,8 @@
 }
 .crumbs::-webkit-scrollbar { display: none; }
 .crumbs.hidden { display: none; }
+.card-name-state { flex: none; margin-left: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.card-name-state.hidden { display: none; }
 .crumb-mark { flex: none; opacity: 0.6; }
 .crumb { flex: none; padding: 6px 0; border: 0; background: transparent; color: inherit; font-size: inherit; }
 .crumb:active { opacity: 0.6; }

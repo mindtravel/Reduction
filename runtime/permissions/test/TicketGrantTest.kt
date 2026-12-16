@@ -85,6 +85,13 @@ class TicketGrantTest {
         assertEquals(TicketGrant.READ_ONLY_GROUPS, write.readOnly().groups)
     }
 
+    @Test fun theMainSessionKeepsMcpGroupsForPerCallConfirmation() {
+        val readOnly = TicketGrant(groups = setOf("mcp.cua.read", "mcp.cua.mutate", "plugin.mutate")).readOnly()
+        assertTrue(readOnly.permitsGroup("mcp.cua.read"))
+        assertTrue(readOnly.permitsGroup("mcp.cua.mutate"))
+        assertFalse(readOnly.permitsGroup("plugin.mutate"))
+    }
+
     @Test fun emptyGrantDeniesEverything() {
         val empty = TicketGrant()
         assertFalse(empty.permitsCapability("read"))

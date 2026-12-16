@@ -29,7 +29,7 @@ internal data class EditorCardWrite(
             val action = requireNotNull(optional("action"))
             val fields = setOf("scope", "operationId", "action") + when (action) {
                 "create" -> setOf("path", "content", "purpose", "rejectExistingPath")
-                "save" -> setOf("cardId", "revision", "content", "purpose", "path")
+                "save" -> setOf("cardId", "revision", "content", "purpose")
                 "move" -> setOf("cardId", "revision", "path")
                 "delete" -> setOf("cardId", "revision")
                 "restore" -> setOf("trashId", "path")
