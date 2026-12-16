@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.plugin.standard.cards.format
 
+import com.mindtravel.reduction.runtime.api.card.CARD_VERSION_CHANGED
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.nodes.Element
@@ -60,7 +61,7 @@ internal class CardTableEdits(tables: List<Element>, private val revision: Strin
     private data class Patch(val start: Int,val end: Int,val value: String)
 
     fun edit(source: String, op: JSONObject): JSONObject {
-        if (op.opt("revision") != revision) fail("version_conflict","卡片在你读过之后被改了，重新读取后再改；不要用旧内容覆盖。")
+        if (op.opt("revision") != revision) fail("version_conflict",CARD_VERSION_CHANGED)
         val ref = op.cardString("tableRef")
         val table = tableRefs.entries.singleOrNull { scope+it.value == ref }?.key
             ?: fail("table_ref_invalid","表格引用不存在或重复，请重新读取 blocks。")
