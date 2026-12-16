@@ -25,12 +25,20 @@ class CardEditDiagnosticTest {
             val withBody = JSONObject(data().toString()).put("content", "秘密正文")
             assertFalse(recordCardEditDiagnostic(JSONObject().put("event", "card.save").put("data", withBody).toString()))
             assertFalse(recordCardEditDiagnostic(JSONObject().put("event", "card.save.other").put("data", data()).toString()))
+            val diverged = JSONObject().put("screenLength", 40).put("savedLength", 12)
+                .put("blockCount", 2).put("firstDifferentBlock", 1)
+            assertTrue(recordCardEditDiagnostic(JSONObject().put("event", "card.save.diverged").put("data", diverged).toString()))
+            assertTrue(recordCardEditDiagnostic(JSONObject().put("event", "card.open.diverged").put("data", diverged).toString()))
+            assertFalse(recordCardEditDiagnostic(JSONObject().put("event", "card.save.diverged")
+                .put("data", JSONObject(diverged.toString()).put("content", "秘密正文")).toString()))
             assertFalse(recordCardEditDiagnostic("{bad"))
             val stored = File(root, "diagnostics").walkTopDown().filter(File::isFile)
                 .mapNotNull { runCatching { it.readBytes().toString(Charsets.UTF_8) }.getOrNull() }
             assertTrue(stored.none { it.contains("秘密正文") })
             assertEquals(0, DiagnosticContract.validateEvent("card.save", data(), JSONObject(), "").length())
             assertEquals(0, DiagnosticContract.validateEvent("card.save.shrunk", data(), JSONObject(), "").length())
+            assertEquals(0, DiagnosticContract.validateEvent("card.save.diverged", diverged, JSONObject(), "").length())
+            assertEquals(0, DiagnosticContract.validateEvent("card.open.diverged", diverged, JSONObject(), "").length())
         } finally {
             runCatching { DiagnosticLog.current?.close() }
             root.deleteRecursively()

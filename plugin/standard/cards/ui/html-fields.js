@@ -18,6 +18,48 @@ const RUNTIME = '.card-text-format,.card-privacy-control,.card-copy,.card-source
 const RUNTIME_ATTRS = [SOURCE_ID, 'data-card-editor-copy-origin', 'data-card-copy-origin',
   'data-reduction-field', 'data-reduction-block', 'data-reduction-table-index',
   'data-card-picture', 'data-card-privacy-control-target'];
+const TEXT_SKIP = RUNTIME + ',script,style,template,noscript,[hidden],[aria-hidden="true"],' +
+  '[data-slides],[data-pdf-group],.slide-reader,.card-inline-pdf';
+
+function visibleText(root) {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let text = '';
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.parentElement?.closest(TEXT_SKIP)) continue;
+    text += node.data;
+  }
+  return text.replace(/\s+/g, '');
+}
+
+function leafBlocksIn(root) {
+  const blocks = [...root.querySelectorAll(BLOCK)].filter(block => !block.closest(NONEDITABLE));
+  return blocks.filter(block => !blocks.some(other => other !== block && block.contains(other)));
+}
+
+/** The one text extraction used by save self-checks and open-card checks. */
+export function compareCardHtml(html, body) {
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const screenText = visibleText(body);
+  const savedText = visibleText(parsed.body);
+  const screenBlocks = leafBlocksIn(body).map(visibleText);
+  const savedBlocks = leafBlocksIn(parsed.body).map(visibleText);
+  const blockCount = Math.max(screenBlocks.length, savedBlocks.length);
+  let firstDifferentBlock = -1;
+  for (let index = 0; index < blockCount; index++) {
+    if ((screenBlocks[index] ?? '') !== (savedBlocks[index] ?? '')) {
+      firstDifferentBlock = index;
+      break;
+    }
+  }
+  return {
+    equal: screenText === savedText,
+    screenLength: screenText.length,
+    savedLength: savedText.length,
+    blockCount,
+    firstDifferentBlock,
+  };
+}
 
 // Keep the authored document separate from edit handles and generated chart markup.
 export function htmlFields(source, commit, undo, tables) {
@@ -75,6 +117,8 @@ export function htmlFields(source, commit, undo, tables) {
       for (const attribute of RUNTIME_ATTRS) node.removeAttribute(attribute);
     return '<!doctype html>\n' + clone.documentElement.outerHTML;
   }
+  let boundFrame = null;
+  let fullResync = () => serialize(doc);
   return {
     // The mounted preview must keep edit handles and source identities. Authored writes use serialize(doc).
     html: '<!doctype html>\n' + preview.documentElement.outerHTML,
@@ -83,7 +127,15 @@ export function htmlFields(source, commit, undo, tables) {
       change(doc);
       commit(serialize(doc));
     },
+    compareWith(html) {
+      return boundFrame ? compareCardHtml(html, boundFrame.body)
+        : {equal: true, screenLength: 0, savedLength: 0, blockCount: 0, firstDifferentBlock: -1};
+    },
+    resyncFromScreen() {
+      return fullResync();
+    },
     bind(frame) {
+      boundFrame = frame;
       bindCopyTargets(frame);
       if(tables) bindTableSelection(frame,tables);
 
@@ -194,6 +246,55 @@ export function htmlFields(source, commit, undo, tables) {
         }
         source.innerHTML = cleanElement(block.cloneNode(true)).innerHTML;
       }
+      fullResync = () => {
+        const entries = [];
+        const claimed = new Set();
+        for (const block of leafBlocks()) {
+          const id = block.getAttribute(SOURCE_ID);
+          let source = sourcesById.get(id);
+          if (!source || !source.isConnected || claimed.has(source)) {
+            source = doc.createElement(block.localName);
+            const shell = cleanElement(block.cloneNode(false));
+            for (const attribute of [...shell.attributes]) source.setAttribute(attribute.name, attribute.value);
+            const nextId = nonce + ':' + nextSourceId++;
+            block.setAttribute(SOURCE_ID, nextId);
+            sourcesById.set(nextId, source);
+            sourceParent(block).append(source);
+          }
+          claimed.add(source);
+          entries.push([block, source]);
+        }
+        for (const source of [...trackedSources]) {
+          if (claimed.has(source)) continue;
+          if (source.isConnected) source.remove();
+          trackedSources.delete(source);
+        }
+        for (const [block, source] of entries) {
+          const parent = sourceParent(block);
+          if (source.parentElement !== parent) parent.append(source);
+          syncBlock(block, source);
+        }
+        for (const source of claimed) trackedSources.add(source);
+        const screenOfSource = new Map([[doc.body, frame.body]]);
+        for (const element of frame.body.querySelectorAll('*')) {
+          const source = sourcesById.get(element.getAttribute(SOURCE_ID));
+          if (source && !screenOfSource.has(source)) screenOfSource.set(source, element);
+        }
+        const ancestors = new Set();
+        for (const source of claimed) {
+          for (let node = source.parentElement; node; node = node.parentElement) ancestors.add(node);
+        }
+        for (const parent of ancestors) {
+          const children = [...parent.children];
+          if (!children.length || children.some(child => !screenOfSource.has(child))) continue;
+          const desired = children.slice().sort((left, right) => {
+            const a = screenOfSource.get(left), b = screenOfSource.get(right);
+            return a === b ? 0 : (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+          });
+          for (const child of desired) parent.append(child);
+        }
+        return serialize(doc);
+      };
       function blocksIn(range) {
         const blocks = [...frame.body.querySelectorAll(BLOCK)]
           .filter(block => !block.closest(NONEDITABLE) && range.intersectsNode(block))

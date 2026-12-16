@@ -111,6 +111,15 @@ export class CardEditorSession {
       this.event('CE05','Conflict');
       return result;
     }
+    if(typeof result.revision!=='string'||!result.revision){
+      if(request){
+        try {this.persist(fields,'invalid');this.writes.forget(key,request);}
+        catch {this.state='StorageBlocked';return {...result,status:'storage_error'};}
+        this.rejected='invalid';
+      }
+      this.event('CE05','Conflict');
+      return {...result,status:'invalid'};
+    }
     const id=result.cardId;
     const moveRejected=Boolean(cardWritePolicy(status)?.retainDraft);
     const savedPath=result.path??(moveRejected?this.base.path:name);

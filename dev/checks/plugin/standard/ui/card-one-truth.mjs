@@ -754,6 +754,81 @@ try {
   await laterCdp.detach();
   await laterPage.close();
 
+  // CS20 / CS21 / CS22: a post-save text check catches a broken screen-to-source mapping,
+  // rebuilds once from the screen and saves again; a second mismatch keeps the draft and stops.
+  const divergenceInitial = '<!doctype html><html><body><p>第一段文字</p><p>第二段文字</p><p>第三段文字</p></body></html>';
+  async function divergencePage(persist) {
+    const page = await preview.newPage();
+    await page.setViewportSize({width: 1120, height: 900});
+    await page.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+      '主卡': {id: 'card-main', purpose: '', text: divergenceInitial},
+    }, host: {}});
+    await page.addInitScript(installPreviewCardWrites);
+    await page.addInitScript(installTaskPreviewFixture);
+    await page.addInitScript(persist => {
+      window.__trace = [];
+      window.__writes = [];
+      window.__saving = false;
+      window.__verifying = false;
+      window.__note = (event, state) => window.__trace.push({event, state});
+      window.__stateOf = () => {
+        if (window.__verifying) return 'Verifying';
+        if (window.__saving) return 'Saving';
+        return document.getElementById('cardText').value === window.__cards['主卡'].text ? 'Clean' : 'Dirty';
+      };
+      const rawSubmit = window.__rawSubmit = window.Android.submitCardWrite;
+      let calls = 0;
+      window.Android.submitCardWrite = raw => {
+        const request = JSON.parse(raw);
+        if (request.action === 'save') {
+          window.__writes.push(request);
+          if (calls === 0) { window.__saving = true; window.__note('CS16', window.__stateOf()); }
+          else if (calls === 1) { window.__saving = false; window.__verifying = true; window.__note('CS20', window.__stateOf()); }
+          calls++;
+        }
+        const reply = rawSubmit(raw);
+        const doc = document.querySelector('#cardLivePreview iframe')?.contentDocument;
+        const paragraph = doc?.querySelector('p');
+        if (paragraph && (persist || calls === 1)) paragraph.textContent += '漂' + (calls - 1);
+        window.__saving = false;
+        return reply;
+      };
+    }, persist);
+    await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+    await enterCard(page);
+    const cdp = await page.context().newCDPSession(page);
+    const note = event => page.evaluate(event => window.__note(event, window.__stateOf()), event);
+    await focusTypingText(page, '第一段文字', 0);
+    await cdp.send('Input.insertText', {text: '改'});
+    await note('CS01');
+    return {page, cdp, note};
+  }
+  const divergenceTrace = [];
+  {
+    const {page, cdp, note} = await divergencePage(false);
+    await page.waitForFunction(() => window.__cards['主卡'].text.includes('漂0') &&
+      document.getElementById('cardSaveState').textContent.includes('已自动保存'), null, {timeout: 5000});
+    await page.evaluate(() => { window.__verifying = false; });
+    await note('CS21');
+    divergenceTrace.push(...await page.evaluate(() => window.__trace.slice()));
+    assert.deepEqual(page.previewErrors, []);
+    await cdp.detach();
+    await page.close();
+  }
+  {
+    const {page, cdp, note} = await divergencePage(true);
+    await page.waitForFunction(() =>
+      document.getElementById('cardSaveState').textContent.includes('有内容没存上，草稿已保留'), null, {timeout: 5000});
+    await page.evaluate(() => { window.__verifying = false; });
+    await note('CS22');
+    assert.equal(await page.evaluate(() => window.__writes.length), 2, 'still-divergent card kept retrying');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('reduction.card.draft.id:card-main')).text.includes('漂1')), true);
+    divergenceTrace.push(...await page.evaluate(() => window.__trace.slice()));
+    assert.deepEqual(page.previewErrors, []);
+    await cdp.detach();
+    await page.close();
+  }
+
   const spec = new URL('../../../../../docs/plugin/standard/cards/card-page-mode.md', import.meta.url);
   const labels = {
     CS01: '用户改字或点撤销', CS02: '保存成功并更新基线', CS03: '收到自己保存的回声，丢弃',
@@ -765,9 +840,12 @@ try {
     CS15: '组词中别处改动只提示不换字', CS16: '发出带基线版本的保存',
     CS17: '自己的保存回执按版本更新基线且不重写编辑区',
     CS18: '保存回执回来前又有输入，保留新草稿', CS19: '保存被拒且草稿保留',
+    CS20: '保存成功后核对发现屏幕文字与卡库正文不同',
+    CS21: '从屏幕全量重建源文并重存成功',
+    CS22: '重存后仍不一致，保留草稿并停止重试',
   };
   const {machine, location} = await readDocumentedMachine(spec, {section: '卡片正文和版本', labels});
-  const covered = machine.verifyCoverage([main.trace, ...reopenTraces, typingTrace, laterTrace]);
+  const covered = machine.verifyCoverage([main.trace, ...reopenTraces, typingTrace, laterTrace, divergenceTrace]);
   assert.deepEqual(covered.sort(), Object.keys(labels).sort());
   assert.throws(() => machine.verifyTrace([{event: 'CS06', state: 'Clean'}]), /CS06/);
   assert.throws(() => machine.verifyTrace([{event: 'CS01', state: 'Dirty'},
@@ -775,9 +853,15 @@ try {
   assert.throws(() => machine.verifyTrace([{event: 'CS11', state: 'Dirty'}]), /CS11/);
   assert.throws(() => machine.verifyTrace([{event: 'CS01', state: 'Dirty'},
     {event: 'CS12', state: 'Composing'}, {event: 'CS13', state: 'Dirty'}]), /CS13/);
+  assert.throws(() => machine.verifyTrace([{event: 'CS20', state: 'Clean'}]), /CS20/);
+  assert.throws(() => machine.verifyTrace([{event: 'CS01', state: 'Dirty'},
+    {event: 'CS16', state: 'Saving'}, {event: 'CS20', state: 'Verifying'},
+    {event: 'CS22', state: 'Clean'}]), /CS22/);
   report.negativeControl = {event: 'CS06', observed: 'Clean', detected: true,
     reopen: {event: 'CS10', observed: 'Clean', detected: true},
-    composition: {event: 'CS13', observed: 'Dirty', detected: true}};
+    composition: {event: 'CS13', observed: 'Dirty', detected: true},
+    divergence: {event: 'CS20', observed: 'Clean', detected: true},
+    stillDiverged: {event: 'CS22', observed: 'Clean', detected: true}};
   report.edges = covered;
   report.scenarios.push({
     name: 'continuous-edit-notifications-and-rejection', ...main,
@@ -788,6 +872,7 @@ try {
     writes: imageSaved.writes, draft: imageSaved.draft, reopened: imageReopened});
   report.scenarios.push({name: 'typing-composition-and-receipt', trace: typingTrace});
   report.scenarios.push({name: 'later-edit-during-save', trace: laterTrace});
+  report.scenarios.push({name: 'divergence-check-and-still-diverged', trace: divergenceTrace});
   console.log('card one truth: ' + JSON.stringify({
     writes: main.writeCount, versions: main.committedVersions,
     snapshotFailures: main.snapshotFailures, snapshotCalls: main.snapshotCalls,

@@ -836,6 +836,14 @@ function cardEditDiagnostic(event, data) {
   try { callBridge('cardEditDiagnostic', JSON.stringify({event, data})); }
   catch { /* Diagnostics never interrupt editing. */ }
 }
+function recordDivergence(event, comparison) {
+  cardEditDiagnostic(event, {
+    screenLength: comparison.screenLength,
+    savedLength: comparison.savedLength,
+    blockCount: comparison.blockCount,
+    firstDifferentBlock: comparison.firstDifferentBlock,
+  });
+}
 function observeCardSave({result, base, beforeText, frameBefore, explicitDelete, composingAtStart}) {
   const afterText = fields().text;
   const data = {
@@ -850,6 +858,22 @@ function observeCardSave({result, base, beforeText, frameBefore, explicitDelete,
   cardEditDiagnostic('card.save', data);
   if (data.lengthBefore > 0 && data.lengthAfter < data.lengthBefore * 0.8 && !explicitDelete)
     cardEditDiagnostic('card.save.shrunk', data);
+}
+function rebuildSourceFromScreen() {
+  if (!htmlEditor) return false;
+  const rebuilt = htmlEditor.resyncFromScreen();
+  sourcePane.value = rebuilt;
+  const frame = livePane.querySelector('iframe');
+  if (frame) frame.cardSource = rebuilt;
+  return true;
+}
+function keepDivergedDraft() {
+  const value = fields();
+  try { editor.record(value, false); }
+  catch { showWriteRejection('storage_error', value.name, value.text); return false; }
+  if (document.documentElement.classList.contains('desktop-client') && pageMode.state === 'edit')
+    notifyDesktopDraft(state.cardName, editor.base.text, value.text);
+  return true;
 }
 const editor = new CardEditorSession({storage:()=>localStorage,writes:cardWriteQueue,
   decodeDraft:raw=>decodeDraft(JSON.parse(raw),'draft'),settle:settleAttachments});
@@ -996,7 +1020,7 @@ function beginEditing(position, snapshot) {
   else if (!editor.rejected && restored.restored) saveStatus('已恢复本机草稿');
 }
 
-function autoSave(retry = false) {
+function autoSave(retry = false, divergenceAttempt = 0) {
   if (composing) return;
   flushSnapshot();
   clearTimeout(saveTimer);
@@ -1040,7 +1064,29 @@ function autoSave(retry = false) {
   if (result.moveRejected) saveStatus('名称不可用，正文已保存');
   else if (result.laterEdit) {
     saveStatus('上次已保存，新修改保留在草稿中');saveTimer = setTimeout(autoSave,700);
-  } else { resetUndo();refreshDraftPreview();saveStatus('已自动保存'); }
+  } else {
+    const savedText = result.base?.text ?? value.text;
+    const frame = livePane.querySelector('iframe');
+    if (frame && frame.cardSource !== savedText) refreshDraftPreview();
+    const comparison = !composing && htmlEditor ? htmlEditor.compareWith(savedText) : null;
+    if (comparison && !comparison.equal) {
+      recordDivergence('card.save.diverged', comparison);
+      if (divergenceAttempt === 0) {
+        const rebuilt = rebuildSourceFromScreen();
+        if (rebuilt && keepDivergedDraft()) {
+          observe();
+          autoSave(false, 1);
+          return;
+        }
+      }
+      rebuildSourceFromScreen();
+      keepDivergedDraft();
+      saveStatus('有内容没存上，草稿已保留');
+      observe();
+      return;
+    }
+    resetUndo();refreshDraftPreview();saveStatus('已自动保存');
+  }
   observe();
   if (result.applied && !result.retainDraft) lastEdit = {type:'', explicitDelete:false};
 }

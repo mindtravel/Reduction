@@ -175,6 +175,9 @@ object DiagnosticContract {
             add(name, fields("composing" to Type.BOOLEAN, "rerendered" to Type.BOOLEAN, "baseRevision" to Type.TEXT,
                 "resultRevision" to Type.TEXT, "lengthBefore" to Type.NUMBER, "lengthAfter" to Type.NUMBER,
                 "explicitDelete" to Type.BOOLEAN))
+        for (name in listOf("card.save.diverged", "card.open.diverged"))
+            add(name, fields("screenLength" to Type.NUMBER, "savedLength" to Type.NUMBER,
+                "blockCount" to Type.NUMBER, "firstDifferentBlock" to Type.NUMBER))
         add("plugin.configuration.requested", fields("identity" to Type.ID, "generation" to Type.ID, "action" to Type.ID, "input" to Type.OBJECT), domain = "plugin_configuration", role = "start")
         add("plugin.configuration.saved", fields("identity" to Type.ID, "generation" to Type.ID, "action" to Type.ID, "state" to Type.OBJECT, "receipt" to Type.EVIDENCE), domain = "plugin_configuration", role = "end")
         add("plugin.configuration.failed", fields("identity" to Type.ID, "generation" to Type.ID, "action" to Type.ID, "exception" to Type.ARRAY), domain = "plugin_configuration", role = "end")
