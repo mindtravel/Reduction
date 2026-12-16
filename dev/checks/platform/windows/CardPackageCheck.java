@@ -425,7 +425,8 @@ public class CardPackageCheck {
         var rows = new JSONArray().put(new JSONArray().put("Edited").put(7));
         var change = new JSONObject().put("type", "table").put("view", "bar").put("rows", rows);
         var components = new CardBlocksTool(cards);
-        components.execute(new JSONObject().put("card", name).put("change", change).toString());
+        String revision = new JSONObject(components.execute(new JSONObject().put("card", name).toString())).getString("revision");
+        components.execute(new JSONObject().put("card", name).put("revision", revision).put("change", change).toString());
         String edited = cards.document(name);
         require(edited.contains("data-chart=\"bar\"") && edited.contains("Edited"), "Table edit missing");
         String expense = "<!doctype html><html><head></head><body><table><caption>报销</caption>"
@@ -434,9 +435,10 @@ public class CardPackageCheck {
         String expenseName = "CARD component check";
         require(cards.save(expenseName, expense, null), "Could not create the CARD component fixture");
         var componentRequest = new JSONObject().put("card", expenseName);
-        String ref = new JSONObject(components.execute(componentRequest.toString())).getJSONArray("blocks")
-                .getJSONObject(0).getString("ref");
-        components.execute(componentRequest.put("change", new JSONObject().put("table", "报销").put("row", "打车")
+        var directory = new JSONObject(components.execute(componentRequest.toString()));
+        String ref = directory.getJSONArray("blocks").getJSONObject(0).getString("ref");
+        components.execute(componentRequest.put("revision", directory.getString("revision"))
+                .put("change", new JSONObject().put("table", "报销").put("row", "打车")
                 .put("column", "金额").put("text", "68")).toString());
         String updatedExpense = cards.document(expenseName);
         require(updatedExpense.equals(expense.replace(">86</td>", ">68</td>")), "Named CARD edit did not round-trip");
@@ -444,7 +446,8 @@ public class CardPackageCheck {
             components.execute(componentRequest.put("change", new JSONObject().put("ref", ref)
                     .put("cell", new JSONArray().put(1).put(2)).put("text", "99")).toString());
             throw new AssertionError("Stale CARD component reference accepted");
-        } catch (IllegalArgumentException expected) {
+        } catch (com.mindtravel.reduction.runtime.loading.tool.ToolProblem expected) {
+            require(expected.getCode().equals("version_conflict"), "Stale CARD reference was refused for another reason: " + expected.getCode());
             require(cards.document(expenseName).equals(updatedExpense), "Stale CARD operation changed the stored document");
         }
 
