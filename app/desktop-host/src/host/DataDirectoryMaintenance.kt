@@ -64,6 +64,11 @@ class DataDirectoryMaintenance(
      * sets it there ([LibraryHealth]); cleanup never opens or inspects the library to decide.
      */
     private val libraryOpened: () -> Boolean,
+    /**
+     * The running desktop's data-directory lease ([DataDirectoryLock]). Cleanup never creates a
+     * second holder; without a valid lease it runs nothing at all.
+     */
+    private val lease: DataDirectoryLock?,
     private val onMoved: (String) -> Unit = {},
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
@@ -123,6 +128,7 @@ class DataDirectoryMaintenance(
     fun cleanup(): JSONObject {
         val now = clock()
         if (closed.get()) return JSONObject().put("status", "closed").put("at", now)
+        if (lease?.isValid() != true) return JSONObject().put("status", "no_lease").put("at", now)
         // No cleanup at all unless this launch opened the personal library through its own open
         // path (integrity, recovery and migration already ran there): moving old markers away would
         // weaken the empty-library guard.

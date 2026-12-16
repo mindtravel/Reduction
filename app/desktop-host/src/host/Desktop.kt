@@ -246,7 +246,8 @@ class Desktop(
                 .map { File(data, it.trimEnd('/')).toPath().toAbsolutePath().normalize() }.toSet()
         },
         activeTraceIds = { diagnosticLog.activeTraceIds() },
-        libraryOpened = { libraryHealth.isOpen })
+        libraryOpened = { libraryHealth.isOpen },
+        lease = dataLock)
     private val diagnosticLog = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
         build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
         recoveryExecutor = java.util.concurrent.Executor { task ->
