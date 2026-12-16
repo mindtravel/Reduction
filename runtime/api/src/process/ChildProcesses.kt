@@ -15,14 +15,15 @@ object ChildProcesses {
     private val entries = LinkedHashMap<Long, Entry>()
 
     fun register(process: Process): Process {
-        val handle = process.toHandle()
+        // A process without a handle cannot be ended by handle later; its owner still stops it.
+        val handle = runCatching { process.toHandle() }.getOrNull() ?: return process
         val started = runCatching { handle.info().startInstant().orElse(null) }.getOrNull()
         synchronized(lock) { entries[handle.pid()] = Entry(handle.pid(), started, handle) }
         return process
     }
 
     fun unregister(process: Process) {
-        val handle = process.toHandle()
+        val handle = runCatching { process.toHandle() }.getOrNull() ?: return
         synchronized(lock) {
             val entry = entries[handle.pid()] ?: return
             if (entry.handle == handle) entries.remove(handle.pid())

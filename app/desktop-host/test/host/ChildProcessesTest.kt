@@ -39,4 +39,20 @@ class ChildProcessesTest {
             unregistered.waitFor()
         }
     }
+
+    /** Test doubles and wrapped processes have no handle; registering one must not break the caller. */
+    @Test fun aProcessWithoutAHandleIsReturnedUntouched() {
+        val handleless = object : Process() {
+            override fun getOutputStream() = java.io.OutputStream.nullOutputStream()
+            override fun getInputStream() = java.io.InputStream.nullInputStream()
+            override fun getErrorStream() = java.io.InputStream.nullInputStream()
+            override fun waitFor() = 0
+            override fun exitValue() = 0
+            override fun destroy() = Unit
+        }
+        val before = ChildProcesses.alivePids()
+        org.junit.Assert.assertSame(handleless, ChildProcesses.register(handleless))
+        ChildProcesses.unregister(handleless)
+        org.junit.Assert.assertEquals(before, ChildProcesses.alivePids())
+    }
 }
