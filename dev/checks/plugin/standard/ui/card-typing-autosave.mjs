@@ -18,7 +18,7 @@ const initial = '<!doctype html><html><body>' +
   '<p>第二段内容</p></body></html>';
 const preview = await openPreview();
 
-async function openCard(cardText = initial, {delay = 0, normalize = false, hook = null} = {}) {
+async function openCard(cardText = initial, {delay = 0, normalize = false, hook = null, edit = true, prepare = null} = {}) {
   const page = await preview.newPage();
   await page.setViewportSize({width: 1120, height: 900});
   await page.addInitScript(({settings, activity, cardText}) => {
@@ -58,14 +58,19 @@ async function openCard(cardText = initial, {delay = 0, normalize = false, hook 
   if (hook) await page.addInitScript(hook);
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
   await page.waitForSelector('#splash', {state: 'hidden', timeout: 15000});
-  await page.evaluate(async () => {
+  if (prepare) await prepare(page);
+  await page.evaluate(async edit => {
     document.getElementById('tabCards').click();
     const cards = await import('/js/features/cards/cards.js');
     cards.openDocument({kind: 'card', name: 'card-main'});
-    cards.editCard();
-  });
-  await page.waitForFunction(() => document.querySelector('#cardLivePreview iframe')?.boundForEditing === true);
-  await page.evaluate(() => { window.__frame = document.querySelector('#cardLivePreview iframe'); });
+    if (edit) cards.editCard();
+  }, edit);
+  if (edit) {
+    await page.waitForFunction(() => document.querySelector('#cardLivePreview iframe')?.boundForEditing === true);
+    await page.evaluate(() => { window.__frame = document.querySelector('#cardLivePreview iframe'); });
+  } else {
+    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.cardReady === true);
+  }
   const cdp = await page.context().newCDPSession(page);
   return {page, cdp};
 }
@@ -422,6 +427,240 @@ try {
     assert(conflicted.draft.includes('外'), 'conflicting draft was not kept on this device');
     assert.deepEqual(page.previewErrors, []);
     report.scenarios.push({name: 'composition-ignores-external-change'});
+    await cdp.detach();
+    await page.close();
+  }
+
+  // CS20 / CS21: a broken source-block mapping after typing makes the saved request body differ
+  // from the screen. The post-save check notices, rebuilds the source once from every screen
+  // block, saves once more, and the library text equals the screen text.
+  const mappingCases = [
+    {name: 'duplicate-source-id', expected: ['重复编号后的第二段'], absent: [],
+      mutate: () => {
+        const ps = [...document.querySelector('#cardLivePreview iframe').contentDocument.querySelectorAll('p')];
+        ps[1].setAttribute('data-reduction-source-id', ps[0].getAttribute('data-reduction-source-id'));
+        ps[1].textContent = '重复编号后的第二段';
+      }},
+    {name: 'missing-source-id', expected: ['缺编号后的第二段'], absent: [],
+      mutate: () => {
+        const ps = [...document.querySelector('#cardLivePreview iframe').contentDocument.querySelectorAll('p')];
+        ps[1].removeAttribute('data-reduction-source-id');
+        ps[1].textContent = '缺编号后的第二段';
+      }},
+    {name: 'screen-extra-block', expected: ['屏幕多出来的一段'], absent: [],
+      mutate: () => {
+        const doc = document.querySelector('#cardLivePreview iframe').contentDocument;
+        const extra = doc.createElement('p');
+        extra.textContent = '屏幕多出来的一段';
+        doc.body.append(extra);
+      }},
+    {name: 'screen-missing-block', expected: ['第一段文字', '第二段文字'], absent: ['第三段文字'],
+      mutate: () => {
+        const doc = document.querySelector('#cardLivePreview iframe').contentDocument;
+        [...doc.querySelectorAll('p')][2].remove();
+      }},
+    {name: 'block-order-changed', expected: ['第二段文字', '改第一段文字'], absent: [], swap: true,
+      mutate: () => {
+        const ps = [...document.querySelector('#cardLivePreview iframe').contentDocument.querySelectorAll('p')];
+        ps[0].before(ps[1]);
+      }},
+  ];
+  const mappingBase = '<!doctype html><html><body><p>第一段文字</p><p>第二段文字</p><p>第三段文字</p></body></html>';
+  for (const item of mappingCases) {
+    const {page, cdp} = await openCard(mappingBase);
+    await focusText(page, '第一段文字', {offset: 0});
+    await cdp.send('Input.insertText', {text: '改'});
+    await page.evaluate(item.mutate);
+    await waitFor(page, () => window.__writes.length >= 2 &&
+      document.getElementById('cardSaveState').textContent.includes('已自动保存'), undefined,
+      'divergence recovered: ' + item.name, 8000);
+    await pageDelay(120);
+    const state = await snapshot(page);
+    const compared = await page.evaluate(async () => {
+      const frame = document.querySelector('#cardLivePreview iframe');
+      const {compareCardHtml} = await import('/js/features/cards/html-fields.js');
+      return compareCardHtml(window.__cards['主卡'].text, frame.contentDocument.body);
+    });
+    assert.equal(compared.equal, true, item.name + ' library text differs from screen: ' + JSON.stringify(compared));
+    assert.equal(state.frameSame, true, item.name + ' self-check replaced the editing frame');
+    assert.equal(state.writes, 2, item.name + ' expected one check and one resave: ' + state.writes);
+    assert.equal(state.draft, null, item.name + ' draft remained after recovered save');
+    assert.equal(state.status, '已自动保存', item.name + ' status: ' + state.status);
+    assert.equal(state.dialogs, 0, item.name + ' showed a dialog');
+    for (const token of item.expected) assert(state.library.includes(token), item.name + ' library missing ' + token);
+    for (const token of item.absent) assert(!state.library.includes(token), item.name + ' library kept ' + token);
+    if (item.swap) assert(state.library.indexOf('第二段文字') < state.library.indexOf('第一段文字'),
+      item.name + ' library kept the old block order: ' + state.library);
+    const diverged = state.diagnostics.find(row => row.event === 'card.save.diverged');
+    assert(diverged, item.name + ' did not record card.save.diverged: ' + JSON.stringify(state.diagnostics));
+    for (const field of ['screenLength', 'savedLength', 'blockCount', 'firstDifferentBlock'])
+      assert.equal(typeof diverged.data[field], 'number', item.name + ' missing ' + field);
+    assert.equal(Object.keys(diverged.data).sort().join(','),
+      'blockCount,firstDifferentBlock,savedLength,screenLength', item.name + ' diagnostic fields');
+    const serialized = JSON.stringify(state.diagnostics);
+    assert.equal(serialized.includes('第一段文字'), false, item.name + ' diagnostic recorded body text');
+    assert.equal(serialized.includes('重复编号'), false, item.name + ' diagnostic recorded body text');
+    assert.deepEqual(page.previewErrors, []);
+    report.scenarios.push({name: item.name, writes: state.writes,
+      block: diverged.data.firstDifferentBlock});
+    await cdp.detach();
+    await page.close();
+  }
+
+  // CS22: if the screen still differs after the one full rebuild and resave, saving stops,
+  // the local draft keeps the screen text and the status says plainly what happened.
+  {
+    const {page, cdp} = await openCard(mappingBase, {hook: () => {
+      const raw = window.Android.submitCardWrite;
+      let count = 0;
+      window.Android.submitCardWrite = rawRequest => {
+        const reply = raw(rawRequest);
+        const doc = document.querySelector('#cardLivePreview iframe')?.contentDocument;
+        const paragraph = doc?.querySelector('p');
+        if (paragraph) paragraph.textContent += '漂' + count;
+        count++;
+        return reply;
+      };
+    }});
+    await focusText(page, '第一段文字', {offset: 0});
+    await cdp.send('Input.insertText', {text: '改'});
+    await waitFor(page, () => window.__writes.length === 2 &&
+      document.getElementById('cardSaveState').textContent.includes('有内容没存上，草稿已保留'), undefined,
+      'divergence stopped after one resave', 8000);
+    await pageDelay(120);
+    const state = await snapshot(page);
+    assert.equal(state.writes, 2, 'still-divergent card kept retrying: ' + state.writes);
+    assert.equal(state.buttons.length, 0, 'still-divergent card showed conflict choices');
+    assert.equal(state.dialogs, 0, 'still-divergent card showed a dialog');
+    assert(state.draft.includes('漂1'), 'screen text was not kept in the local draft: ' + state.draft);
+    assert(state.library.includes('漂0'), 'first resave did not reach the library');
+    assert.equal(state.library.includes('漂1'), false, 'unexpected third save reached the library');
+    assert(state.diagnostics.some(row => row.event === 'card.save.diverged'),
+      'missing card.save.diverged: ' + JSON.stringify(state.diagnostics));
+    const serialized = JSON.stringify(state.diagnostics);
+    assert.equal(serialized.includes('漂0'), false, 'diagnostic recorded body text');
+    assert.deepEqual(page.previewErrors, []);
+    report.scenarios.push({name: 'divergence-stops-with-draft', writes: state.writes, status: state.status});
+    await cdp.detach();
+    await page.close();
+  }
+
+  // Opening a card checks rendered screen text against the library body once; a mismatch is
+  // recorded without body text and neither the card nor the screen is rewritten.
+  {
+    const openedText = '<!doctype html><html><body><p>第一段开启核对</p><p>第二段开启核对</p></body></html>';
+    const {page, cdp} = await openCard(openedText, {edit: false, prepare: async page => {
+      await page.evaluate(() => {
+        window.__sanitizeDrops = true;
+        const original = window.DOMPurify.sanitize.bind(window.DOMPurify);
+        window.DOMPurify.sanitize = (...args) => {
+          const result = original(...args);
+          if (window.__sanitizeDrops && result?.querySelectorAll) {
+            const walker = result.ownerDocument.createTreeWalker(result, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              const node = walker.currentNode;
+              if (node.data.includes('第二段开启核对'))
+                node.data = node.data.replace('第二段开启核对', '');
+            }
+          }
+          return result;
+        };
+      });
+    }});
+    await waitFor(page, () => window.__diagnostics.some(row => row.event === 'card.open.diverged'),
+      undefined, 'open-card divergence diagnostic', 5000);
+    await pageDelay(180);
+    const opened = await page.evaluate(() => {
+      const frame = document.querySelector('#cardBody iframe');
+      return {
+        diagnostics: window.__diagnostics,
+        library: window.__cards['主卡'].text,
+        screen: frame.contentDocument.body.innerText,
+        frameSame: frame === document.querySelector('#cardBody iframe'),
+        writes: window.__writes.length,
+      };
+    });
+    const divergent = opened.diagnostics.find(row => row.event === 'card.open.diverged');
+    for (const field of ['screenLength', 'savedLength', 'blockCount', 'firstDifferentBlock'])
+      assert.equal(typeof divergent.data[field], 'number', 'open diagnostic missing ' + field);
+    assert.equal(Object.keys(divergent.data).sort().join(','),
+      'blockCount,firstDifferentBlock,savedLength,screenLength', 'open diagnostic fields');
+    assert.equal(JSON.stringify(opened.diagnostics).includes('开启核对'), false,
+      'open diagnostic recorded body text');
+    assert.equal(opened.library, openedText, 'open check changed the library body');
+    assert(opened.screen.includes('第一段开启核对') && !opened.screen.includes('第二段开启核对'),
+      'open check rewrote the screen: ' + opened.screen);
+    assert.equal(opened.frameSame, true, 'open check replaced the reading frame');
+    assert.equal(opened.writes, 0, 'open check wrote to the library');
+    assert.deepEqual(page.previewErrors, []);
+    report.scenarios.push({name: 'open-card-diagnostic-without-change'});
+    await cdp.detach();
+    await page.close();
+  }
+
+  // Self-check performance on a 4000-character card with a table and three pictures.
+  {
+    const paragraph = '用来核对屏幕文字与卡库正文是否一致的一段文字，包含标点和数字12345。'.repeat(3);
+    let text = '';
+    for (let i = 0; i < 45; i++) text += '<p>' + paragraph + '</p>';
+    text += '<table data-chart="share"><tbody>' +
+      '<tr><th>项目甲</th><td>40</td></tr><tr><th>项目乙</th><td>60</td></tr></tbody></table>';
+    const image = '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="图">';
+    for (let i = 1; i <= 3; i++)
+      text += '<figure>' + image + '<figcaption>图' + i + '</figcaption></figure>';
+    const huge = '<!doctype html><html><body>' + text + '</body></html>';
+    const {page, cdp} = await openCard(huge);
+    const measured = await page.evaluate(async () => {
+      const {compareCardHtml} = await import('/js/features/cards/html-fields.js');
+      const frame = document.querySelector('#cardLivePreview iframe');
+      const library = window.__cards['主卡'].text;
+      const first = compareCardHtml(library, frame.contentDocument.body);
+      const rounds = 40;
+      let checkSum = 0;
+      for (let i = 0; i < rounds; i++) {
+        const start = performance.now();
+        compareCardHtml(library, frame.contentDocument.body);
+        checkSum += performance.now() - start;
+      }
+      const writeStart = performance.now();
+      const snapshot = window.Android.cardEditorSnapshot('card-main');
+      const writeMs = performance.now() - writeStart;
+      return {equal: first.equal, length: first.savedLength, blockCount: first.blockCount,
+        averageMs: checkSum / rounds, snapshotMs: writeMs, snapshotLength: snapshot.length};
+    });
+    assert.equal(measured.equal, true, 'performance fixture self-check failed');
+    assert(measured.length >= 4000, 'performance card shorter than 4000 characters: ' + measured.length);
+    assert(measured.averageMs < 5, 'self-check took ' + measured.averageMs.toFixed(2) + ' ms');
+    console.log('self-check performance: ' + JSON.stringify(measured));
+    report.scenarios.push({name: 'self-check-performance', ...measured});
+    assert.deepEqual(page.previewErrors, []);
+    await cdp.detach();
+    await page.close();
+  }
+
+  // A success receipt without a revision is not accepted as saved; the draft stays local.
+  {
+    const {page, cdp} = await openCard(mappingBase, {hook: () => {
+      const raw = window.Android.submitCardWrite;
+      window.Android.submitCardWrite = rawRequest => {
+        const reply = JSON.parse(raw(rawRequest));
+        if (reply.status === 'saved') delete reply.revision;
+        return JSON.stringify(reply);
+      };
+    }});
+    await focusText(page, '第一段文字', {offset: 2});
+    await cdp.send('Input.insertText', {text: '旧'});
+    await waitFor(page, () => window.__writes.length >= 1 &&
+      !document.getElementById('cardSaveState').textContent.includes('已自动保存'), undefined,
+      'receipt without revision', 8000);
+    await pageDelay(120);
+    const state = await snapshot(page);
+    assert.equal(state.writes, 1, 'receipt without revision triggered another save: ' + state.writes);
+    assert.notEqual(state.status, '已自动保存');
+    assert(state.draft?.includes('旧'), 'receipt without revision lost the draft');
+    assert.equal(state.library.includes('旧'), true, 'fixture did not apply the save');
+    assert.deepEqual(page.previewErrors, []);
+    report.scenarios.push({name: 'receipt-without-revision-stays-strict', status: state.status});
     await cdp.detach();
     await page.close();
   }
