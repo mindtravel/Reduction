@@ -7,23 +7,35 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Only workers get the card-delivery rule; the master session gets its own prompt. */
+/** Only workers get the card-delivery rule, and computer-use workers also get the three behavior rules. */
 class WorkerPromptSuffixTest {
-    private val suffix = ModelText.text("harness/superagent-beta/worker/delivery")
+    private val delivery = ModelText.text("harness/superagent-beta/worker/delivery")
+    private val computerUse = ModelText.text("harness/superagent-beta/worker/computer-use")
+    private val computerUseGroups = setOf("mcp.cua.read", "mcp.cua.mutate")
 
     @Test
     fun workerPromptAppendsTheCardDeliveryRule() {
-        val prompt = composedSessionPrompt(SessionRole.worker) { "BASE" }
+        val prompt = composedSessionPrompt(SessionRole.worker, setOf("workspace.read"), computerUseGroups) { "BASE" }
 
-        assertEquals("BASE\n\n$suffix", prompt)
+        assertEquals("BASE\n\n$delivery", prompt)
         assertTrue(prompt.contains("card 工具"))
     }
 
     @Test
+    fun computerUseWorkerPromptAppendsTheThreeRulesAfterDelivery() {
+        val prompt = composedSessionPrompt(
+            SessionRole.worker, setOf("workspace.read", "mcp.cua.mutate"), computerUseGroups) { "BASE" }
+
+        assertEquals("BASE\n\n$delivery\n$computerUse", prompt)
+        assertTrue(prompt.trimEnd().endsWith(delivery.trimEnd() + "\n\n" + computerUse.trimEnd()))
+    }
+
+    @Test
     fun orchestratorKeepsOnlyTheMasterPrompt() {
-        val prompt = composedSessionPrompt(SessionRole.orchestrator) { "BASE" }
+        val prompt = composedSessionPrompt(SessionRole.orchestrator, computerUseGroups, computerUseGroups) { "BASE" }
 
         assertEquals(betaMasterPrompt(), prompt)
-        assertFalse(prompt.contains(suffix))
+        assertFalse(prompt.contains(delivery))
+        assertFalse(prompt.contains(computerUse.trimEnd()))
     }
 }

@@ -174,6 +174,8 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
         mcp?.tools(signal, interactive, ::guard, ::permits) ?: emptyList()
 
     override fun mcpGroups(): Set<String> = mcp?.groups() ?: emptySet()
+    override fun toolGroupsIn(exclusiveGroup: String): Set<String> =
+        mcp?.groups { it.optString("exclusiveGroup") == exclusiveGroup && enabled(it.optString("id")) } ?: emptySet()
     override fun closeTask(signal: CancelSignal) { mcp?.closeTask(signal) }
 
     override fun registerNativeTools(catalog: CompanyToolCatalog) = registerNativeTools(catalog, CancelSignal())

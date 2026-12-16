@@ -8,6 +8,7 @@ import com.mindtravel.reduction.app.desktophost.host.McpApproval
 import com.mindtravel.reduction.app.desktophost.host.McpReply
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.app.desktopsuperagent.host.betaMasterPrompt
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -233,6 +234,8 @@ class ComputerUseProductPathTest {
             assertTrue("main session missing Cua tools: ${masterTools.firstOrNull()}", masterTools.isNotEmpty() && cuaTools.all { it in masterTools.first() })
             assertTrue("worker missing Cua tools: ${workerTools.firstOrNull()}", workerTools.isNotEmpty() && cuaTools.all { it in workerTools.first() })
             assertTrue("worker prompt must come from the product prompts", workerSystem.first().contains("worker"))
+            assertTrue("worker prompt carries the three computer-use behavior rules",
+                workerSystem.first().contains(ModelText.text("harness/superagent-beta/worker/computer-use")))
             assertEquals(1, queries.size)
             assertEquals("cua", queries.single().getString("server"))
             assertEquals("set_window_frame", queries.single().getString("method"))
