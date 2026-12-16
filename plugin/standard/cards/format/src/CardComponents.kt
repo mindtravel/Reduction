@@ -120,7 +120,7 @@ object CardComponents {
                     index + 1 to items[index]
                 }
                 change.has("block") -> {
-                    require(request.optString("revision") == revision) { "正文版本已变化，请重新读取组件目录" }
+                    require(request.optString("revision") == revision) { "卡片在你读过之后被改了，重新读取后再改；不要用旧内容覆盖。" }
                     val number = change.get("block") as? Int
                     require(number != null && number in 1..items.size) { "组件编号不存在" }
                     number to items[number - 1]
@@ -143,7 +143,7 @@ object CardComponents {
             val index = ref.substringAfter('.', "")
             val number = index.takeIf(indexToken::matches)?.toIntOrNull()
             require(token == revision && number != null && number in 1..items.size) {
-                "stale_ref：位置已变化，请重新读取组件目录"
+                "stale_ref：卡片在你读过之后被改了，重新读取后再改；不要用旧内容覆盖。"
             }
             return number to items[number - 1]
         }

@@ -51,7 +51,7 @@ class SlideCardAttachTest {
             }
             val tool = CardTool(cards, files, settings, null, prompts, folder, { it })
             val result = tool.execute(JSONObject().put("card", "演示卡")
-                .put("do", JSONObject().put("attach", deck.path)).toString())
+                .put("do", JSONObject().put("attach", deck.path).put("revision", cards.lifecycleRevision("演示卡"))).toString())
             assertEquals("已挂载", result)
             val card = Card(id = CardId(cards.idOf("演示卡").value), title = "演示卡",
                 document = cards.document("演示卡").orEmpty(), attachments = cards.listAttachments("演示卡"))

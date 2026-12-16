@@ -590,7 +590,7 @@ class CardRepository(
                 JSONArray().put(cardId.value).put(attachment).put(revision)) {
                 val row = findCard(reference) ?: throw CardLifecycleException("not_found", "卡片不存在")
                 if (row.lifecycleRevision() != revision)
-                    throw CardLifecycleException("version_conflict", "卡片已变化，请重新读取")
+                    throw CardLifecycleException("version_conflict", "卡片在你读过之后被改了，重新读取后再改；不要用旧内容覆盖。")
                 val ref = row.attachments.singleOrNull { it.id.value == attachment }
                     ?: throw CardLifecycleException("not_found", "附件 ID 不在此卡片")
                 val next = row.copy(

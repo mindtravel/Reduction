@@ -213,7 +213,7 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
     private fun currentCard(id: CardId, expectedRevision: String): Card {
         val current = card(id) ?: throw CardLifecycleException("not_found", "卡片不存在")
         if (current.lifecycleRevision() != expectedRevision)
-            throw CardLifecycleException("version_conflict", "卡片版本已变化，请重新读取")
+            throw CardLifecycleException("version_conflict", "卡片在你读过之后被改了，重新读取后再改；不要用旧内容覆盖。")
         return current
     }
 

@@ -60,7 +60,7 @@ internal class CardTableEdits(tables: List<Element>, private val revision: Strin
     private data class Patch(val start: Int,val end: Int,val value: String)
 
     fun edit(source: String, op: JSONObject): JSONObject {
-        if (op.opt("revision") != revision) fail("version_conflict","表格版本已变化，请读 blocks 并核对原值。")
+        if (op.opt("revision") != revision) fail("version_conflict","卡片在你读过之后被改了，重新读取后再改；不要用旧内容覆盖。")
         val ref = op.cardString("tableRef")
         val table = tableRefs.entries.singleOrNull { scope+it.value == ref }?.key
             ?: fail("table_ref_invalid","表格引用不存在或重复，请重新读取 blocks。")
@@ -114,7 +114,7 @@ internal class CardTableEdits(tables: List<Element>, private val revision: Strin
             val cell = resolve(change,false).tag
             if (!selected.add(cell)) fail("duplicate_cell","同一批不能重复编辑一个单元格。")
             if (!plain(cell)) fail("cell_not_plain_text","该格含格式或组件，请读 source 核对，整批未写入。")
-            if (current(cell) != change.cardString("old")) fail("old_mismatch","单元格当前文字与 old 不同，请读 blocks 核对，整批未写入。")
+            if (current(cell) != change.cardString("old")) fail("old_mismatch","卡片或单元格在你读过之后被改了，重新读取后再改；不要用旧内容覆盖。原值与 old 不同，整批未写入。")
             val value = change.cardString("text")
             if ('\u0000' in value || '\r' in value) fail("invalid_cell_text","请使用可写入 HTML 的文字，换行用 LF。")
             val span = bounds(cell)

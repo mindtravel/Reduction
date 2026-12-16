@@ -43,7 +43,8 @@ enum class CardAction(
     ROWS("rows", CardEffect.EDIT, "columns", "caption", "view", "at"),
     URL("url", CardEffect.EDIT, "text", "at"), TEXT("text", CardEffect.EDIT, "style", "at");
 
-    val arguments = qualifiers.toSet() + if ('.' in field) "action" else field
+    val arguments: Set<String> = qualifiers.toSet() + (if ('.' in field) "action" else field) +
+        if (effect == CardEffect.EDIT && field !in setOf("create", "card.restore", "undo", "githubActivity")) setOf("revision") else emptySet()
 
     fun requireArguments(op: JSONObject) {
         val extra = op.keys().asSequence().toSet() - arguments
@@ -55,7 +56,7 @@ enum class CardAction(
     }
 
     fun modelArguments(): Set<String> = when (this) {
-        MOVE -> setOf("action", "ref", "at")
+        MOVE -> setOf("action", "ref", "at", "revision")
         RENAME, DELETE, SHARE -> emptySet()
         else -> arguments
     }
