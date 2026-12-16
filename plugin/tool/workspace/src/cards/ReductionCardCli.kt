@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /** CLI arguments name business resources. Only the current node can supply the dispatcher. */
 internal class ReductionCardCli(private val call: (JSONObject, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?) -> ToolExecution) : WorkspaceCardCommand {
-    private data class Source(val id: String, val path: String, val bodyRevision: String, val lifecycleRevision: String)
+    private data class Source(val id: String, val path: String, val revision: String)
     private val observed = HashMap<String, Source>()
 
     override fun beginNode() = observed.clear()
@@ -34,7 +34,7 @@ internal class ReductionCardCli(private val call: (JSONObject, com.mindtravel.re
             val result = card(target, JSONObject().put("source", true))
             if (result.status == ToolExecution.Status.SUCCEEDED) {
                 val row = JSONObject(result.text)
-                val source = Source(row.getString("id"), row.getString("name"), row.getString("revision"), row.getString("lifecycleRevision"))
+                val source = Source(row.getString("id"), row.getString("name"), row.getString("revision"))
                 observed.entries.removeIf { it.value.id == source.id }
                 observed[source.id] = source
                 observed[source.path] = source
@@ -52,7 +52,7 @@ internal class ReductionCardCli(private val call: (JSONObject, com.mindtravel.re
                 }
                 val source = requireNotNull(observed[target])
                 return card(source.id, JSONObject().put("action", "attachment.delete").put("id", words[4])
-                    .put("revision", source.lifecycleRevision))
+                    .put("revision", source.revision))
             }
             "restore" -> {
                 val trash = if (target.trimStart().startsWith("{")) JSONObject(target).getString("trashId") else target
@@ -73,8 +73,8 @@ internal class ReductionCardCli(private val call: (JSONObject, com.mindtravel.re
             if (before.status != ToolExecution.Status.SUCCEEDED) return before
         }
         val source = requireNotNull(observed[target])
-        val op = if (action == "edit") JSONObject().put("replace", frame.getString("input")).put("revision", source.bodyRevision)
-            else JSONObject().put("action", "card.$action").put("from", source.path).put("revision", source.lifecycleRevision)
+        val op = if (action == "edit") JSONObject().put("replace", frame.getString("input")).put("revision", source.revision)
+            else JSONObject().put("action", "card.$action").put("from", source.path).put("revision", source.revision)
         if (action == "move") op.put("to", destination())
         val result = card(source.id, op)
         if (result.status == ToolExecution.Status.SUCCEEDED) observed.entries.removeIf { it.value.id == source.id }

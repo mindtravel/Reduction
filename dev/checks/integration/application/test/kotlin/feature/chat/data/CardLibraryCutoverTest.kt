@@ -31,7 +31,7 @@ class CardLibraryCutoverTest {
         exchange()
         val data = ByteArray(240003) { (it * 37).toByte() }
         val mounted = computer.attach(id.value,"unembedded.pdf","application/pdf",data.inputStream())
-        assertTrue(phone.rename(id.value,"folder/new"))
+        assertEquals("renamed", phone.rename(id.value,"folder/new").status)
         repeat(2) { exchange() }
         for (replica in listOf(phone,computer)) {
             assertEquals(id,replica.idOf("folder/new"))
@@ -49,7 +49,7 @@ class CardLibraryCutoverTest {
         val suggestion = java.util.UUID.randomUUID().toString()
         cards.addSuggestion(target.value,JSONObject().put("id",suggestion).put("quote","old")
             .put("before","").put("after","").put("note","review"))
-        assertTrue(cards.rename(target.value,"moved"))
+        assertEquals("renamed", cards.rename(target.value,"moved").status)
         val other = cards.create("target","other")
         val second = cards.create("another/target","second")
         val choices=assertThrows(IllegalArgumentException::class.java) { cards.idOf("target") }.message.orEmpty()

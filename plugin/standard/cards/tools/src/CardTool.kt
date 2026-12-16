@@ -10,6 +10,7 @@ import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
 import com.mindtravel.reduction.runtime.api.card.CardEffect
 
 import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.api.card.CardNames
 import com.mindtravel.reduction.runtime.loading.tool.PdfSource
 
 
@@ -100,20 +101,22 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("list","true 列出卡片名，folder 可限定目录",false,jsonType=JsonType.Boolean),
                 ToolParam("folder","逻辑目录",false),
                 ToolParam("create","新卡的完整 HTML 或 Markdown 正文",false),
+                ToolParam("rename","把卡片改名为新名字（不含文件夹；换文件夹用 moveFolder）。需要读卡得到的 revision。",false),
+                ToolParam("moveFolder","把卡片移到目标文件夹（空字符串表示卡库根目录），卡名不变。需要读卡得到的 revision。",false),
                 ToolParam("replace","替换整卡的 HTML 或 Markdown 正文，需要 source 返回的当前 revision。",false),
                 ToolParam("undo","撤销助手最近一次对这张卡的改动，恢复到改动前的正文；用户要改回去、恢复原样或撤回刚改的内容时用它，不要重新编辑正文。卡片在这之后又被别处改过时不覆盖，会说明无法撤销。",false,jsonType=JsonType.Boolean),
                 ToolParam("githubActivity","公开仓库 owner/repo。须启用 github_repository；将全部 Issue 和 PR 写入命名卡或按 ID 刷新同一卡的自动区，保留手写内容。",false),
-                ToolParam("action","表格先读 blocks。选区用 table.range.describe；table.merge / table.unmerge 使用 selection.start 与 end。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。整卡移动或删除传 lifecycleRevision，块移动用 block.move；删除附件用 attachment.delete，并传 attachments 中唯一条目的原文或 ID 和 lifecycleRevision。",false,
+                ToolParam("action","表格先读 blocks。选区用 table.range.describe；table.merge / table.unmerge 使用 selection.start 与 end。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。块移动用 block.move；删除整卡用 card.delete 并传读卡得到的 revision，恢复用 card.restore 和 trashId；删除附件用 attachment.delete，并传 attachments 中唯一条目的原文或 ID 和读卡得到的 revision。",false,
                     choices=declaredActions),
                 ToolParam("tableRef","从 blocks 的表格条目原样复制。",false),
                 ToolParam("selection","表体矩形的 start/end，均使用 cellRef 或均使用从 1 开始的 row、column。",false,jsonType=JsonType.Object),
                 ToolParam("cellRef","从该表 rows 的单元格复制，代替 row 和 column。",false),
                 ToolParam("changes","同一表格的原子批量替换。每项含 cellRef 或 row+column，以及 old 和 text。",false,jsonType=JsonType.Array,items=JsonType.Object),
                 ToolParam("operationId","写入回执或 reconcile_write 返回的操作编号；table.reconcile 只读取本卡的提交记录。",false),
-                ToolParam("from","可选，源卡当前规范全名",false),
-                ToolParam("to","移动的目标完整卡名（含目录）；恢复省略表示恢复原路径",false),
+                ToolParam("from","card.delete 可选的源卡当前规范全名",false),
+                ToolParam("to","card.restore 可选的恢复目标完整卡名（含目录）；省略表示恢复原路径",false),
                 ToolParam("trashId","恢复需要删除动作返回的这一份删除凭据",false),
-                ToolParam("revision","表格写入复制 blocks 返回的 revision；整卡内容替换复制 source 的 revision；生命周期操作使用 lifecycleRevision。",false),
+                ToolParam("revision","读卡得到的 revision。表格写入复制 blocks 返回的 revision；整卡内容替换、改名、换文件夹和删除都使用读卡得到的 revision。",false),
                 ToolParam("text","组件文字和替换文字均按纯文本保存，包括 Markdown 井号。",false),
                 ToolParam("style","新增 text 组件的样式。二级标题用 {\"text\":\"小标题\",\"style\":\"h2\"}，三级标题用 h3。写入后用 blocks 核对 tag。routine 用于合写 API 开销、开源说明和仓库链接。ref 或 target 只改原组件内容，改变已有组件类型需读取 source 和 revision 后用 replace。",false,choices=cardTextStyles),
                 ToolParam("target","唯一匹配的原文片段或组件标签。与 text 同传修改文字，与 view 同传切换表格样式 table、share 或 bar。",false),
@@ -198,7 +201,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             JSONObject().put("move",raw.getString("ref")).put("at",raw.getJSONObject("at"))
         } else raw
         val action = CardAction.decode(op)
-        require(action !in setOf(CARD_MOVE,CARD_DELETE,CARD_RESTORE,RENAME,DELETE)) { "整卡移动、删除和恢复需要通过已授权的工作区执行" }
+        require(action !in setOf(CARD_MOVE,CARD_DELETE,CARD_RESTORE,DELETE)) { "整卡移动、删除和恢复需要通过已授权的工作区执行" }
         action.requireArguments(op)
         if (action == DELIVER) {
             require(libraryEditing && delivery != null && op.getBoolean("deliver"))
@@ -241,8 +244,8 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
 
     private fun operate(name:String,op:JSONObject,action:CardAction,commit:CardCommit?):String {
         val request = JSONObject().put("card", name)
-        if(action.effect == CardEffect.EDIT)com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.requireAgentEditable(cards.pathOf(name),creatingDraft=op.has("create"))
-        if(op.has("rename"))com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.requireAgentEditable(op.getString("rename"))
+        if(action.effect == CardEffect.EDIT && action !in setOf(RENAME, MOVE_FOLDER))
+            com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.requireAgentEditable(cards.pathOf(name),creatingDraft=op.has("create"))
         fun scopedFile(path:String):File {
             val source=File(path)
             if(libraryRoot==null)return source
@@ -289,6 +292,9 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             return JSONArray(personalCards.map { JSONObject().put("id",it.id).put("name",it.name) }).toString()
         }
         require(name.isNotBlank()) { "请指定卡片名" }
+        if (action != LIST && cards.resolve(name) == null) cards.renamedPathOf(name)?.let { renamed ->
+            throw ToolProblem("not_found", "卡片已改名为「$renamed」，请使用新名字或卡片 ID")
+        }
         if (action == UNDO) return synchronized(cards) {
             require(op.optBoolean("undo")) { "undo 需要 true" }
             val row = cards.resolve(name) ?: throw ToolProblem("not_found","卡片不存在")
@@ -312,14 +318,41 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         if (action == REPLACE) return synchronized(cards) {
             require(libraryEditing && !cards.isProgramCard(name))
             val target = CardWriteTarget.read(cards,name)
-            val current = requireNotNull(target.source)
-            if (revision(current) != op.getString("revision")) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("version_conflict","正文已变化，请重新读取")
+            if (target.revision != op.getString("revision")) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("version_conflict","卡片已变化，请重新读取")
             val document = com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(op.getString("replace"))
             check(commit.save(cards,target,document) == "saved") { "未能保存修改" }
             "已保存"
         }
         return when (action) {
-            DELIVER, LIST, CREATE, REPLACE, UNDO, GITHUB_ACTIVITY, RENAME, DELETE, CARD_MOVE, CARD_DELETE, CARD_RESTORE -> error("Operation already dispatched: $action")
+            DELIVER, LIST, CREATE, REPLACE, UNDO, GITHUB_ACTIVITY, DELETE, CARD_MOVE, CARD_DELETE, CARD_RESTORE -> error("Operation already dispatched: $action")
+            RENAME, MOVE_FOLDER -> synchronized(cards) {
+                val current = cards.resolve(name) ?: run {
+                    val renamed = cards.renamedPathOf(name)
+                    throw ToolProblem("not_found", if (renamed != null) "卡片已改名为「$renamed」，请使用新名字或卡片 ID" else "卡片不存在")
+                }
+                val expected = op.optString("revision")
+                require(expected.matches(Regex("[0-9a-f]{64}"))) { "改名和换文件夹需要读卡得到的 revision；请先读取卡片。" }
+                val target = try { CardNames.renamedPath(current.path, action, op) }
+                catch (error: IllegalArgumentException) { throw ToolProblem("invalid_arguments", error.message ?: "卡片名称或文件夹无效") }
+                val result = commit.edit(cards, name) {
+                    cards.rename(current.id.value, target, expected, com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.Writer.AGENT, null)
+                }
+                when (result.status) {
+                    "renamed" -> JSONObject().put("status", "renamed").put("id", result.cardId)
+                        .put("name", result.to).put("from", result.from).put("to", result.to)
+                        .put("revision", result.revision).toString()
+                    "path_conflict" -> {
+                        val existing = result.existingPath ?: result.to ?: target
+                        val id = result.existingCardId?.let { "（ID $it）" }.orEmpty()
+                        throw ToolProblem("path_conflict", "重名：已有卡片「$existing」$id。请换一个名字，或先处理已有卡片。")
+                    }
+                    "not_found" -> throw ToolProblem("not_found",
+                        result.renamedTo?.let { "卡片已改名为「$it」，请使用新名字或卡片 ID" } ?: "卡片不存在")
+                    "forbidden" -> throw ToolProblem("permission", result.reason ?: "这张卡片不能改名")
+                    "version_conflict" -> throw ToolProblem("version_conflict", "卡片版本已变化，请重新读取后再试。")
+                    else -> throw ToolProblem("invalid_arguments", result.reason ?: "改名未完成：${result.status}")
+                }
+            }
             MOVE -> {
                 require(op.optJSONObject("at") != null) { "移动需要 at:{after:ref} 或 at:{before:ref}" }
                 update(op)
@@ -358,11 +391,12 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             SOURCE, RENDER -> {
                 val row = cards.resolve(name)
                 val source = row?.document ?: cards.document(name) ?: throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_found","卡片不存在")
-                val revision = revision(source)
+                val contentRevision = revision(source)
+                val revision = row?.lifecycleRevision() ?: contentRevision
                 if (action == SOURCE) {
                     require(op.getBoolean("source"))
                     JSONObject().put("id",name).put("name",row?.path ?: cards.pathOf(name))
-                        .put("revision",revision).put("source",source).put("lifecycleRevision",row?.lifecycleRevision()).apply {
+                        .put("revision",revision).put("source",source).apply {
                             if (row!=null && (source.contains("<table",ignoreCase=true) || '|' in source)) {
                                 val html=com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(source)
                                 if (html.contains("<table",ignoreCase=true)) {
@@ -379,7 +413,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                             }
                         }.toString()
                 } else synchronized(cards) {
-                    require(op.getBoolean("render") && op.optString("revision",revision) == revision && cards.document(name) == source) { "正文版本已变化，请重新读取" }
+                    require(op.getBoolean("render") && op.optString("revision",revision) in setOf(revision,contentRevision) && cards.document(name) == source) { "正文版本已变化，请重新读取" }
                     val page = op.optInt("page",1)
                     require(page > 0) { "page 从 1 开始" }
                     val view = op.optString("view","public")

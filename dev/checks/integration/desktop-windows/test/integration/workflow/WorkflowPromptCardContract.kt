@@ -159,7 +159,7 @@ private fun verifyPlanningPromptSync(temp: File) {
     val error = runCatching { PromptPack.resource("workflow/plan") }.exceptionOrNull()?.message.orEmpty()
     check(selected.value in error && alternative.value in error)
 
-    check(desktop.rename(alternative.value, draft))
+    check(desktop.rename(alternative.value, draft).status == "renamed")
     repeat(2) { check(exchange().conflicts.isEmpty()) }
     val reopened = open(desktopDirectory)
     WorkflowPromptCards.bind(CardRepository(reopened, desktopDirectory), PromptSources)
@@ -183,7 +183,7 @@ private fun verifyPlanningPromptDuplicates(cards: CardRepository) {
 
     check(planningPrompt().replace("\r\n", "\n") == original)
     check(cards.read(selected.value) == original && cards.read(copy.value) == equivalent)
-    check(cards.rename(copy.value, "提示词/工作流/plan-equivalent"))
+    check(cards.rename(copy.value, "提示词/工作流/plan-equivalent").status == "renamed")
 
     val different = "直接汇总，不列验收项"
     val conflictCard = cards.create(path, different)
@@ -193,7 +193,7 @@ private fun verifyPlanningPromptDuplicates(cards: CardRepository) {
     check(path in message && selected.value in message && conflictCard.value in message) { message }
     check(cards.read(selected.value) == original && cards.read(conflictCard.value) == different)
 
-    check(cards.rename(conflictCard.value, "提示词/工作流/plan-alternative"))
+    check(cards.rename(conflictCard.value, "提示词/工作流/plan-alternative").status == "renamed")
     check(planningPrompt() == original)
     check(cards.read(selected.value) == original && cards.read(copy.value) == equivalent)
     check(cards.read(conflictCard.value) == different)
