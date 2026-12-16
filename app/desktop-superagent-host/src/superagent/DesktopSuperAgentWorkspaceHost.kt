@@ -63,9 +63,9 @@ class DesktopSuperAgentWorkspaceHost(
     private val access = WorkspaceAccessPolicy(binding, storage.originals, storage.repository, authority.checkCurrent, execution.io)
     private val root get() = access.root
     private val failures = HostFailures({ type, value -> diagnostics.observation(null, type, value) }, diagnostics.hostCause, diagnostics.hostNotice)
-    private val subscription = requireNotNull(com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins.firstOrNull()) {
-        "No subscription model plugin is installed"
-    }.bind(binding.project)
+    // The minimal plugin set carries no subscription program; the workspace then runs on its API models alone.
+    private val subscription = (com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins.firstOrNull()
+        ?: com.mindtravel.reduction.runtime.model.NoSubscriptionModel).bind(binding.project)
     internal val localModels = com.mindtravel.reduction.runtime.model.LocalModelCatalog(subscription)
     private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), sessions.gateway, diagnostics.span, diagnostics.observation, failures, localModels)
     private val executionPaths=ConcurrentHashMap<String,String>()
