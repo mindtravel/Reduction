@@ -1582,15 +1582,61 @@ async function attachFiles(files, position) {
   }
 }
 
-document.getElementById('cardExport').addEventListener('change', event => {
-  const format = event.target.value;
-  event.target.value = '';
-  if (!format || !state.cardName) return;
-  if (!saveBeforeCardAction()) return;
+function unsavedScreenReason() {
+  if (composing) return '有内容没存上，先处理再导出';
+  if (activeBlockConflicts > 0) return '这一块两边都改了，请选择保留哪一份';
+  if (editor.pending()) return '保存结果待核对，草稿已保留。';
+  if (editor.rejected === 'version_conflict') return '卡片已在别处改过，请先处理保存冲突';
+  if (hasUnsavedCardDraft()) return '有内容没存上，草稿已保留';
+  if (editor.base?.revision && htmlEditor) {
+    const comparison = htmlEditor.compareWith(editor.base.text);
+    if (comparison && !comparison.equal) return '有内容没存上';
+  }
+  return '';
+}
+
+function saveScreenForExport() {
+  if (!composing) autoSave();
+  const reason = unsavedScreenReason();
+  if (!reason) return true;
+  if (!document.getElementById('cardSaveState').textContent) saveStatus(reason);
+  ui.toast('有内容没存上，先处理再导出（见状态栏）');
+  return false;
+}
+
+async function refreshScreenForExport() {
+  const name = state.cardName;
+  const fresh = fetchCardSnapshot(name, {display: true});
+  if (!fresh) { ui.toast('暂时读不到卡片最新版本，请稍后再试'); return false; }
+  const frame = ui.els.cardBody.querySelector('iframe');
+  const shown = frame?.cardName === name ? frame.cardRawSource : null;
+  if (shown === fresh.content) return true;
+  renderOpenCard();
+  const next = ui.els.cardBody.querySelector('iframe');
+  if (!next || next === frame || next.cardReady) return true;
+  await new Promise(resolve => {
+    const done = () => { next.removeEventListener('load', done); resolve(); };
+    next.addEventListener('load', done);
+  });
+  return true;
+}
+
+async function exportCurrentCard(format) {
+  if (!state.cardName) return;
+  if (editing()) {
+    if (!saveScreenForExport()) return;
+  } else if (!(await refreshScreenForExport())) return;
   const result = callBridge('exportCard', state.cardName, format);
   if (result?.startsWith('已复制到剪贴板：')) ui.toast(format + '到达剪切板！');
   else if (result?.startsWith('已导出到 ')) ui.toast(format + '已导出！');
   else ui.toast(result || '导出失败');
+}
+
+document.getElementById('cardExport').addEventListener('change', event => {
+  const format = event.target.value;
+  event.target.value = '';
+  if (!format || !state.cardName) return;
+  void exportCurrentCard(format);
 });
 
 export async function copyCard() {
