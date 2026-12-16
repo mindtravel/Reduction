@@ -8,16 +8,20 @@ import { SOURCE } from '../../components/html/source.js';
 import { validateHtml } from '../../../plugins/card/privacy.js';
 import { preparePrivacyControls, bindPrivacyControls } from './privacy-controls.js';
 import { prepareEditorCopyTargets } from '../../components/html/copy-targets.js';
+import { mergeCardBlocks } from './card-block-merge.js';
+import { cardBlockTable } from './card-block-html.js';
 
 const SOURCE_ID = 'data-reduction-source-id';
 const BLOCK = 'p,h1,h2,h3,h4,h5,h6,li,td,th,figcaption,blockquote,aside,dd,dt';
 const NONEDITABLE = 'pre,a,img,audio,video,svg,math,iframe,object,form,button,select,textarea,' +
   '.card-text-format,.card-privacy-control,.card-copy,.card-source-head,.reduction-chart-output,' +
   '[contenteditable="false"]';
-const RUNTIME = '.card-text-format,.card-privacy-control,.card-copy,.card-source-head,.reduction-chart-output';
+const RUNTIME = '.card-text-format,.card-privacy-control,.card-copy,.card-source-head,.reduction-chart-output,' +
+  '.card-change-mark,.card-change-tip,.card-change-menu,.card-block-conflict,.card-change-overlay';
 const RUNTIME_ATTRS = [SOURCE_ID, 'data-card-editor-copy-origin', 'data-card-copy-origin',
   'data-reduction-field', 'data-reduction-block', 'data-reduction-table-index',
-  'data-card-picture', 'data-card-privacy-control-target'];
+  'data-card-picture', 'data-card-privacy-control-target', 'data-card-change-mark',
+  'data-card-change-id', 'data-block-conflict-id'];
 const TEXT_SKIP = RUNTIME + ',script,style,template,noscript,[hidden],[aria-hidden="true"],' +
   '[data-slides],[data-pdf-group],.slide-reader,.card-inline-pdf';
 
@@ -69,6 +73,8 @@ export function htmlFields(source, commit, undo, tables) {
   const nonce = crypto.randomUUID();
   const sourceElements = [...doc.body.querySelectorAll('*')];
   const sourcesById = new Map(sourceElements.map((element, index) => [nonce + ':' + index, element]));
+  const sourceIdByElement = new WeakMap();
+  sourceElements.forEach((element, index) => sourceIdByElement.set(element, nonce + ':' + index));
   let nextSourceId = sourceElements.length;
   [...preview.body.querySelectorAll('*')].forEach((element, index) => element.setAttribute(SOURCE_ID, nonce + ':' + index));
   const bindCopyTargets = prepareEditorCopyTargets(doc, preview, source);
@@ -119,6 +125,9 @@ export function htmlFields(source, commit, undo, tables) {
   }
   let boundFrame = null;
   let fullResync = () => serialize(doc);
+  const mergeRecords = new Map();
+  const conflictRecords = new Map();
+  let mergeExternalHandler = null, revertMergedHandler = null, resolveConflictHandler = null;
   return {
     // The mounted preview must keep edit handles and source identities. Authored writes use serialize(doc).
     html: '<!doctype html>\n' + preview.documentElement.outerHTML,
@@ -133,6 +142,21 @@ export function htmlFields(source, commit, undo, tables) {
     },
     resyncFromScreen() {
       return fullResync();
+    },
+    mergeExternal(options) {
+      return mergeExternalHandler ? mergeExternalHandler(options) : {ok: false, reason: 'not-bound', blocks: [], merged: [], conflicts: []};
+    },
+    revertMerged(id) {
+      return revertMergedHandler ? revertMergedHandler(id) : {ok: false};
+    },
+    resolveConflict(id, choice) {
+      return resolveConflictHandler ? resolveConflictHandler(id, choice) : {ok: false};
+    },
+    blockElement(ref) {
+      if (!boundFrame || !ref) return null;
+      for (const element of boundFrame.body.querySelectorAll('[' + SOURCE_ID + ']'))
+        if (element.getAttribute(SOURCE_ID) === ref) return element;
+      return null;
     },
     bind(frame) {
       boundFrame = frame;
@@ -315,8 +339,387 @@ export function htmlFields(source, commit, undo, tables) {
         if (structural) for (const [block, source] of entries) syncBlock(block, source);
         else for (const block of blocks) syncBlock(block);
         for (const table of frame.querySelectorAll('table[data-chart]')) drawChart(table);
-        if (persist) commit(serialize(doc));
+        if (persist) {
+          tables?.edited?.(blocks);
+          commit(serialize(doc));
+        }
       }
+
+      function sourceIdOf(element) { return sourceIdByElement.get(element) ?? null; }
+      function registerSourceId(sourceEl, id) {
+        sourcesById.set(id, sourceEl);
+        sourceIdByElement.set(sourceEl, id);
+      }
+      function unregisterElement(element) {
+        const id = sourceIdByElement.get(element);
+        if (!id) return;
+        sourcesById.delete(id);
+        trackedSources.delete(element);
+        sourceIdByElement.delete(element);
+      }
+      function unregisterSubtree(root, keepRoot = false) {
+        if (!keepRoot) unregisterElement(root);
+        for (const child of root.querySelectorAll('*')) unregisterElement(child);
+      }
+      function unregisterDescendants(root) {
+        for (const child of root.querySelectorAll('*')) unregisterElement(child);
+      }
+      function previewElementForRef(ref) {
+        if (!ref) return null;
+        for (const element of frame.body.querySelectorAll('[' + SOURCE_ID + ']'))
+          if (element.getAttribute(SOURCE_ID) === ref) return element;
+        return null;
+      }
+      function hostOf(previewEl) {
+        let host = previewEl;
+        while (host?.parentElement && host.parentElement !== frame.body) host = host.parentElement;
+        return host?.parentElement === frame.body ? host : previewEl;
+      }
+      function ensureEmptyEditableFields(root) {
+        const document = root.ownerDocument;
+        const targets = [];
+        if (root.nodeType === 1 && root.matches?.(BLOCK)) targets.push(root);
+        targets.push(...root.querySelectorAll(BLOCK));
+        for (const element of targets) if (!element.firstChild) element.append(document.createTextNode(''));
+      }
+      function editableTextNodes(root) {
+        const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (!node.parentElement.closest(excluded) && (node.data.trim() || node.data === '')) nodes.push(node);
+        }
+        return nodes;
+      }
+      function cloneToPreview(node) {
+        const document = frame;
+        if (node.nodeType === 3) return document.createTextNode(node.nodeValue);
+        if (node.nodeType === 8) return document.createComment(node.nodeValue);
+        if (node.nodeType !== 1) return null;
+        const element = document.createElement(node.localName);
+        for (const attribute of node.attributes) element.setAttribute(attribute.name, attribute.value);
+        for (const child of node.childNodes) {
+          const clone = cloneToPreview(child);
+          if (clone) element.append(clone);
+        }
+        return element;
+      }
+      function currentBlockEntries() {
+        const entries = [];
+        for (const node of doc.body.childNodes) {
+          if (node.nodeType === 3 && node.nodeValue.trim()) return null;
+          if (node.nodeType !== 1) continue;
+          const ref = sourceIdOf(node);
+          if (!ref) return null;
+          const previewEl = previewElementForRef(ref);
+          if (!previewEl) return null;
+          entries.push({tag: node.localName, html: node.outerHTML, ref, sourceEl: node, previewEl});
+        }
+        return entries;
+      }
+      function parseBlockElement(html) {
+        const parsed = new DOMParser().parseFromString('<!doctype html><html><body>' + html + '</body></html>', 'text/html');
+        const element = parsed.body.firstElementChild;
+        return element ? doc.importNode(element, true) : null;
+      }
+      function rebuildPreviewElement(sourceEl, existingEl, topId) {
+        const document = frame;
+        const runtimeKids = existingEl
+          ? [...existingEl.children].filter(el => el.matches?.(RUNTIME) || el.classList?.contains('card-copy')) : [];
+        const runtimeAttrs = new Map();
+        if (existingEl) for (const attribute of RUNTIME_ATTRS) {
+          if (attribute === SOURCE_ID) continue;
+          if (existingEl.hasAttribute(attribute)) runtimeAttrs.set(attribute, existingEl.getAttribute(attribute));
+        }
+        const target = existingEl && existingEl.localName === sourceEl.localName
+          ? existingEl : document.createElement(sourceEl.localName);
+        for (const attribute of [...target.attributes]) target.removeAttribute(attribute);
+        for (const attribute of sourceEl.attributes) target.setAttribute(attribute.name, attribute.value);
+        for (const [name, value] of runtimeAttrs) if (!target.hasAttribute(name)) target.setAttribute(name, value);
+        target.setAttribute(SOURCE_ID, topId);
+        target.replaceChildren();
+        for (const child of sourceEl.childNodes) {
+          const clone = cloneToPreview(child);
+          if (clone) target.append(clone);
+        }
+        const sourceNodes = [...sourceEl.querySelectorAll('*')];
+        const previewNodes = [...target.querySelectorAll('*')];
+        for (let index = 0; index < sourceNodes.length; index++) {
+          const id = nonce + ':' + nextSourceId++;
+          registerSourceId(sourceNodes[index], id);
+          previewNodes[index]?.setAttribute(SOURCE_ID, id);
+        }
+        const sourceTexts = editableTextNodes(sourceEl);
+        const previewTexts = editableTextNodes(target);
+        previewTexts.forEach((node, index) => {
+          const handle = document.createElement('span');
+          handle.dataset.reductionField = String(originals.length);
+          originals.push(sourceTexts[index] ?? doc.createTextNode(''));
+          node.replaceWith(handle);
+          handle.append(node);
+        });
+        for (const element of [target, ...target.querySelectorAll(NONEDITABLE)]) {
+          if (!element.matches?.(NONEDITABLE)) continue;
+          element.contentEditable = 'false';
+          element.spellcheck = false;
+        }
+        for (const kid of runtimeKids) target.append(kid);
+        return target;
+      }
+      function createSourceBlock(html) {
+        const sourceEl = parseBlockElement(html);
+        if (!sourceEl) return null;
+        ensureEmptyEditableFields(sourceEl);
+        return sourceEl;
+      }
+      function createNewBlock(html) {
+        const sourceEl = createSourceBlock(html);
+        if (!sourceEl) return null;
+        const ref = nonce + ':' + nextSourceId++;
+        registerSourceId(sourceEl, ref);
+        const previewEl = rebuildPreviewElement(sourceEl, null, ref);
+        return {ref, sourceEl, previewEl, html: sourceEl.outerHTML, tag: sourceEl.localName};
+      }
+      function updateExistingBlock(old, block) {
+        const parsed = parseBlockElement(block.html);
+        if (!parsed) return null;
+        const sourceEl = old.sourceEl, previewEl = old.previewEl;
+        if (parsed.localName !== sourceEl.localName) {
+          ensureEmptyEditableFields(parsed);
+          unregisterSubtree(sourceEl);
+          sourceEl.remove();
+          registerSourceId(parsed, old.ref);
+          const nextPreview = rebuildPreviewElement(parsed, null, old.ref);
+          previewEl.replaceWith(nextPreview);
+          return {ref: old.ref, sourceEl: parsed, previewEl: nextPreview, html: parsed.outerHTML, tag: parsed.localName};
+        }
+        unregisterDescendants(sourceEl);
+        for (const attribute of [...sourceEl.attributes]) sourceEl.removeAttribute(attribute.name);
+        for (const attribute of parsed.attributes) sourceEl.setAttribute(attribute.name, attribute.value);
+        sourceEl.replaceChildren(...[...parsed.childNodes].map(node => doc.importNode(node, true)));
+        ensureEmptyEditableFields(sourceEl);
+        const nextPreview = rebuildPreviewElement(sourceEl, previewEl, old.ref);
+        return {ref: old.ref, sourceEl, previewEl: nextPreview, html: sourceEl.outerHTML, tag: sourceEl.localName};
+      }
+      function removeBlockByRef(ref) {
+        const sourceEl = sourcesById.get(ref);
+        const previewEl = previewElementForRef(ref);
+        if (previewEl) hostOf(previewEl).remove();
+        if (sourceEl) {
+          unregisterSubtree(sourceEl);
+          sourceEl.remove();
+        }
+      }
+      function reorderPreviewHosts(orderedPreviewEls) {
+        const hosts = orderedPreviewEls.map(hostOf);
+        const hostSet = new Set(hosts);
+        const attached = hosts.filter(host => host.isConnected);
+        const current = [...frame.body.children].filter(child => hostSet.has(child) && child.isConnected);
+        const index = new Map(current.map((host, position) => [host, position]));
+        const seq = attached.map(host => index.get(host)).filter(value => value !== undefined);
+        const keep = new Set();
+        if (seq.length) {
+          const tailsIdx = [], tailsVal = [], prev = Array(seq.length).fill(-1);
+          for (let i = 0; i < seq.length; i++) {
+            let low = 0, high = tailsVal.length;
+            while (low < high) { const mid = (low + high) >> 1; if (tailsVal[mid] < seq[i]) low = mid + 1; else high = mid; }
+            if (low > 0) prev[i] = tailsIdx[low - 1];
+            tailsVal[low] = seq[i]; tailsIdx[low] = i;
+          }
+          let at = tailsIdx[tailsIdx.length - 1] ?? -1;
+          while (at >= 0) { keep.add(attached[at]); at = prev[at]; }
+        }
+        for (let i = 0; i < hosts.length; i++) {
+          const host = hosts[i];
+          if (!host || keep.has(host)) continue;
+          const previous = hosts[i - 1];
+          if (previous && previous.parentElement === frame.body) {
+            if (previous.nextSibling !== host) frame.body.insertBefore(host, previous.nextSibling);
+          } else if (!previous) {
+            const next = hosts[i + 1];
+            if (next && next.parentElement === frame.body) frame.body.insertBefore(host, next);
+            else frame.body.append(host);
+          } else frame.body.append(host);
+        }
+      }
+      function applyMergeResult(result, current) {
+        const oldByRef = new Map(current.map(entry => [entry.ref, entry]));
+        const plans = [];
+        const used = new Set();
+        for (const block of result.blocks) {
+          if (block.ref && oldByRef.has(block.ref)) {
+            const old = oldByRef.get(block.ref);
+            used.add(block.ref);
+            if (old.tag === block.tag && old.html === block.html) {
+              plans.push({...old, block});
+            } else {
+              const updated = updateExistingBlock(old, block);
+              if (!updated) return null;
+              plans.push({...updated, block});
+            }
+          } else {
+            const created = createNewBlock(block.html);
+            if (!created) return null;
+            plans.push({...created, block});
+          }
+        }
+        for (const old of oldByRef.values()) if (!used.has(old.ref)) removeBlockByRef(old.ref);
+        for (const plan of plans) doc.body.append(plan.sourceEl);
+        reorderPreviewHosts(plans.map(plan => plan.previewEl));
+        return plans;
+      }
+      function neighborRef(plans, index, direction) {
+        for (let at = index + direction; at >= 0 && at < plans.length; at += direction)
+          return plans[at]?.ref ?? null;
+        return null;
+      }
+      function insertBlockWithAnchors(html, {afterRef, beforeRef}) {
+        const created = createNewBlock(html);
+        if (!created) return null;
+        const after = afterRef ? previewElementForRef(afterRef) : null;
+        const before = beforeRef ? previewElementForRef(beforeRef) : null;
+        const afterSource = afterRef ? sourcesById.get(afterRef) : null;
+        const beforeSource = beforeRef ? sourcesById.get(beforeRef) : null;
+        if (afterSource) afterSource.after(created.sourceEl);
+        else if (beforeSource) beforeSource.before(created.sourceEl);
+        else doc.body.append(created.sourceEl);
+        const host = hostOf(created.previewEl);
+        if (after) hostOf(after).after(host);
+        else if (before) hostOf(before).before(host);
+        else frame.body.append(host);
+        return created;
+      }
+      function anchorEntry(plans, baseIndex) {
+        const byBase = new Map();
+        for (const plan of plans) if (plan.block?.baseIndex != null) byBase.set(plan.block.baseIndex, plan);
+        let after = null, before = null;
+        for (const [b, plan] of byBase) {
+          if (b < baseIndex && (!after || b > after.baseId)) after = {baseId: b, plan};
+          if (b > baseIndex && (!before || b < before.baseId)) before = {baseId: b, plan};
+        }
+        return {afterRef: after?.plan.ref ?? null, beforeRef: before?.plan.ref ?? null,
+          anchorPreview: after?.plan.previewEl ?? before?.plan.previewEl ?? null};
+      }
+      function moveBlockByRef(ref, {afterRef, beforeRef}) {
+        const sourceEl = sourcesById.get(ref);
+        const previewEl = previewElementForRef(ref);
+        if (!sourceEl || !previewEl) return false;
+        const afterSource = afterRef ? sourcesById.get(afterRef) : null;
+        const beforeSource = beforeRef ? sourcesById.get(beforeRef) : null;
+        if (afterRef === ref || beforeRef === ref) return false;
+        if (afterSource) afterSource.after(sourceEl);
+        else if (beforeSource) beforeSource.before(sourceEl);
+        else doc.body.append(sourceEl);
+        const host = hostOf(previewEl);
+        const after = afterRef ? previewElementForRef(afterRef) : null;
+        const before = beforeRef ? previewElementForRef(beforeRef) : null;
+        if (after) hostOf(after).after(host);
+        else if (before) hostOf(before).before(host);
+        else frame.body.append(host);
+        return true;
+      }
+      mergeExternalHandler = ({baseText, theirsText, sourceLabel = '', time = Date.now()} = {}) => {
+        if (!frame?.isConnected) return {ok: false, reason: 'not-bound', blocks: [], merged: [], conflicts: []};
+        const base = cardBlockTable(baseText), theirs = cardBlockTable(theirsText);
+        if (!base.ok || !theirs.ok) return {ok: false, reason: 'unparseable', blocks: [], merged: [], conflicts: []};
+        const current = currentBlockEntries();
+        if (!current) return {ok: false, reason: 'mapping', blocks: [], merged: [], conflicts: []};
+        const result = mergeCardBlocks(base.blocks, current, theirs.blocks);
+        if (!result.ok) return result;
+        const plans = applyMergeResult(result, current);
+        if (!plans) return {ok: false, reason: 'apply-failed', blocks: [], merged: [], conflicts: []};
+        const oldPosition = new Map(current.map((entry, index) => [entry.ref, {
+          afterRef: current[index - 1]?.ref ?? null, beforeRef: current[index + 1]?.ref ?? null,
+        }]));
+        const plansByRef = new Map(plans.map(plan => [plan.ref, plan]));
+        const anchorsFor = (entry) => {
+          if (entry.resultIndex >= 0) {
+            return {afterRef: neighborRef(plans, entry.resultIndex, -1),
+              beforeRef: neighborRef(plans, entry.resultIndex, 1)};
+          }
+          return anchorEntry(plans, entry.baseIndex);
+        };
+        for (const entry of result.merged) {
+          const anchors = anchorsFor(entry);
+          const targetPlan = entry.resultIndex >= 0 ? plans[entry.resultIndex] : null;
+          Object.assign(entry, {
+            target: targetPlan?.previewEl ?? null,
+            targetRef: targetPlan?.ref ?? null,
+            afterRef: anchors.afterRef ?? null,
+            beforeRef: anchors.beforeRef ?? null,
+            anchorPreview: anchors.anchorPreview ?? null,
+            beforePosition: entry.ref ? oldPosition.get(entry.ref) : null,
+            at: time, sourceLabel,
+          });
+          mergeRecords.set(entry.id, entry);
+        }
+        for (const conflict of result.conflicts) {
+          const anchors = conflict.resultIndex >= 0 ? anchorsFor(conflict) : anchorEntry(plans, conflict.baseIndex);
+          const targetPlan = conflict.resultIndex >= 0 && conflict.minePresent ? plans[conflict.resultIndex] : null;
+          Object.assign(conflict, {
+            target: targetPlan?.previewEl ?? null,
+            targetRef: targetPlan?.ref ?? null,
+            afterRef: anchors.afterRef ?? null,
+            beforeRef: anchors.beforeRef ?? null,
+            anchorPreview: targetPlan?.previewEl ?? anchors.anchorPreview ?? null,
+            at: time, sourceLabel,
+          });
+          conflictRecords.set(conflict.id, conflict);
+        }
+        return {...result, source: serialize(doc)};
+      };
+      revertMergedHandler = (entryId) => {
+        const record = mergeRecords.get(entryId);
+        if (!record) return {ok: false};
+        const kind = record.kind;
+        if (kind === 'add') {
+          if (record.targetRef && sourcesById.has(record.targetRef)) removeBlockByRef(record.targetRef);
+        } else if (kind === 'delete') {
+          const created = insertBlockWithAnchors(record.beforeHtml, {afterRef: record.afterRef, beforeRef: record.beforeRef});
+          if (!created) return {ok: false};
+        } else {
+          const entries = currentBlockEntries() ?? [];
+          const old = entries.find(entry => entry.ref === record.targetRef);
+          if (!old) return {ok: false};
+          if (old.tag !== record.beforeTag || old.html !== record.beforeHtml) {
+            const updated = updateExistingBlock(old, {tag: record.beforeTag, html: record.beforeHtml});
+            if (!updated) return {ok: false};
+          }
+          if (kind !== 'modify' && record.beforePosition) {
+            moveBlockByRef(record.targetRef, record.beforePosition);
+          }
+        }
+        mergeRecords.delete(entryId);
+        return {ok: true, source: serialize(doc), changed: true};
+      };
+      resolveConflictHandler = (conflictId, choice) => {
+        const record = conflictRecords.get(conflictId);
+        if (!record) return {ok: false};
+        let changed = false;
+        if (choice === 'theirs') {
+          if (record.theirsPresent) {
+            if (record.targetRef && sourcesById.has(record.targetRef)) {
+              const entries = currentBlockEntries() ?? [];
+              const old = entries.find(entry => entry.ref === record.targetRef);
+              if (!old) return {ok: false};
+              if (old.tag !== record.theirsTag || old.html !== record.theirsHtml) {
+                const updated = updateExistingBlock(old, {tag: record.theirsTag, html: record.theirsHtml});
+                if (!updated) return {ok: false};
+                changed = true;
+              }
+            } else {
+              const created = insertBlockWithAnchors(record.theirsHtml, {afterRef: record.afterRef, beforeRef: record.beforeRef});
+              if (!created) return {ok: false};
+              changed = true;
+            }
+          } else if (record.targetRef && sourcesById.has(record.targetRef)) {
+            removeBlockByRef(record.targetRef);
+            changed = true;
+          }
+        }
+        conflictRecords.delete(conflictId);
+        return {ok: true, source: serialize(doc), changed};
+      };
       function range() {
         const selection = frame.getSelection();
         if (!selection?.rangeCount || selection.isCollapsed) return null;

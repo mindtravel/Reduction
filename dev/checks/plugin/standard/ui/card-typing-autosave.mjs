@@ -391,8 +391,8 @@ try {
     await page.close();
   }
 
-  // Composition also refuses external content: the notice appears, the editor is untouched and the
-  // later save becomes a normal revision conflict with the draft kept.
+  // Composition also refuses external content: the editor is untouched during composition, and
+  // once it ends the same block changed by both sides shows that block's three choices.
   {
     const {page, cdp} = await openCard();
     await focusText(page, '目前看来');
@@ -418,8 +418,10 @@ try {
     assert(during.dom.includes('abc'), 'composition preedit was removed by an external change');
     assert.equal(during.library.includes('data-external="1"'), true);
     await cdp.send('Input.insertText', {text: '外'});
-    await page.waitForFunction(() => [...document.querySelectorAll('#cardSaveState button')]
-      .some(button => button.textContent === '用卡库里的'), null, {timeout: 5000});
+    await page.waitForFunction(() => [...document.querySelectorAll('#cardLivePreview iframe')]
+      .some(() => true) && [...(document.querySelector('#cardLivePreview iframe')?.contentDocument
+        ?.querySelectorAll('.card-block-conflict button') || [])].some(button => button.textContent === '用助手的'),
+      null, {timeout: 5000});
     const conflicted = await snapshot(page);
     assertText(conflicted.dom, ['外', '在过去的几天里'], 'conflicted screen');
     assert.equal(conflicted.library.includes('data-external="1"'), true);

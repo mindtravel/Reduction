@@ -7,6 +7,28 @@ import { editorBase } from './editor-session.js';
 import { fetchCardSnapshot } from './card-write.js';
 import { settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
 
+export function showBlockComparison({heading = '两个版本的不同', rows = []}) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'card-conflict-compare';
+  dialog.setAttribute('aria-label', '比较两个版本');
+  const title = document.createElement('h2');
+  title.textContent = heading;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = '关闭';
+  close.onclick = () => dialog.close();
+  const body = document.createElement('div');
+  for (const [label, value] of rows) {
+    const row = document.createElement('p');
+    row.textContent = label + '：' + (value ?? '');
+    body.append(row);
+  }
+  dialog.append(title, close, body);
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export function createCardConflict({editor, fields, pageMode, autoSave, showWriteRejection, saveStatus, refreshDraftPreview}) {
   function showVersionConflict() {
     const area = document.getElementById('cardSaveState');

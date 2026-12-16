@@ -129,6 +129,7 @@ class CardConcurrentEditTest {
             "<h1>现场卡片</h1>" +
             "<aside data-card-routine=\"\">例行说明</aside>" +
             "<p><span style=\"white-space-collapse: preserve;\">原有段落。用户要继续写。</span></p>" +
+            "<p>另一段用来合入。</p>" +
             "<table data-chart=\"table\"><caption>事项表</caption><thead><tr><th>事项</th><th>内容</th></tr></thead>" +
             "<tbody><tr><td>甲</td><td>原值</td></tr></tbody></table>" +
             "<figure><img data-asset=\"a_$assetId\" alt=\"配图\"></figure>" +
@@ -392,6 +393,7 @@ class CardConcurrentEditTest {
         val f = Fixture(root)
         val mainId = newCard(f, "QA/并发编辑")
         val cellId = newCard(f, "QA/并发单元格")
+        val mergeId = newCard(f, "QA/分段合入")
         val lock = Any()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -448,7 +450,7 @@ class CardConcurrentEditTest {
             val script = File(project, "dev/checks/app/desktop-superagent-host/card-concurrent-edit.mjs")
             val evidence = File(project, "app/desktop-superagent-host/build/reports/card-concurrent-edit").apply { mkdirs() }
             val observed = File(evidence, "browser-observed.json")
-            val process = ProcessBuilder("node", script.absolutePath, host, mainId, cellId, observed.absolutePath)
+            val process = ProcessBuilder("node", script.absolutePath, host, mainId, cellId, mergeId, observed.absolutePath)
                 .redirectErrorStream(true).redirectOutput(File(evidence, "node.log")).start()
             try {
                 assertTrue("Node browser reproduction timed out", process.waitFor(120, TimeUnit.SECONDS))

@@ -1722,6 +1722,18 @@
     {
       "url": "workspace-mentions.js",
       "source": "plugin/standard/tasks/ui/workspace/workspace-mentions.js"
+    },
+    {
+      "url": "js/features/cards/card-block-html.js",
+      "source": "plugin/standard/cards/ui/card-block-html.js"
+    },
+    {
+      "url": "js/features/cards/card-block-merge.js",
+      "source": "plugin/standard/cards/ui/card-block-merge.js"
+    },
+    {
+      "url": "js/features/cards/card-block-notice.js",
+      "source": "plugin/standard/cards/ui/card-block-notice.js"
     }
   ],
   "fragments": [

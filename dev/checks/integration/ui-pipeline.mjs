@@ -199,6 +199,16 @@ const runners = {
     assert.equal(typingReport.status, 'passed');
     assert(typingReport.scenarios.length >= 6, 'Missing card typing evidence');
   },
+  'card-block-merge': async (evidence, log) => {
+    await runNode(['--test', 'dev/checks/plugin/standard/ui/card-block-merge.test.mjs'], log);
+    const browser = path.join(evidence, 'browser');
+    await fs.mkdir(browser, {recursive: true});
+    await runNode(['dev/checks/plugin/standard/ui/card-block-merge.mjs', browser], log);
+    const result = JSON.parse(await fs.readFile(path.join(browser, 'report.json'), 'utf8'));
+    assert.equal(result.status, 'passed');
+    assert(result.edges.includes('BM04'), 'Missing block merge edges');
+    assert.equal(result.negativeControl.detected, true);
+  },
   'optional-model-setup': (_, log) =>
     runNode(['dev/checks/plugin/standard/ui/optional-model-setup-contract.mjs'], log),
   'chat-diagnostics': async (evidence, log) => {
