@@ -667,6 +667,60 @@ class DataDirectoryMaintenanceTest {
         assertTrue(health.isOpen)
     }
 
+    /** No data-directory path may be written in the cleanup module: the manifest is the only source. */
+    @Test fun maintenanceModuleHasNoDataDirectoryPathLiterals() {
+        val source = File(repoRoot(), "app/desktop-host/src/host/DataDirectoryMaintenance.kt").readText()
+        val literals = stringLiterals(source)
+        for (entry in DataDirectoryManifest.entries) {
+            for (path in entry.paths) {
+                if (path == "(未登记)") continue
+                val bare = path.trimEnd('/')
+                // A path is a literal when it carries the separator or names a file. Bare directory
+                // names ("retired") also label receipts, so they are checked through the separator.
+                assertFalse("$bare must come from the manifest",
+                    literals.any { it == path || it.startsWith("$bare/") || it.startsWith("$bare\\") })
+                if ('.' in bare) assertFalse("$bare must come from the manifest", literals.contains(bare))
+            }
+        }
+        // The only slash left in a literal is the one join separator.
+        for (literal in literals.filter { '/' in it }) assertEquals("unexpected path literal: $literal", "/", literal)
+        assertTrue(literals.contains("state.json") && literals.contains("receipts.jsonl"))
+    }
+
+    private fun stringLiterals(source: String): List<String> {
+        val result = ArrayList<String>()
+        var index = 0
+        while (index < source.length) {
+            val character = source[index]
+            when {
+                character == '/' && index + 1 < source.length && source[index + 1] == '/' -> {
+                    while (index < source.length && source[index] != '\n') index++
+                }
+                character == '/' && index + 1 < source.length && source[index + 1] == '*' -> {
+                    index += 2
+                    while (index + 1 < source.length && !(source[index] == '*' && source[index + 1] == '/')) index++
+                    index += 2
+                }
+                character == '\'' -> {
+                    index++
+                    while (index < source.length && source[index] != '\'') { if (source[index] == '\\') index++; index++ }
+                    index++
+                }
+                character == '"' -> {
+                    index++
+                    val text = StringBuilder()
+                    while (index < source.length && source[index] != '"') {
+                        if (source[index] == '\\' && index + 1 < source.length) index++
+                        text.append(source[index]); index++
+                    }
+                    result += text.toString(); index++
+                }
+                else -> index++
+            }
+        }
+        return result
+    }
+
     private fun repoRoot(): File {
         var current = File(System.getProperty("user.dir")).absoluteFile
         while (current.parentFile != null && !File(current, "settings.gradle.kts").isFile) current = current.parentFile

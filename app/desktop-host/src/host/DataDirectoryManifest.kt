@@ -348,6 +348,14 @@ object DataDirectoryManifest {
 
     fun entry(id: String): DataDirectoryManifestEntry = entries.first { it.id == id }
 
+    /** The trace and report roots the diagnostic roll owns; the table above spells them. */
+    fun diagnosticsRoots(): Pair<String, String>? {
+        val paths = entry("diagnostics").paths
+        val traces = paths.firstOrNull { it.endsWith("traces/") } ?: return null
+        val reports = paths.firstOrNull { it.endsWith("reports/") } ?: return null
+        return traces to reports
+    }
+
     /** The directory a manifest path names; a trailing slash marks a directory rather than a file. */
     fun directoryPath(entry: DataDirectoryManifestEntry): String =
         entry.paths.first().let { if (it.endsWith("/")) it.dropLast(1) else it }

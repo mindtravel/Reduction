@@ -68,7 +68,8 @@ class DataDirectoryMaintenance(
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
     private val dayMillis = 24L * 60L * 60L * 1000L
-    private val stateRelative = ".data-maintenance"
+    private val stateRelative = DataDirectoryManifest.directoryPath(DataDirectoryManifest.entry("maintenance-state"))
+    private val retiredRelative = DataDirectoryManifest.directoryPath(DataDirectoryManifest.entry("retired"))
     private val stateFile = "state.json"
     private val receiptFile = "receipts.jsonl"
     private val batchFile = ".batch.json"
@@ -278,7 +279,7 @@ class DataDirectoryMaintenance(
         action: (String, String, Long) -> Unit,
         skip: (String, String, Int) -> Unit,
     ) {
-        val retiredRoot = safeCandidate(root, "retired") ?: return
+        val retiredRoot = safeCandidate(root, retiredRelative) ?: return
         if (!Files.isDirectory(retiredRoot, NOFOLLOW_LINKS) || Files.isSymbolicLink(retiredRoot)) return
         val recordedDays = runDays(state, now).filter { it < today(now) }.toSet()
         val batches = runCatching { Files.newDirectoryStream(retiredRoot).use { it.toList() } }.getOrDefault(emptyList())
@@ -317,9 +318,7 @@ class DataDirectoryMaintenance(
         retire: (Path, String) -> Boolean,
         deadline: Long,
     ) {
-        val entry = DataDirectoryManifest.entry("diagnostics")
-        val tracesRelative = entry.paths.firstOrNull { it.endsWith("v2/traces/") } ?: return
-        val reportsRelative = entry.paths.firstOrNull { it.endsWith("v2/reports/") }
+        val (tracesRelative, reportsRelative) = DataDirectoryManifest.diagnosticsRoots() ?: return
         val tracesRoot = safeCandidate(root, tracesRelative.dropLast(1)) ?: return
         if (!Files.isDirectory(tracesRoot, NOFOLLOW_LINKS) || Files.isSymbolicLink(tracesRoot)) return
         val reportsRoot = reportsRelative?.let { safeCandidate(root, it.dropLast(1)) }
@@ -625,7 +624,7 @@ class DataDirectoryMaintenance(
 
     private fun readState(root: Path?): JSONObject? {
         if (root == null) return null
-        val file = safeCandidate(root, "$stateRelative/$stateFile") ?: return null
+        val file = safeCandidate(root, relative(stateRelative, stateFile)) ?: return null
         if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) return null
         val state = runCatching { JSONObject(Files.readString(file, Charsets.UTF_8)) }.getOrNull() ?: return null
         return if (state.optBoolean("initialized")) state else null
@@ -633,7 +632,7 @@ class DataDirectoryMaintenance(
 
     private fun writeState(root: Path, state: JSONObject) {
         val directory = ensureDirectory(root, stateRelative) ?: return
-        val target = safeCandidate(root, "$stateRelative/$stateFile") ?: return
+        val target = safeCandidate(root, relative(stateRelative, stateFile)) ?: return
         val temporary = directory.resolve(".state-" + UUID.randomUUID() + ".tmp")
         try {
             Files.writeString(temporary, state.toString(), Charsets.UTF_8)
@@ -646,7 +645,7 @@ class DataDirectoryMaintenance(
 
     private fun appendReceipt(root: Path, receipt: JSONObject) {
         val directory = ensureDirectory(root, stateRelative) ?: return
-        val target = safeCandidate(root, "$stateRelative/$receiptFile") ?: return
+        val target = safeCandidate(root, relative(stateRelative, receiptFile)) ?: return
         if (Files.isSymbolicLink(target)) return
         runCatching {
             if (Files.isRegularFile(target, NOFOLLOW_LINKS) && Files.size(target) > 256L * 1024L) {
@@ -662,6 +661,9 @@ class DataDirectoryMaintenance(
             }
         }
     }
+
+    /** Joins a data-directory relative path from manifest-derived parts; the separator lives here only. */
+    private fun relative(vararg parts: String): String = parts.joinToString("/")
 
     private fun safeCandidate(root: Path, relative: String): Path? {
         if (relative.isEmpty() || relative.contains('\u0000')) return null
@@ -706,15 +708,15 @@ class DataDirectoryMaintenance(
 
     private fun retiredDestination(root: Path, category: String, name: String, now: Long): Path? {
         val date = today(now)
-        val batch = ensureDirectory(root, "retired/$date") ?: return null
-        val batchReceipt = safeCandidate(root, "retired/$date/$batchFile") ?: return null
+        val batch = ensureDirectory(root, relative(retiredRelative, date)) ?: return null
+        val batchReceipt = safeCandidate(root, relative(retiredRelative, date, batchFile)) ?: return null
         if (!Files.exists(batchReceipt, NOFOLLOW_LINKS)) {
             // A date folder without our receipt was not created by this module; never adopt it.
             if (runCatching { Files.newDirectoryStream(batch).use { it.iterator().hasNext() } }.getOrDefault(true)) return null
             runCatching { Files.writeString(batchReceipt, JSONObject().put("schema", 1).put("movedAt", now).toString(), Charsets.UTF_8) }
                 .onFailure { return null }
         }
-        val directory = ensureDirectory(root, "retired/$date/$category") ?: return null
+        val directory = ensureDirectory(root, relative(retiredRelative, date, category)) ?: return null
         var candidate = directory.resolve(name)
         var suffix = 1
         while (Files.exists(candidate, NOFOLLOW_LINKS)) {
