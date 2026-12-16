@@ -72,13 +72,19 @@ class SuperAgentExecutionDirectories(
         fun checkDirectory(directory:String) {
             checkWorkspace()
             val configured=runtime.store.settings().executor.directory
-            val base=if(configured.isEmpty())File(runtime.config.stateDirectory,"work") else executionFile(configured)
+            val base=if(configured.isEmpty())File(runtime.config.taskRoot,"work") else executionFile(configured)
             if(configured.isNotEmpty()) {
                 require(base.canonicalFile.toPath().startsWith(root.toPath())) { "Worker root is outside this workspace" }
                 check(settings().agentDirectories.single{it.projectId==project}.writable) { "Worker root is not writable" }
             }
             val target=executionFile(directory).toPath().toAbsolutePath().normalize()
             require(target.parent==base.toPath().toAbsolutePath().normalize()) { "Worker directory is outside its configured root" }
+            val owner=runtime.store.tickets.list().singleOrNull { ticket->
+                ticket.execution?.directory?.let { executionFile(it).toPath().toAbsolutePath().normalize() }==target
+            }
+            require(owner!=null && owner.execution?.name?.isNotEmpty()==true && target.fileName.toString()==owner.execution!!.name) {
+                "Worker directory does not belong to its Ticket"
+            }
             var ancestor=target
             while(!Files.exists(ancestor,NOFOLLOW_LINKS))ancestor=requireNotNull(ancestor.parent)
             require(ancestor.toRealPath()==ancestor) { "Worker directory follows a changed path" }

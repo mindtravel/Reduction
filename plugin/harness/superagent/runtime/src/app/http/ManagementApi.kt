@@ -69,7 +69,7 @@ class ManagementApi(private val host:HttpHost) {
                 executorLoad(host.store,host.executorActiveCount()),host.setupState().let{it.problem?:it.feishuProblem})}
             "GET search" -> read(op){search(host,query["q"].orEmpty(),host.sourceLinks)}
             "GET sources" -> read(op){wire(sourcesStatus(host,host.health,host.setupState()))}
-            "GET settings" -> read(op){settingsView(host,host.health,host.setupState(),host.machine.stateDir)}
+            "GET settings" -> read(op){settingsView(host,host.health,host.setupState(),host.machine.stateDir,host.machine.taskRoot)}
             "POST sources/:id/labels" -> afterChecked(op){host.settings.refreshLabels(params.getValue("id"),op)}
             "GET threads" -> read(op){threadList(host,query["filter"]?.takeIf{it in THREAD_FILTERS}?:"subscribed",offset(query["offset"]),limit(query["limit"],20,1000))}
             "GET threads/:key" -> read(op){threadDetail(host,params.getValue("key"),query["before"],limit(query["limit"],50,100),query["around"])

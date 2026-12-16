@@ -17,7 +17,24 @@ class DesktopBetaWorkspace(data: File) {
     private val dataRoot = data.canonicalFile
     val stateDirectory: File = File(dataRoot, "native-runtime/superagent-beta")
     val root: File = File(stateDirectory, "workspace")
+
+    /**
+     * Task-owned files live beside the hidden data directory, not inside it. A sibling path keeps
+     * the same drive and parent as the data directory (so a move is the same-volume rename) while
+     * leaving every parent directory readable to the sandbox.
+     */
+    val workRoot: File = File(requireNotNull(dataRoot.parentFile) { "The data directory needs a parent for the task work root" },
+        dataRoot.name + "-work").canonicalFile
+    val workArtifactsRoot: File get() = File(workRoot, "work-artifacts")
+    val commandStagingRoot: File get() = File(workRoot, "command-staging")
+    val mcpQueriesRoot: File get() = File(workRoot, "mcp-queries")
     private val directory = AgentDirectory(root.path, WorkspacePermission.WRITE, projectId = ID)
+
+    init {
+        require(workRoot.parentFile == dataRoot.parentFile && !workRoot.toPath().startsWith(dataRoot.toPath())) {
+            "任务工作根必须与数据目录平级"
+        }
+    }
 
     val id get() = ID
 

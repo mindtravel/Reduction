@@ -155,6 +155,7 @@ class BetaDispatchIntegrationTest {
         override fun destroyForcibly(): Process { destroy(); return this }
         override fun isAlive() = done.count > 0
         override fun pid() = ProcessHandle.current().pid() + 10_000
+        override fun toHandle(): ProcessHandle = ProcessHandle.current()
     }
 
     internal class Gateway : TestChatGateway() {

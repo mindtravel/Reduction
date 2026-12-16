@@ -36,6 +36,8 @@ interface WorkspaceExecutorHost {
     val lifetime: CancelSignal
     val health: HealthEntry
     val stateDirectory: String
+    /** Base folder for this workspace's task work directories and drafts. */
+    val taskRoot: String get() = stateDirectory
     fun settings(): SuperAgentSettings
     fun closing(): Boolean
     fun paused(): Boolean

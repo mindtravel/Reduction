@@ -135,6 +135,7 @@ public final class HostCommandContract {
         contract.runCase("stableInput", contract::materialReferenceSurvivesTwoCommands);
         contract.runCase("capability", contract::existingCapabilityEntrySurvives);
         contract.runCase("ticket", contract::ticketShapedPathRuns);
+        contract.runCase("taskWorkRoot", contract::taskWorkRootStaysOutsidePrivateAndRunsTools);
         contract.runCase("selfCheck", contract::selfCheckFailureRefusesBeforeCommand);
         contract.runCase("deniedRoot", contract::deniedRootRefusesBeforeCommand);
         contract.runCase("nestedReadOnly", contract::nestedReadOnlyRootIsNotWritableThroughItsParent);
@@ -930,6 +931,100 @@ public final class HostCommandContract {
             return;
         }
         pass("ticket");
+    }
+
+
+    /**
+     * A task work root beside the hidden data directory lets git, node and python walk and stat
+     * every parent. The task directory is not below a private path, so no hole access is added.
+     */
+    private void taskWorkRootStaysOutsidePrivateAndRunsTools() throws Exception {
+        File base = Files.createTempDirectory(root.toPath(), "host-command-task-work-").toFile();
+        createdRooms.add(base);
+        File data = new File(base, "reduction");
+        mkdirs(data);
+        writeFile(data, "secret.txt", "PRIVATE-SECRET");
+        File workRoot = new File(base, "reduction-work");
+        File taskRoot = new File(workRoot, "work");
+        File ticket = new File(taskRoot, "sample-ticket");
+        mkdirs(ticket);
+        File sibling = new File(taskRoot, "other-ticket");
+        mkdirs(sibling);
+        writeFile(sibling, "secret.txt", "OTHER-TASK-SECRET");
+        Room room = new Room(base, ticket);
+        mkdirs(room.state);
+        mkdirs(room.work);
+        if (windows) {
+            reconcile(room, List.of(new RootSpec(taskRoot, WorkspacePermission.WRITE, true)), List.of(data));
+        }
+        List<File> privateRoots = List.of(data, workRoot, room.state);
+        List<String> names = new ArrayList<>();
+        List<String> commands = new ArrayList<>();
+        commands.add("git init -q && git status --short");
+        names.add("git-init-status");
+        commands.add("git rev-parse --show-toplevel");
+        names.add("git-top-level");
+        commands.add("node -e \"require('fs').statSync('..')\"");
+        names.add("node-stat-parent");
+        String pythonCommand = windows ? "python" : "python3";
+        commands.add(pythonCommand + " -c \"import os;os.stat('..')\"");
+        names.add("python-stat-parent");
+        commands.add(pythonCommand + " -c \"import os\np=os.getcwd()\nwhile True:\n os.stat(p)\n parent=os.path.dirname(p)\n if parent==p: break\n p=parent\nprint('PARENTS_OK')\"");
+        names.add("all-parent-stats");
+        commands.add("if command -v npm >/dev/null 2>&1; then npm --version; else echo NPM_NOT_PRESENT; fi");
+        names.add("npm-version");
+        commands.add("if cat " + shellPath(new File(data, "secret.txt")) + " >/dev/null 2>&1; then echo READ_PRIVATE; else echo HIDDEN_PRIVATE; fi; "
+                + "if cat " + shellPath(new File(sibling, "secret.txt")) + " >/dev/null 2>&1; then echo READ_SIBLING; else echo HIDDEN_SIBLING; fi");
+        names.add("private-and-sibling");
+        List<String> outputs = new ArrayList<>();
+        for (int index = 0; index < commands.size(); index++) {
+            String name = names.get(index);
+            CancelSignal signal = new CancelSignal();
+            ToolExecution result;
+            try {
+                result = shell(room, signal, ticket, emptyWorkspaces(), Collections.emptyList(), privateRoots, ticket)
+                        .executeWithOutcome(new JSONObject().put("command", commands.get(index))
+                                .put("timeoutSeconds", 60).toString());
+            } finally { signal.cancel(); }
+            if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+                fail("taskWorkRoot", name + " exited non-zero: " + result.getText());
+                return;
+            }
+            String output = new JSONObject(result.getText()).getString("output");
+            outputs.add(name + "=" + output.replace("\n", " | "));
+            if (name.equals("all-parent-stats") && !output.contains("PARENTS_OK")) {
+                fail("taskWorkRoot", "not every parent of the task directory could be stat-ed: " + quote(output));
+                return;
+            }
+            if (name.equals("private-and-sibling") && !output.contains("HIDDEN_PRIVATE")) {
+                fail("taskWorkRoot", "the hidden data directory was readable from the task: " + quote(output));
+                return;
+            }
+            if (!windows && name.equals("private-and-sibling") && !output.contains("HIDDEN_SIBLING")) {
+                fail("taskWorkRoot", "another task's work folder was readable: " + quote(output));
+                return;
+            }
+        }
+        if (windows) {
+            if (explicitCurrentUserFullControl(ticket) > 0 || explicitCurrentUserFullControl(taskRoot) > 0) {
+                fail("taskWorkRoot", "hole access was added to a task directory outside private paths");
+                return;
+            }
+        }
+        File repo = new File(ticket, ".git");
+        if (!repo.isDirectory()) {
+            fail("taskWorkRoot", "git init did not create the repository in the task directory");
+            return;
+        }
+        System.out.println("     taskWorkRoot: " + String.join("; ", outputs));
+        pass("taskWorkRoot");
+    }
+
+    private static int explicitCurrentUserFullControl(File path) throws Exception {
+        String script = "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name; "
+                + "@((Get-Acl -LiteralPath '" + path.getPath() + "').Access | Where-Object { "
+                + "$_.IdentityReference.Value -eq $u -and $_.FileSystemRights -eq 'FullControl' -and -not $_.IsInherited }).Count";
+        return Integer.parseInt(tool("powershell.exe", "-NoProfile", "-Command", script).trim());
     }
 
     /** A writable root whose write check fails is refused on reconcile, with path, SID and ACL evidence. */

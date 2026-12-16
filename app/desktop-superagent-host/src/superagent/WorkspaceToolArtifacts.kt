@@ -11,7 +11,7 @@ fun workspaceToolArtifacts(runtime: WorkspaceRuntime, project: String, root: Str
                                     goal: () -> String, checkCurrent: () -> Unit): ToolWorkRecord {
     val identity = key("work-artifacts", runtime.config.workspace.bindingId, owner)
     val record = "work-artifacts:" + identity
-    val directory = File(runtime.config.stateDirectory, "work-artifacts/" + identity)
+    val directory = File(runtime.config.taskRoot, "work-artifacts/" + identity)
     fun read(goalText: String): JSONObject {
         val stored = runtime.store.get(record)
         require(stored == null || stored is JSONObject) { "Invalid workspace tool artifact record" }
