@@ -89,7 +89,7 @@ class ShellStartLatencyTest {
         try {
             val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
             val at = "2030-01-01T00:00:00.000Z"
-            val execution = File(runtime.config.stateDirectory, "work/sample").apply { mkdirs() }
+            val execution = File(runtime.config.taskRoot, "work/sample").apply { mkdirs() }
             val ticketId = "benchmark-ticket"
             val assignmentId = "benchmark-assignment"
             val ticket = Ticket(ticketId, "Sample", "decision",

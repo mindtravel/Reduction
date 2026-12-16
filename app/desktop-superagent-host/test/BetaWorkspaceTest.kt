@@ -5,6 +5,14 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.Execution
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.Origin
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
@@ -56,6 +64,51 @@ class BetaWorkspaceTest {
             File(user, ".reduction-mcp-accounts").canonicalFile), protected)
         assertTrue("the whole data directory, including its internal workspace, is protected",
             protected.contains(data.canonicalFile))
+        val sibling = folder.newFolder("work-sibling")
+        val work = DesktopBetaWorkspace(sibling).workRoot
+        assertEquals(sibling.parentFile.canonicalFile, work.parentFile.canonicalFile)
+        assertEquals(sibling.name + "-work", work.name)
+        assertFalse("task work root is outside the hidden data directory",
+            work.toPath().startsWith(sibling.canonicalFile.toPath()))
+        assertTrue("none of the task work root parents is a protected application directory",
+            generateSequence(work.parentFile) { it.parentFile }.none { it.canonicalFile in protected })
+    }
+
+    @Test fun aDataDirectoryWithoutAParentStillGetsADeterministicWorkRoot() {
+        val root = File(System.getProperty("user.home"), ".local/share/reduction-work").canonicalFile
+        val beta = DesktopBetaWorkspace(File(File.separator))
+        assertEquals(root, beta.workRoot)
+        assertFalse(beta.workRoot.toPath().startsWith(beta.stateDirectory.toPath()))
+    }
+
+    @Test fun migrationFailureStaysReadableInTheTaskDetail() {
+        val data = folder.newFolder("migration-data")
+        val config = folder.newFolder("migration-config")
+        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
+        val beta = DesktopBetaWorkspace(data)
+        val id = "a".repeat(32)
+        val name = "sample-${id.take(12)}"
+        val oldWork = File(beta.stateDirectory, "work").apply { mkdirs() }
+        val oldTask = File(oldWork, name).apply { mkdirs() }
+        File(oldTask, "keep.txt").writeText("old bytes")
+        val conflicting = File(beta.workRoot, "work/$name").apply { mkdirs() }
+        File(conflicting, "new.txt").writeText("new bytes")
+        Store(JdbcSqliteDatabase(File(beta.stateDirectory, "orchestrator.sqlite"))).use { engine ->
+            engine.tickets.save(Ticket(id, "Sample", "decision",
+                Mandate("explicit", "version", emptyMap(), ActorRef("assistant", "person"), "scope"),
+                mutableListOf(), mutableListOf(Assignment("assignment", "running", "2026-12-01T00:00:00.000Z")),
+                mutableListOf(), mutableListOf(), "2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z",
+                Origin("source", listOf("source")), execution = Execution(name, oldTask.path, "")))
+        }
+        val owner = owner(data, config, config, AppSettings(), store)
+        try {
+            val row = owner.read(DesktopBetaWorkspace.ID, null, 0).getJSONArray("tickets").getJSONObject(0)
+            assertTrue(row.getJSONObject("migrationFailure").getString("message").isNotEmpty())
+            val detail = owner.read(DesktopBetaWorkspace.ID, "ticket/$id/migration-detail", 0).getString("text")
+            assertTrue(detail, detail.contains("different"))
+            assertEquals("old bytes", File(oldTask, "keep.txt").readText())
+            assertEquals("new bytes", File(conflicting, "new.txt").readText())
+        } finally { owner.close() }
     }
 
     private fun ticketDatabase(file: File, values: List<String>): File {
@@ -161,7 +214,7 @@ class BetaWorkspaceTest {
             assertNull("the executor reads every card, not only one workspace's cards", grant.cardNames)
             assertTrue(grant.card.containsAll(setOf("read", "deliver", "edit")))
 
-            val work = File(beta.root, "work").apply { mkdirs() }
+            val work = File(beta.workRoot, "work").apply { mkdirs() }
             val access = desktopCommandAccess(emptyList(), work, beta.protectedRoots(data, config)) {}
             assertEquals("only the ticket work root is mounted, writable",
                 listOf(work.canonicalFile to true), access.mounts.map { it.directory.canonicalFile to it.writable })
