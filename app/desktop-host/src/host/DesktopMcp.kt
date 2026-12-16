@@ -924,7 +924,7 @@ internal class DesktopMcp(
             val env = System.getenv(); val local = env["LOCALAPPDATA"] ?: return null
             val profile = env["USERPROFILE"] ?: env["HOME"] ?: return null
             return DesktopMcp(home = File(local, "ReductionMCP"), accountRoot = File(profile, ".reduction-mcp-accounts"),
-                node = findNode(env), draft = File(DesktopBetaWorkspace(data).stateDirectory, "work/mcp-queries"),
+                node = findNode(env), draft = DesktopBetaWorkspace(data).mcpQueriesRoot,
                 sandbox = sandbox, env = env, approval = approval, approvalResolved = approvalResolved,
                 confirmationsChanged = confirmationsChanged)
         }

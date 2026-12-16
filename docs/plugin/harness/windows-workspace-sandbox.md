@@ -8,7 +8,7 @@
 
 第一次给刚建好的大文件夹授权时，DACL 和 Low 标签在同一次 `TreeSetNamedSecurityInfo` 遍历里设置，系统按对象回调进度，整棵树只走一遍。宿主不设总时长上限，只看进度：连续 15 秒没有收到进度才判“卡住”并结束助手。授权开始前清单会记下正在处理的根（`pending`），整棵树和写入自检都完成后才清空；助手中途被结束时，下一次对账会重走这些根的整棵树，不只看根目录。授权进行中到达的命令会等对账完成后再开始，不会在半套权限上运行；崩溃留下的 `pending` 根在下次对账完成前拒绝命令。
 
-可写根本身始终保留一条可继承的 Modify 条目和一条可继承的 Low 标签，所以根下新建的文件和目录自动继承。应用自己的受保护目录使用受保护 DACL：只允许 SYSTEM 和同时带当前用户与 LOCAL 登录组的进程访问；工作区受限令牌禁用 LOCAL 组，所以读不到也写不了、删不了，普通桌面进程照常访问。受保护清单由 `DesktopBetaWorkspace.protectedRoots` 在一处给出，Linux 和 Windows 共用，内容是整个数据目录、整个配置目录和 `~/.reduction-mcp-accounts`；对账后新写入内部目录的文件继承保护。任务需要的草稿上级目录作为已登记可写根在受保护数据目录下显式放开：用户本人条目和该路径的能力 SID 条目按继承设置，命令令牌只带当前授权的 SID，所以别的任务无法凭自己的令牌进入；Linux 则每命令只叠加当前任务草稿并遮住其他任务。只读附件目录在命令启动时按同一规则放开为只读，旧 job 私有目录不在放行名单里。
+可写根本身始终保留一条可继承的 Modify 条目和一条可继承的 Low 标签，所以根下新建的文件和目录自动继承。应用自己的受保护目录使用受保护 DACL：只允许 SYSTEM 和同时带当前用户与 LOCAL 登录组的进程访问；工作区受限令牌禁用 LOCAL 组，所以读不到也写不了、删不了，普通桌面进程照常访问。受保护清单由 `DesktopBetaWorkspace.protectedRoots` 在一处给出，内容是整个数据目录、整个配置目录和 `~/.reduction-mcp-accounts`；对账后新写入内部目录的文件继承保护。任务工作根是数据目录旁边的独立目录 `<数据目录名>-work`，不在受保护清单里，启动对账把它下面的 `work/` 整个登记为可写根；任务目录及其全部父目录对沙箱都可 stat，因此不需要在隐藏目录里给任务目录开口。用户授权文件夹仍可能位于别的受限目录，`EnsureHoleAccess` 和 `GitCeilings` 只为那种授权文件夹保留，任务工作根不依赖它们。只读附件目录仍在命令启动时按同一规则放开为只读，旧 job 私有目录不在放行名单里。
 
 ```mermaid
 flowchart LR
@@ -28,7 +28,7 @@ flowchart LR
 | 宿主（`DesktopSuperAgent.refresh` 的现有 reconcile 入口） | 保存设置和应用启动时交出授权的文件夹、三档权限（`read` / `write` / `full`）、是否保护 `.git` 和私有路径；取消授权时触发同一入口；草稿的上级目录也由这同一个入口整个登记为可写 |
 | `ReductionWorkspace.exe` | 由真实路径确定稳定能力 SID；对账时加/删 ACL、加/删完整性标签（可写 Low、嵌套只读显式 Medium、撤销恢复）、给共享受保护清单设受限 DACL 和加/删 `.git` 保护；每条命令按宿主给出的 `cwd`、`argv`、环境、可选时限、本次可写文件夹列表和是否完全权限创建低完整性受限令牌或普通用户令牌、启动进程、收作业树；没有 `timeoutMs` 时不设运行时限 |
 | 宿主 `WorkspaceProcessRunner` / `WorkspaceBash` | 传真实 `cwd`、本次可写文件夹列表、是否保护 `.git`、环境、可选时限（任务命令不传）；读输出、判退出码、取消/显式超时；不再每命令授权 |
-| 应用工作根 | 启动时只通过 `reconcile` 登记 `native-runtime/superagent-beta/work` 整个为可写；不再有单独的草稿登记入口或草稿清单 |
+| 应用工作根 | 启动时只通过 `reconcile` 登记数据目录旁 `<数据目录名>-work/work` 整个为可写；不在隐藏数据目录内，不需要 `EnsureHoleAccess`；不再有单独的草稿登记入口或草稿清单 |
 
 能力 SID 由规范化后的真实路径确定（SHA-256 后编码成 `S-1-5-21-…`），同一路径每次得到同一个 SID；不创建 AppContainer profile，也不按命令派生新身份。
 
@@ -144,7 +144,7 @@ stateDiagram-v2
 
 ## 应用自己的受保护目录
 
-`DesktopBetaWorkspace.protectedRoots(data, config, home)` 是唯一清单：整个数据目录、整个配置目录（含保存密钥与设置）和 `~/.reduction-mcp-accounts`，不再按快照逐项列举，下一层嵌套的路径去重。Windows 对账先给这些整目录设受保护 DACL（`D:P`，仅 SYSTEM 与同时带当前用户和 LOCAL 的进程可读写），再对位于其中的授权根和本次只读挂载加显式放行：写根的用户本人与能力 SID Modify、只读挂载的用户本人与能力 SID ReadAndExecute。受限令牌禁用 LOCAL，所以只有带本次 SID 的命令能打开放行的那一块，别的内部文件和旧 job 目录仍读不到、写不了、删不了。检查用 `protected`、`privateWhole`、`stableInput` 在 Windows 实跑读、写、删除拒绝、对账后新文件和第二命令仍可读输入；Linux 用同一份清单遮成空只读挂载，在 `ticket-workspace.py`、`HostCommandContract` 和 `nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs` 核对。
+`DesktopBetaWorkspace.protectedRoots(data, config, home)` 是唯一隐藏清单：整个数据目录、整个配置目录（含保存密钥与设置）和 `~/.reduction-mcp-accounts`，不再按快照逐项列举，下一层嵌套的路径去重。Windows 对账先给这些整目录设受保护 DACL（`D:P`，仅 SYSTEM 与同时带当前用户和 LOCAL 的进程可读写），再对位于其中的用户授权根和本次只读挂载加显式放行：写根的用户本人与能力 SID Modify、只读挂载的用户本人与能力 SID ReadAndExecute。受限令牌禁用 LOCAL，所以只有带本次 SID 的命令能打开放行的那一块，别的内部文件和旧 job 目录仍读不到、写不了、删不了。任务工作根是数据目录的平级目录，不属于受保护清单，里面的任务目录不需要开口；Linux 额外把任务工作根整体遮住再挂回当前任务自己的目录，保持任务之间不可见。检查用 `protected`、`privateWhole`、`stableInput`、`taskWorkRoot` 在 Windows 实跑读、写、删除拒绝、对账后新文件、第二命令仍可读输入以及任务目录全部父目录可 stat；Linux 用同一份清单遮成空只读挂载，在 `ticket-workspace.py`、`HostCommandContract` 和 `nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs` 核对。
 
 ## 只读根与撤权范围
 
@@ -156,7 +156,7 @@ stateDiagram-v2
 
 ## 工单草稿目录
 
-草稿不再单独登记：启动对账把草稿的上级目录（`native-runtime/superagent-beta/work`）整个登记为可写，和普通授权根走同一个 `reconcile`。没有 `register-draft` 操作、没有 `WorkspaceDraftRegistrar`、没有 `Manifest.drafts` 或 `draftParent` 标志；命令的可写列表仍可写具体草稿目录，助手按清单里包含它的可写根的 SID 授权。登记失败时父目录和其他失败根一样不留在清单的 `roots` 里、进入拒绝清单，之后写该父目录下任何草稿的命令在启动前被拒。
+草稿不再单独登记：启动对账把任务工作根下的 `work/`（`<数据目录名>-work/work`）整个登记为可写，和普通授权根走同一个 `reconcile`。它在隐藏数据目录之外，因此对账不触发任务目录的 `EnsureHoleAccess`，目录及其全部父目录对沙箱可 stat。没有 `register-draft` 操作、没有 `WorkspaceDraftRegistrar`、没有 `Manifest.drafts` 或 `draftParent` 标志；命令的可写列表仍可写具体草稿目录，助手按清单里包含它的可写根的 SID 授权。登记失败时父目录和其他失败根一样不留在清单的 `roots` 里、进入拒绝清单，之后写该父目录下任何草稿的命令在启动前被拒。旧版本工作目录的启动迁移见[数据目录与任务工作根](../../app/data-layout.md)。
 
 ## 工作区如何找到本机工具
 
@@ -428,3 +428,16 @@ PASS all 27 host command cases on windows
 进度看门狗：假进程不输出进度时 15.06 秒报 `Windows workspace reconciliation stuck: no progress for 15 seconds`；每秒输出进度行的假进程运行 32.6 秒后正常通过（没有总时长上限）。
 
 本机 Windows 上 `HostCommandContract` 29 条用例连续三次通过（`--files 70000`，三次均 `PASS all 29 host command cases on windows`）；`native-workspace-command.py` 14 条通过；Linux 上 `HostCommandContract` 18 条通过；`:platform:windows:verifyWindowsCheckSources` 通过。
+
+## 验证记录（2026-12-16，任务工作根移到隐藏数据目录之外）
+
+源码编译当前 `workspace-command.cs`，Java 用本机 Windows JDK 17，Packaged BusyBox、Git、Python、Node 放在独立临时 bundle 中，`HostCommandContract --platform windows --files 1000` 32 条全部通过。`taskWorkRoot` 用例让任务目录位于数据目录旁的 `<数据目录名>-work/work/`，隐藏数据目录仍设受保护 DACL，任务目录不在 `privatePaths` 内：
+
+```
+PASS taskWorkRoot
+PASS all 32 host command cases on windows
+```
+
+该用例依次运行 `git init && git status`、`git rev-parse --show-toplevel`、`node -e "require('fs').statSync('..')"`、`python -c "import os;os.stat('..')"`、逐级 `os.stat` 全部父目录和 `npm --version`（打包环境没有 npm 时输出 `NPM_NOT_PRESENT` 且退出码 0），全部退出码 0；同时核对任务目录和任务工作根没有显式用户 FullControl 放行条目（`EnsureHoleAccess` 未触发），隐藏数据目录里的文件仍不可读。把 `workspace-command.cs` 的 `GitCeilings` 临时置空后重编，同一 `taskWorkRoot` 用例仍全部通过，证明任务目录不再依赖 ceiling。Linux 同一用例在 `:platform:windows:verifyHostCommandContract` 通过。
+
+反例对照：把任务目录放回隐藏数据目录之下（`data/native-runtime/superagent-beta/work/sample-ticket`）并把 `GitCeilings` 临时置空后，同一组检查在逐级 `os.stat` 访问 `…/native-runtime/superagent-beta` 时以 `PermissionError: [WinError 5] 拒绝访问` 失败；原任务目录在工作根外时同样的 `os.stat('..')` 正常，说明用例能区分隐藏父目录与平级工作根。

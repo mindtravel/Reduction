@@ -22,7 +22,7 @@ fun declaredVariables(sources:SourceRegistry,settings:SuperAgentSettings):List<J
         sources.declarations().map{(kind,variables)->obj("owner" to kind,"enabled" to (kind in on),
             "variables" to variables.map{obj("key" to it.key,"description" to it.description)})}
 }
-fun settingsView(host:ViewHost,health:Map<String,Health>,setup:SetupState,stateDir:String):JSONObject {
+fun settingsView(host:ViewHost,health:Map<String,Health>,setup:SetupState,stateDir:String,taskRoot:String=stateDir):JSONObject {
     val store=host.store;val sources=host.sources;val settings=store.settings()
     fun block(name:String,value:Any)=obj("value" to value,"revision" to store.blockRevision(name))
     val rows=sources.instances(settings).map{instance->
@@ -46,5 +46,5 @@ fun settingsView(host:ViewHost,health:Map<String,Health>,setup:SetupState,stateD
     }
     return obj("policyVersion" to policyVersion(settings),"blocks" to obj("policy" to block("policy",settings.policy.toValue()),
         "eval" to block("eval",settings.eval.toValue()),"executor" to block("executor",settings.executor.toValue())),"sources" to rows,
-        "environment" to obj("root" to settings.executor.directory.ifEmpty{File(stateDir,"work").path},"variables" to declaredVariables(sources,settings)))
+        "environment" to obj("root" to settings.executor.directory.ifEmpty{File(taskRoot,"work").path},"variables" to declaredVariables(sources,settings)))
 }

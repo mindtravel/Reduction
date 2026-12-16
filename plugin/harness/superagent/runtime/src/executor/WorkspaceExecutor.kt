@@ -52,7 +52,7 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
         host.effects.handle(EffectKind.delivery,EffectOptions(limit={if(host.paused())0 else 4},quiet=true)) { payload,_->deliverQueued(payload.getString("ticketId")) }
     }
     fun prepare(ticket:Ticket,outcome:Outcome.Accept):Ticket =
-        ticket.copy(execution=ticketExecution(ticket,outcome,host.settings(),host.stateDirectory))
+        ticket.copy(execution=ticketExecution(ticket,outcome,host.settings(),host.taskRoot))
     override fun start(ticket:Ticket,assignment:Assignment) {
         host.effects.enqueue(EffectKind.launch,assignment.id,JSONObject().put("ticketId",ticket.id).put("assignmentId",assignment.id))
     }

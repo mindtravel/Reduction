@@ -32,7 +32,7 @@ class SuperAgentRuntimeHttpHost(
     override val ready get() = runtime.ready
     override val masterId get() = runtime.masterId
     override val machine get() = HttpMachine(runtime.config.stateDirectory.path, promptMaxChars,
-        runtime.config.admissionContextMaxPages, runtime.config.admissionContextTimeoutMs)
+        runtime.config.admissionContextMaxPages, runtime.config.admissionContextTimeoutMs, runtime.config.taskRoot.path)
     override val health get() = runtime.board.all
     // This installation has no Feishu Source or resolved AppLink cache.
     override val sourceLinks: Map<String, String> = emptyMap()
