@@ -95,6 +95,9 @@ export const bridgeMethods = {
     requestBluetoothPermission: ['void'],
     copyText: ['void', 'string'],
     getAppInfo: ['string'],
+    dataUsage: ['string'],
+    cleanupDataNow: ['string'],
+    openExportsFolder: ['boolean'],
     shareDiagnostics: ['void'],
     setWakeWordEnabled: ['boolean', 'boolean'],
     cardDraftSnapshot: ['boolean', 'string', 'string', 'string'],
@@ -111,6 +114,7 @@ export const desktopOnlyMethods = [
     'agentActivity', 'agentActivityHistory', 'agentActivityDetail',
     'setPointerContext', 'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
     'readCardSource', 'saveCardSource', 'showCardSource', 'revealCardPath',
+    'dataUsage', 'cleanupDataNow', 'openExportsFolder',
 ];
 /** Android capabilities with no equivalent desktop action. */
 export const androidOnlyMethods = [

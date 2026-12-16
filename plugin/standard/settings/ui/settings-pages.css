@@ -269,3 +269,7 @@ html.desktop-client #phoneInvitationForm { display:none; }
 }
 .catalog-card:has(+ .catalog-card)::after { opacity:.45; }
 .catalog-card:last-child::after { display:none; }
+.data-usage-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:4px 16px; margin:6px 0 8px; }
+.data-usage-list > div { display:flex; justify-content:space-between; gap:12px; padding:3px 0; border-bottom:1px solid var(--border); }
+.data-usage-list dt { color:var(--muted); }
+.data-usage-list dd { margin:0; font-variant-numeric:tabular-nums; }

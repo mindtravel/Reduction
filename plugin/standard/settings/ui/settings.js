@@ -1,7 +1,7 @@
 import { createTextField } from '../../components/text-field.js';
 import { CUSTOM_PROFILE, MODEL_PROFILES, modelResolution, pairedApiRoute } from '../../core/settings-defaults.js';
 import { decodeAppInfo } from "../../core/host-payload.js";
-import { callBridge } from '../../core/bridge.js';
+import { callBridge, callBridgeAsync } from '../../core/bridge.js';
 import { clearHistory as clearStoredHistory } from '../chat/history-store.js';
 import { readSettingsForEdit, saveSettings as persistSettings, saveTaskModels, settingsFailure } from './settings-store.js';
 import {createModelConflictView} from './model-settings-conflicts.js';
@@ -376,6 +376,76 @@ let clearTimer = null;
 const directoryList = document.getElementById('agentDirectories');
 
 const desktopFolders = document.documentElement.classList.contains('desktop-client');
+
+const usageElements = {
+  library: 'dataUsageLibrary', history: 'dataUsageHistory', diagnostics: 'dataUsageDiagnostics',
+  work: 'dataUsageWork', exports: 'dataUsageExports', retired: 'dataUsageRetired'
+};
+function formatStorageBytes(value) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  return (bytes / (1024 * 1024 * 1024)).toFixed(1) + ' GB';
+}
+function renderDataUsage(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return;
+  const usage = snapshot.usage || {};
+  for (const [key, id] of Object.entries(usageElements)) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = formatStorageBytes(usage[key]);
+  }
+  const last = document.getElementById('dataUsageLastCleanup');
+  if (last) {
+    const at = Number(snapshot.lastCleanupAt) || 0;
+    last.textContent = at > 0 ? '上次清理：' + new Date(at).toLocaleString('zh-CN', {hour12: false}) : '上次清理：尚未清理';
+  }
+  const note = document.getElementById('dataUsageWorkNote');
+  if (note) {
+    const retained = Array.isArray(snapshot.retainedWork) ? snapshot.retainedWork.length : 0;
+    note.hidden = retained === 0;
+    note.textContent = retained > 0 ? '保留 ' + retained + ' 个未交付或使用中的工作目录' : '';
+  }
+}
+function refreshDataUsage() {
+  if (!desktopFolders) return;
+  callBridgeAsync('dataUsage')
+    .then(raw => { if (typeof raw === 'string' && raw) renderDataUsage(JSON.parse(raw)); })
+    .catch(() => {});
+}
+const cleanupDataButton = document.getElementById('cleanupDataNow');
+if (cleanupDataButton) cleanupDataButton.addEventListener('click', async () => {
+  if (cleanupDataButton.disabled) return;
+  const status = document.getElementById('cleanupDataStatus');
+  cleanupDataButton.disabled = true;
+  if (status) status.textContent = '正在清理…';
+  try {
+    const raw = await callBridgeAsync('cleanupDataNow');
+    if (typeof raw !== 'string') throw new Error('cleanup unavailable');
+    const result = JSON.parse(raw);
+    let moved = 0, deleted = 0, bytes = 0;
+    for (const item of result.actions || []) {
+      moved += item.action === 'moved' ? Number(item.count) || 0 : 0;
+      deleted += item.action === 'deleted' ? Number(item.count) || 0 : 0;
+      bytes += Number(item.bytes) || 0;
+    }
+    const message = moved + deleted === 0 ? '没有需要清理的内容'
+      : result.firstRun ? '已移入待删除 ' + moved + ' 项（' + formatStorageBytes(bytes) + '），30 天后自动删除'
+      : '已处理 ' + (moved + deleted) + ' 项（' + formatStorageBytes(bytes) + '）';
+    if (status) status.textContent = message;
+    ui.toast(message);
+    refreshDataUsage();
+  } catch (_) {
+    if (status) status.textContent = '清理未完成，请稍后重试';
+    ui.toast('清理未完成，请稍后重试');
+  } finally {
+    cleanupDataButton.disabled = false;
+  }
+});
+const openExportsButton = document.getElementById('openExportsFolder');
+if (openExportsButton) openExportsButton.addEventListener('click', () => {
+  if (callBridge('openExportsFolder') !== true) ui.toast('未能打开导出文件夹');
+});
 let choosingFolder = false;
 let directoryRadioSequence = 0;
 
@@ -622,6 +692,7 @@ export function openSettings() {
   try {populateSettings(readSettingsForEdit());}
   catch {markSettings('Unavailable','共享配置暂时无法读取，草稿已保留。');renderSharedStatus();}
   if(desktopFolders)window.dispatchEvent(new Event('reduction-task-harness-changed'));
+  refreshDataUsage();
   scheduleStatusRefresh();
 }
 

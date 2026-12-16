@@ -135,9 +135,22 @@ class Desktop(
     private val personalWorkspace = DesktopBetaWorkspace(data)
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
         AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), scope)
+    private var maintenanceThread: Thread? = null
     internal fun serverReady() {
         workspaceStartup.serverReady()
         relayTunnel?.start()
+        if (maintenanceThread == null) {
+            maintenanceThread = Thread({
+                // Let the first screen settle; this is a startup delay, not a state poll.
+                runCatching { Thread.sleep(10_000L) }
+                runCatching { DesktopStartupTiming.measure("dataMaintenance") { dataMaintenance.cleanup() } }
+                    .onFailure { Logs.add("数据清理失败：" + (it.message ?: it.javaClass.simpleName)) }
+            }, "reduction-data-maintenance").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+                start()
+            }
+        }
     }
 
     internal fun setExitHandler(handler: () -> Unit) { exitHandler = handler }
@@ -224,6 +237,25 @@ class Desktop(
     private val scope = CoroutineScope(SupervisorJob() + main.asCoroutineDispatcher())
 
     private val page: PageLink = PageLink(playingId = { speech.playingId })
+    /** Set by the one open path below; cleanup reads only this flag. */
+    private val libraryHealth = LibraryHealth()
+    private val dataMaintenance = DataDirectoryMaintenance(data,
+        activePaths = {
+            listOf("library-core", "directory-lock", "chat-context", "personal-log", "library-snapshots", "library-recovery")
+                .flatMap { DataDirectoryManifest.entry(it).paths }
+                .map { File(data, it.trimEnd('/')).toPath().toAbsolutePath().normalize() }.toSet()
+        },
+        activeTraceIds = { diagnosticLog.activeTraceIds() },
+        libraryOpened = { libraryHealth.isOpen },
+        lease = dataLock,
+        // The host has no trace-to-task map, so any unfinished work means "cannot say": no trace
+        // is cleaned while it runs.
+        unfinishedTraceIds = {
+            val busy = conversation.isBusy() ||
+                (workspacesOwner.currentOrNull()?.pendingWork()?.length() ?: 0) > 0 ||
+                captures.holders().length() > 0
+            if (busy) null else emptySet()
+        })
     private val diagnosticLog = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
         build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
         recoveryExecutor = java.util.concurrent.Executor { task ->
@@ -249,7 +281,7 @@ class Desktop(
     }
     private val personalStore = data.let { directory ->
         com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE)) }
-    }
+    }.also { libraryHealth.confirmOpened(data) }
     private val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)
     private val settings = DesktopSettings(configDir, librarySettings)
     private val settingsEditLock = Any()
@@ -429,6 +461,7 @@ class Desktop(
                 Logs.add("退出清理失败（$name）：${failure.message ?: failure.javaClass.simpleName}")
             }
         }
+        step("数据清理") { dataMaintenance.close() }
         step("对话") { chat.cancel() }
         step("卡片任务") { cardJobs.close() }
         step("录音") { captures.close() }
@@ -881,6 +914,14 @@ class Desktop(
         }
     }
 
+    internal fun dataUsage(): String = dataMaintenance.usage().toString()
+    internal fun cleanupDataNow(): String = dataMaintenance.cleanup().toString()
+    internal fun openExportsFolder(): Boolean {
+        val folder = File(data, "exports")
+        if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) return false
+        return runCatching { DesktopRuntime.platform.files.openFolder(folder); true }.getOrDefault(false)
+    }
+
     // ── the web server ──────────────────────────────────────────────────────
 
 
@@ -907,7 +948,10 @@ class Desktop(
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,
             modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText,
             captureTrace = { captures.submissionTrace(it) },
-            startupNotice = { startupNotice }
+            startupNotice = { startupNotice },
+            dataUsage = ::dataUsage,
+            cleanupDataNow = ::cleanupDataNow,
+            openExportsFolder = ::openExportsFolder
         )
     }
     private val http by lazy {
