@@ -36,6 +36,8 @@ import java.sql.DriverManager
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class DataDirectoryMaintenanceTest {
     @get:Rule val temporary = TemporaryFolder()
@@ -152,9 +154,8 @@ class DataDirectoryMaintenanceTest {
         assertEquals(2, defaults.migrationKeepCount)
         assertEquals(14, defaults.migrationMinDays)
         assertEquals(30, defaults.retiredPurgeDays)
-        assertEquals(20, defaults.retiredMinRuns)
-        assertEquals(20, defaults.retiredMinDays)
-        assertEquals(30, defaults.retiredEvidenceDays)
+        assertEquals(5, defaults.retiredPurgeRunDays)
+        assertEquals(1000, defaults.retiredRunDayMemory)
         assertEquals(14, defaults.diagnosticsMaxDays)
         assertEquals(500L * 1024 * 1024, defaults.diagnosticsMaxBytes)
         assertEquals(7, defaults.taskWorkDays)
@@ -164,7 +165,7 @@ class DataDirectoryMaintenanceTest {
             if (entry.policy == DataDirectoryPolicy.UNKNOWN) continue
             for (path in entry.paths) assertTrue("documented manifest is missing $path", document.contains(path))
         }
-        for (value in listOf("30 天", "2 份", "14 天", "500 MB", "7 天", "20 次")) {
+        for (value in listOf("30 天", "2 份", "14 天", "500 MB", "7 天", "5 个不同运行日")) {
             assertTrue("documented defaults are missing $value", document.contains(value))
         }
     }
@@ -225,6 +226,9 @@ class DataDirectoryMaintenanceTest {
         file(root, "settings.json.before-1-a", "keep-a", now - 40 * day)
         file(root, "settings.json.before-2-b", "keep-b", now - 30 * day)
         file(root, "settings.json.before-3-c", "fresh-c", now - 2 * day)
+        // Not ours: only the two exact migration prefixes above are recognized.
+        file(root, "notes.before-2026.txt", "user-notes", now - 40 * day)
+        write(File(root, "随便.before-x/keep.txt"), "user-folder", now - 40 * day)
 
         // Diagnostics v1 is read-only; v2 has an expired trace, its evidence, a recent trace and an active trace.
         file(root, "diagnostics/v1/manifest.json", "{\"schemaVersion\":1}")
@@ -278,6 +282,11 @@ class DataDirectoryMaintenanceTest {
         assertEquals("keep-a", File(root, "retired/$date/migration-backup/settings.json.before-1-a").readText())
         assertTrue(File(root, "settings.json.before-2-b").isFile)
         assertTrue(File(root, "settings.json.before-3-c").isFile)
+        // Only exact migration prefixes match; other `.before-` root entries stay where they are.
+        assertEquals("user-notes", File(root, "notes.before-2026.txt").readText())
+        assertEquals("user-folder", File(root, "随便.before-x/keep.txt").readText())
+        assertFalse(File(root, "retired/$date/migration-backup/notes.before-2026.txt").exists())
+        assertFalse(File(root, "retired/$date/migration-backup/随便.before-x").exists())
 
         // Diagnostics: expired trace moves; evidence, recent, active and v1 stay.
         assertFalse(File(root, "diagnostics/v2/traces/old-trace").exists())
@@ -322,19 +331,22 @@ class DataDirectoryMaintenanceTest {
         assertTrue(usage.getJSONObject("usage").getLong("retired") > 0)
         assertTrue(usage.getLong("lastCleanupAt") == now)
 
-        // The batch needs this machine's own evidence: 20 completed runs on 20 later days inside a
-        // 30-day run history. A handful of runs is never enough.
+        // This first run's batch needs 30 calendar days plus five later run days. The pre-existing
+        // 2020 batch is already past the calendar bar, so five real run days release it; today's
+        // batch still waits for day 30.
         for (offset in 1..29) {
             DataDirectoryMaintenance(root, clock = { now + offset * day }, activeTraceIds = { setOf("active-trace") },
                 libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
-            assertTrue("batch stayed after $offset later runs", File(root, "retired/2020-01-01").isDirectory)
+            assertTrue("today's batch stayed after $offset later runs", File(root, "retired/$date").isDirectory)
+            if (offset == 3) assertTrue("four run days are not five", File(root, "retired/2020-01-01").isDirectory)
+            if (offset == 4) assertFalse(File(root, "retired/2020-01-01").exists())
         }
         val matured = DataDirectoryMaintenance(root, clock = { now + 30 * day }, activeTraceIds = { setOf("active-trace") },
             libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
         assertFalse(matured.getBoolean("firstRun"))
-        // The ancient batch and the batch this test's first run created both pass the evidence bar.
-        assertEquals(2, actions(matured).getValue("retired").getInt("count"))
-        assertFalse(File(root, "retired/2020-01-01").exists())
+        // Only today's batch is left to release; the ancient one went on its fifth run day.
+        assertEquals(1, actions(matured).getValue("retired").getInt("count"))
+        assertFalse(File(root, "retired/$date").exists())
         assertEquals("user-result", File(root, "exports/user-report.pdf").readText())
         assertEquals(31, receiptLines(root).size)
     }
@@ -371,19 +383,70 @@ class DataDirectoryMaintenanceTest {
         file(root, "agent-runs.json", "one")
         DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
         assertTrue(File(root, "retired/$date/.batch.json").isFile)
-        // The clock is wrong from then on and jumps 40 days. Each run is one completed run on one
-        // day: two later runs are not the evidence deletion needs.
-        for (offset in listOf(40L, 41L)) {
+        // The clock is wrong from then on and jumps 40 days. Even though the calendar check passes,
+        // each launch is only one run day; four later run days are not the five deletion needs.
+        for (offset in 40L..43L) {
             val wrong = DataDirectoryMaintenance(root, clock = { now + offset * day }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
-            assertTrue(File(root, "retired/$date/legacy/agent-runs.json").isFile)
+            assertTrue("batch stayed after ${offset - 39} later run days", File(root, "retired/$date/legacy/agent-runs.json").isFile)
             assertFalse(actions(wrong).containsKey("retired"))
         }
-        // Only a full 30-day run history with 20 later runs deletes it.
-        for (offset in 42L..69L) {
-            DataDirectoryMaintenance(root, clock = { now + offset * day }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
-            if (offset < 69L) assertTrue(File(root, "retired/$date/legacy/agent-runs.json").isFile)
-        }
+        val fifth = DataDirectoryMaintenance(root, clock = { now + 44 * day }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
+        assertEquals(1, actions(fifth).getValue("retired").getInt("count"))
         assertFalse(File(root, "retired/$date").exists())
+    }
+
+    @Test fun aTwiceAWeekUserReleasesTheBatchAroundThirtyDays() {
+        val root = temporary.newFolder("twice-week")
+        card(root, "卡片")
+        file(root, "agent-runs.json", "one")
+        DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
+        // Two starts a week: day 4, 7, 11, 14, 18, 21, 25, 28, then 30. The calendar bar is the
+        // last one to clear.
+        for (offset in listOf(4L, 7L, 11L, 14L, 18L, 21L, 25L, 28L)) {
+            val result = DataDirectoryMaintenance(root, clock = { now + offset * day }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
+            assertTrue("batch stayed on day $offset", File(root, "retired/$date").isDirectory)
+            assertFalse(actions(result).containsKey("retired"))
+        }
+        val released = DataDirectoryMaintenance(root, clock = { now + 30 * day }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
+        assertEquals(1, actions(released).getValue("retired").getInt("count"))
+        assertFalse(File(root, "retired/$date").exists())
+    }
+
+    @Test fun aMonthlyUserReleasesTheBatchAfterFiveMonths() {
+        val root = temporary.newFolder("monthly")
+        card(root, "卡片")
+        file(root, "agent-runs.json", "one")
+        DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
+        // One start a month: the calendar passes at day 30, but only the fifth later run day
+        // (day 150) supplies the five distinct run days.
+        for (month in 1L..4L) {
+            val result = DataDirectoryMaintenance(root, clock = { now + month * 30 * day }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
+            assertTrue("batch stayed after month $month", File(root, "retired/$date").isDirectory)
+            assertFalse(actions(result).containsKey("retired"))
+        }
+        val fifthMonth = DataDirectoryMaintenance(root, clock = { now + 150 * day }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
+        assertEquals(1, actions(fifthMonth).getValue("retired").getInt("count"))
+        assertFalse(File(root, "retired/$date").exists())
+    }
+
+    @Test fun aClockBehindTheLastRecordedRunPurgesNothing() {
+        val root = temporary.newFolder("clock-back")
+        card(root, "卡片")
+        val movedAt = now
+        batch(root, date, movedAt)
+        val movedDay = LocalDate.ofInstant(Instant.ofEpochMilli(movedAt), ZoneId.systemDefault())
+        // Five run days after the move and a last run far ahead: only the backward clock check
+        // stands between this batch and deletion.
+        val days = JSONArray((1L..5L).map { movedDay.plusDays(it).toString() })
+        file(root, ".data-maintenance/state.json", JSONObject()
+            .put("schema", 1).put("initialized", true)
+            .put("lastCleanupAt", movedAt + 100 * day)
+            .put("runCount", 6)
+            .put("runDays", days).toString())
+        val behind = DataDirectoryMaintenance(root, clock = { movedAt + 40 * day }, libraryOpened = opened(root), lease = lease(root), unfinishedTraceIds = { emptySet() }).cleanup()
+        assertTrue(File(root, "retired/$date/legacy/old.txt").isFile)
+        assertFalse(actions(behind).containsKey("retired"))
+        assertTrue(skipped(behind).contains("retired:clock_backwards"))
     }
 
     @Test fun retiredFoldersWithoutOurReceiptAreNeverDeleted() {
@@ -589,13 +652,14 @@ class DataDirectoryMaintenanceTest {
         batch(dc04Root, "2020-01-01", now - 3000 * day)
         for (offset in 1L..29L) {
             DataDirectoryMaintenance(dc04Root, clock = { now + offset * day }, libraryOpened = opened(dc04Root), lease = lease(dc04Root), unfinishedTraceIds = { emptySet() }).cleanup()
-            assertTrue("a batch that is old by date alone stays", File(dc04Root, "retired/2020-01-01").isDirectory)
+            assertTrue("today's batch needs its 30 calendar days", File(dc04Root, "retired/$date").isDirectory)
+            if (offset == 4L) assertFalse("five run days release the pre-existing batch", File(dc04Root, "retired/2020-01-01").exists())
         }
         file(dc04Root, "review-question.json", "three")
         val dc04 = DataDirectoryMaintenance(dc04Root, clock = { now + 30 * day }, libraryOpened = opened(dc04Root), lease = lease(dc04Root), unfinishedTraceIds = { emptySet() }).cleanup()
         assertFalse(dc04.getBoolean("firstRun"))
         assertEquals(1, actions(dc04).getValue("legacy").getInt("count"))
-        assertEquals(2, actions(dc04).getValue("retired").getInt("count"))
+        assertEquals(1, actions(dc04).getValue("retired").getInt("count"))
         traces += trace(listOf("DC01" to "Ready", "DC04" to "Ready"))
 
         val dc05Root = temporary.newFolder("dc05")
@@ -778,6 +842,26 @@ class DataDirectoryMaintenanceTest {
         assertEquals("done", result.getString("status"))
         assertTrue(usage.has("usage"))
         assertTrue("the roll inspects at most its per-run budget", traces.listFiles()!!.size >= 9_500)
+    }
+
+    @Test fun closeWaitsForTheRunningCleanupBeforeExit() {
+        val root = temporary.newFolder("close-wait")
+        card(root, "卡片")
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val maintenance = DataDirectoryMaintenance(root, clock = { now },
+            libraryOpened = { entered.countDown(); release.await(5, TimeUnit.SECONDS); true },
+            lease = lease(root), unfinishedTraceIds = { emptySet() })
+        val worker = Thread({ maintenance.cleanup() }, "cleanup-worker").apply { start() }
+        assertTrue("cleanup must enter its run", entered.await(5, TimeUnit.SECONDS))
+        val closer = Thread({ maintenance.close() }, "cleanup-closer").apply { start() }
+        Thread.sleep(150)
+        assertTrue("exit must wait for the running cleanup", closer.isAlive)
+        release.countDown()
+        closer.join(5_000)
+        worker.join(5_000)
+        assertFalse("close returned after the run", closer.isAlive)
+        assertFalse("cleanup ended", worker.isAlive)
     }
 
     @Test fun tracesOfUnfinishedWorkAreNeverCleaned() {

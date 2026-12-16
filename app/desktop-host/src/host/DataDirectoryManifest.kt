@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktophost.host
 
+import com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE
+
 enum class DataUsageGroup(val label: String) {
     LIBRARY("库"),
     HISTORY("历史"),
@@ -35,12 +37,10 @@ data class DataDirectoryMaintenancePolicy(
     val migrationKeepCount: Int = 2,
     val migrationMinDays: Int = 14,
     val retiredPurgeDays: Int = 30,
-    /** A retired batch needs this many completed cleanup runs after it was moved. */
-    val retiredMinRuns: Int = 20,
-    /** Those runs must also fall on this many distinct calendar days after the move. */
-    val retiredMinDays: Int = 20,
-    /** The state keeps (and requires) this many distinct run days before anything is deleted. */
-    val retiredEvidenceDays: Int = 30,
+    /** A retired batch also needs this many distinct local run days after it was moved. */
+    val retiredPurgeRunDays: Int = 5,
+    /** The state remembers at most this many distinct run days (bounded, oldest dropped first). */
+    val retiredRunDayMemory: Int = 1000,
     val diagnosticsMaxDays: Int = 14,
     val diagnosticsMaxBytes: Long = 500L * 1024 * 1024,
     val taskWorkDays: Int = 7,
@@ -84,10 +84,13 @@ object DataDirectoryManifest {
         ),
         DataDirectoryManifestEntry(
             "migration-backups",
-            listOf("*.before-*"),
-            "历史迁移留下的备份，当前不再写入",
+            listOf(
+                PERSONAL_LIBRARY_FILE + ".before-*",
+                DesktopSettingsMigration.LEGACY_SETTINGS_FILE + ".before-*",
+            ),
+            "历史迁移留下的备份，当前不再写入；名字取自当前库文件名和安装器转换的旧设置文件名",
             "否，无当前代码路径读取",
-            "每类保留最近 2 份，且最近 14 天内的都保留；更早的移入 retired/，30 天后删除",
+            "每类保留最近 2 份，且最近 14 天内的都保留；更早的移入 retired/，30 天后删除；只认这两个确切前缀，其他带 `.before-` 的文件或目录归未知、不动",
             DataUsageGroup.LIBRARY,
             DataDirectoryPolicy.MIGRATION_BACKUP,
         ),
@@ -351,6 +354,14 @@ object DataDirectoryManifest {
     }
 
     fun entry(id: String): DataDirectoryManifestEntry = entries.first { it.id == id }
+
+    /**
+     * Exact name prefixes of the migration backups this program wrote. The matching helpers accept
+     * globs, but cleanup compares these prefixes directly, so an unrelated root entry such as
+     * `notes.before-2026.txt` or `随便.before-x/` stays unknown and is never moved.
+     */
+    fun migrationBackupPrefixes(): List<String> =
+        entry("migration-backups").paths.map { it.removeSuffix("*") }
 
     /** The trace and report roots the diagnostic roll owns; the table above spells them. */
     fun diagnosticsRoots(): Pair<String, String>? {
