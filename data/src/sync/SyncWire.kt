@@ -82,13 +82,6 @@ object PersonalWire {
         require(obj.keys().asSequence().toSet() == names.toSet()) { "Unexpected personal library fields" }
     }
 
-    /** Required fields plus optional fields the older peer may omit or the newer peer may add. */
-    internal fun fieldsAllowing(obj: JSONObject, optional: Set<String>, vararg names: String) {
-        val keys = obj.keys().asSequence().toSet()
-        require(keys.containsAll(names.toList()) && keys.all { it in names || it in optional }) {
-            "Unexpected personal library fields"
-        }
-    }
 
     // Re-encoding typed rows rejects extra fields and JSON coercions on either host.
     private fun <T> checked(row: JSONArray, decode: () -> T, encode: (T) -> JSONArray): T =

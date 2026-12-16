@@ -662,9 +662,7 @@ class Desktop(
         }
     }
     @Volatile private var currentPetSkin = installedSkins?.resolve(personalStore.preferences().skin)
-    private val sync = SealedPersonalExchange(personalStore,
-        System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME")
-            ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull().orEmpty())
+    private val sync = SealedPersonalExchange(personalStore)
 
     // ── the pet: the small figure on the desktop that stands for all this ────
     private val petListening get() = captures.isRecording(CaptureOwner.Pet)

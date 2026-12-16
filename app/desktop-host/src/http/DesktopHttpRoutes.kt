@@ -62,8 +62,8 @@ internal fun notifyTransferChanges(
     recordSource: (List<String>, CardChangeSource) -> Unit,
     onChange: (String) -> Unit
 ) {
-    if (result.cards.isNotEmpty() && result.device.isNotBlank())
-        runCatching { recordSource(result.cards, CardChangeSource.device(result.device)) }
+    if (result.cards.isNotEmpty())
+        runCatching { recordSource(result.cards, CardChangeSource.device()) }
     onChange("")
 }
 

@@ -147,8 +147,7 @@ class AppCore private constructor(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioQueue = AudioQueue(AudioTrackSink()) { callback -> mainHandler.post(callback) }
     private val pcmPlayer = PcmPlayer(context, audioQueue, scope, audioSessions)
-    private val sealedExchange = SealedPersonalExchange(personalStore,
-        "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim())
+    private val sealedExchange = SealedPersonalExchange(personalStore)
     private val sshGateway: PcGateway = SshPcClient(context)
     private val relayClient = com.mindtravel.reduction.platform.android.sync.PhoneRelayClient()
     private val computer = com.mindtravel.reduction.platform.android.sync.ComputerGateway(
@@ -531,9 +530,9 @@ class AppCore private constructor(private val context: Context) {
     internal val phoneSync: PhoneSync = PhoneSync(
         sealedExchange, pcGateway, settingsRepository, scope,
         onApplied = { result ->
-            if (result.cards.isNotEmpty() && result.device.isNotBlank())
+            if (result.cards.isNotEmpty())
                 runCatching { cardRepository.recordChangeSource(result.cards,
-                    com.mindtravel.reduction.plugin.standard.cards.CardChangeSource.device(result.device)) }
+                    com.mindtravel.reduction.plugin.standard.cards.CardChangeSource.device(pairedComputerName())) }
             cardRepository.onChange("")
             devices.afterExchange(memoStore)
             conversation.reloadPersonalMessages()
@@ -555,6 +554,12 @@ class AppCore private constructor(private val context: Context) {
     fun connectSavedComputer() {
         pc.connectSaved()
         phoneSync.changed()
+    }
+
+    /** The existing connection profile names the paired computer; relay profiles carry no name. */
+    private fun pairedComputerName(): String? = settingsRepository.load().let {
+        com.mindtravel.reduction.platform.android.sync.pairedComputerName(
+            computer.profile(PcProfile(it.pcHost, it.pcPort, it.pcUser)))
     }
 
     private fun writeMemoCard() {

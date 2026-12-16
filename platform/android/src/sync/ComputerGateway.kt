@@ -19,6 +19,9 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.CancellationException
 
+/** The existing connection profile names a directly paired computer; relay profiles carry no name. */
+internal fun pairedComputerName(profile: PcProfile): String? = profile.host.trim().ifEmpty { null }
+
 /**
  * The phone's one computer connection. A configured direct SSH route (local LAN or Tailscale)
  * is used when it works; otherwise the same sealed packets travel through the relay service.

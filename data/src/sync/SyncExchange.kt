@@ -11,7 +11,7 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import org.json.JSONObject
 
 /** Pairing data, sequence numbers and content baselines live in the local transaction, outside the snapshot. */
-class PersonalExchange internal constructor(private val store: PersonalStore, private val deviceName: String = "") {
+class PersonalExchange internal constructor(private val store: PersonalStore) {
     class Pending internal constructor(
         val request: JSONObject, internal val sent: PersonalSnapshot, internal val localLibrary: LibraryId,
         internal val peer: String, internal val sequence: Long, internal val models: ModelSettingsState?
@@ -19,11 +19,11 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
         override fun toString() = "Pending(personal exchange; credentials redacted)"
     }
     data class Result(val payload: JSONObject, val changed: Boolean, val conflicts: List<PersonalConflict>,
-                      val cards: List<String> = emptyList(), val device: String = "") {
+                      val cards: List<String> = emptyList()) {
         override fun toString() = "Result(changed=$changed; payload redacted)"
     }
     data class Applied(val changed: Boolean, val more: Boolean, val conflicts: List<PersonalConflict>,
-                       val cards: List<String> = emptyList(), val device: String = "")
+                       val cards: List<String> = emptyList())
 
     fun begin(desktop: LibraryId, pinnedDesktop: String, phone: String): Pending = store.transaction {
         require(pinnedDesktop.isNotBlank())
@@ -37,7 +37,6 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
         val baseline = meta("sync.baseline")?.let(::JSONObject)
             ?: PersonalBaseline.from(PersonalSnapshot(desktop)).encode()
         val request = JSONObject().put("protocol", PersonalWire.PROTOCOL).put("peer", phone)
-            .put("device", deviceName)
             .put("sequence", sequence).put("ack", meta("sync.ack")?.toLong() ?: 0L)
             .put("base", baseline).put("snapshot", PersonalWire.encodeCatalog(sent))
         val models = modelSettings.forSync()
@@ -50,14 +49,11 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
 
     fun accept(request: JSONObject): Result {
         val sharesModels = request.has("modelSettings")
-        PersonalWire.fieldsAllowing(request, setOf("device"), *if (sharesModels)
+        PersonalWire.fields(request, *if (sharesModels)
             arrayOf("protocol", "peer", "sequence", "ack", "base", "snapshot", "modelSettings", "modelBase")
             else arrayOf("protocol", "peer", "sequence", "ack", "base", "snapshot"))
         require(request.get("protocol") == PersonalWire.PROTOCOL) { "请升级两端 Reduction" }
         val peer = BlobHash(request.get("peer") as String).value
-        val incomingDevice = if (request.has("device"))
-            request.get("device") as? String ?: throw IllegalArgumentException("Invalid device name")
-        else ""
         val sequence = request.getLong("sequence")
         val ack = request.getLong("ack")
         require(ack >= 0 && sequence > ack)
@@ -98,23 +94,20 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
                 }
             }
             val payload = JSONObject().put("protocol", PersonalWire.PROTOCOL).put("peer", peer)
-                .put("device", deviceName).put("sequence", sequence).put("snapshot", PersonalWire.encodeCatalog(result))
+                .put("sequence", sequence).put("snapshot", PersonalWire.encodeCatalog(result))
             resultModels?.let { payload.put("modelSettings", it.encode()) }
             Result(payload, current != result || currentModels != resultModels,
                 result.conflicts.filterKeys { it !in current.conflicts }.values.toList(),
-                changedCards, incomingDevice)
+                changedCards)
         }
     }
 
     fun finish(pending: Pending, response: JSONObject, stillPaired: () -> Boolean): Applied {
-        PersonalWire.fieldsAllowing(response, setOf("device"), *if (pending.models != null)
+        PersonalWire.fields(response, *if (pending.models != null)
             arrayOf("protocol", "peer", "sequence", "snapshot", "modelSettings")
             else arrayOf("protocol", "peer", "sequence", "snapshot"))
         require(response.get("protocol") == PersonalWire.PROTOCOL && response.get("peer") == pending.request.get("peer")
             && response.getLong("sequence") == pending.sequence) { "个人库回执与请求不匹配" }
-        val remoteDevice = if (response.has("device"))
-            response.get("device") as? String ?: throw IllegalArgumentException("Invalid device name")
-        else ""
         val remote = PersonalWire.decodeCatalog(response.getJSONObject("snapshot"))
         require(remote.libraryId == pending.sent.libraryId)
         val remoteModels = if (pending.models != null) ModelSettingsState.decode(response.getJSONObject("modelSettings")) else null
@@ -145,7 +138,7 @@ class PersonalExchange internal constructor(private val store: PersonalStore, pr
             require(stillPaired()) { "提交时配对电脑已变化" }
             Applied(current != merged || currentModels != mergedModels, merged != remote || mergedModels != remoteModels,
                 merged.conflicts.filterKeys { it !in current.conflicts }.values.toList(),
-                changedCards, remoteDevice)
+                changedCards)
         }
     }
 
