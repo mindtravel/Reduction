@@ -240,7 +240,7 @@ class Desktop(
     private val apiCredentialCipher by lazy { DesktopSettingsKey.locked(configDir.toPath(), DesktopSettingsKey::read) }
     private val integrationConfig = IntegrationConfig(File(configDir,"integrations.json"), { apiCredentialCipher.seal(it) }, { apiCredentialCipher.open(it) })
     private val toolPlugins = ToolPlugins(configDir, DesktopMcp.windows(data, { company.workspaceSandbox() },
-        approval = { request, _ -> page.askApproval(request.id, request.title, request.message) },
+        approval = { request, answer -> askConfirmation(request, answer) },
         approvalResolved = { id, outcome -> page.approvalResolved(id, outcome) },
         confirmationsChanged = { page.onTasksChanged() }),
         com.mindtravel.reduction.app.desktopcommon.host.DesktopSearch(integrationConfig) { settings.load() }) {
@@ -317,8 +317,11 @@ class Desktop(
     /** The machine's own loudspeakers and microphone; null when they cannot be reached, and the page stands in. */
     private val audio = SystemAudio.find(DesktopRuntime.platform.audio)
     private val microphones = DesktopRuntime.platform.audio.microphones(File(configDir, "microphone-input"))
+    // Always direct: through this machine's system proxy the same handshake measured 760 ms instead of 45 ms.
     private val doubaoRealtime = DoubaoRealtime(client = okhttp3.OkHttpClient.Builder()
-        .followRedirects(false).followSslRedirects(false).build())
+        .proxy(java.net.Proxy.NO_PROXY)
+        .followRedirects(false).followSslRedirects(false).build(),
+        diagnostics = { Logs.add("语音：$it") })
     private val doubaoSpeech = DoubaoSpeech(doubaoRealtime,
         { integrationConfig.voiceService().doubaoCredential }, { integrationConfig.voiceService().doubaoVoice })
     private val streamingVoice: DoubaoStreamingCapture? by lazy {
@@ -690,10 +693,12 @@ class Desktop(
         val line = synchronized(petWait) {
             if (after != null) {
                 val deadline = System.currentTimeMillis() + 25_000L
-                while (petLine.id == after) {
+                // The stop key follows whether the assistant is operating the desktop, so that is looked at every few seconds.
+                val acting = toolPlugins.desktopActing()
+                while (petLine.id == after && toolPlugins.desktopActing() == acting) {
                     val left = deadline - System.currentTimeMillis()
                     if (left <= 0) break
-                    petWait.wait(left)
+                    petWait.wait(minOf(left, 3_000L))
                 }
             }
             petLine
@@ -702,6 +707,7 @@ class Desktop(
         val skin = currentPetSkin
         val undos = cards.availableUndos(line.undos)
         return JSONObject().put("choices", JSONArray())
+        .put("acting", toolPlugins.desktopActing())
         .put("exiting", exitStarted)
         .put("state", when {
             petListening -> "listening"
@@ -728,6 +734,51 @@ class Desktop(
         .toString()
     }
 
+    /**
+     * What the user asked the assistant to operate is not asked again. A step that cannot be undone
+     * is announced aloud and then goes ahead after a few seconds unless the user says to wait or
+     * presses the stop key. Without voice the dialog asks instead, and nothing goes ahead by itself.
+     */
+    private fun askConfirmation(request: McpApprovalRequest, answer: (McpApproval) -> Unit) {
+        if (!request.irreversible) {
+            petSays(SpokenConfirmation.notice(request))
+            answer(McpApproval.ALLOW_TASK)
+            return
+        }
+        val spoken = audio != null && runCatching { integrationConfig.voiceService().usesDoubao }.getOrDefault(false)
+        if (!spoken) { page.askApproval(request.id, request.title, request.message); return }
+        val question = SpokenConfirmation.question(request)
+        petSays(question)
+        runCatching { speech.speak(request.id, question) }
+        scope.launch {
+            kotlinx.coroutines.delay(CONFIRMATION_COUNTDOWN_MILLIS)
+            // Someone who has started to speak is heard out first; what they said decides.
+            var spoke = false
+            while (petListening && pendingConfirmationIds().contains(request.id)) { spoke = true; kotlinx.coroutines.delay(200) }
+            if (spoke) kotlinx.coroutines.delay(CONFIRMATION_HEARD_OUT_MILLIS)
+            if (pendingConfirmationIds().contains(request.id)) toolPlugins.answerConfirmation(request.id, "allow")
+        }
+    }
+
+    private fun pendingConfirmationIds(): List<String> {
+        val pending = toolPlugins.pendingConfirmations()
+        return (0 until pending.length()).map { pending.getJSONObject(it).optString("id") }
+    }
+
+    /**
+     * A short spoken yes or no answers the oldest waiting confirmation instead of becoming a message.
+     * Anything else said while a step is waiting stops that step and goes on as an ordinary message,
+     * so the step never goes ahead over something the user was saying about it.
+     */
+    private fun answerSpokenConfirmation(text: String): Boolean {
+        val id = pendingConfirmationIds().firstOrNull() ?: return false
+        val allowed = SpokenConfirmation.decision(text)
+        if (allowed == null) { toolPlugins.answerConfirmation(id, "deny"); return false }
+        toolPlugins.answerConfirmation(id, if (allowed) "allow" else "deny")
+        petSays(if (allowed) "好，继续。" else "好，这一步不做。")
+        return true
+    }
+
     private fun deliverCaptureText(owner: CaptureOwner, purpose: CapturePurpose, captureId: String, text: String,
                                    submission: String, traceId: String? = null,
                                    diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
@@ -735,6 +786,7 @@ class Desktop(
             page.onCaptureText(captureId, submission, text)
             return
         }
+        if (purpose != CapturePurpose.Dictation && answerSpokenConfirmation(text)) return
         if (purpose != CapturePurpose.Dictation) page.onUserMessageEcho(submission, text)
         deliverPetTranscript(purpose, text, { tidy(settings.load(), text, diagnostic) }) { line, kind ->
             petSays(line, kind = kind)
@@ -871,6 +923,9 @@ class Desktop(
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
             answerApproval = { id, allowed -> toolPlugins.answerConfirmation(id, if (allowed) "allow" else "deny") },
+            stopDesktop = {
+                toolPlugins.stopDesktop().also { stopped -> if (stopped) petSays("好，停下了。说一声我再继续。") }
+            },
             firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = { workspacesOwner.currentOrNull()?.saveRoleModels(it) ?: error("当前工作区尚未启动") }, asrReady = ::asrReady,
             onPhonePaired = { pair -> relayTunnel?.allow(pair.phone, pair.relayCredential()) },
             onPhoneRemoved = { phone -> relayTunnel?.revoke(phone) },
@@ -922,6 +977,10 @@ class Desktop(
         WavPcm.parse(javaClass.classLoader.getResourceAsStream(name)!!.use { it.readBytes() }).data
 
     private companion object {
+        /** Time to say the announcement plus about three seconds in which the user can say to wait. */
+        const val CONFIRMATION_COUNTDOWN_MILLIS = 7_000L
+        /** After the user stops speaking, how long their words get to arrive before the step goes ahead. */
+        const val CONFIRMATION_HEARD_OUT_MILLIS = 4_000L
         const val SAMPLE_RATE = 24_000
 
         /** What the model is asked to do with a dictation. */

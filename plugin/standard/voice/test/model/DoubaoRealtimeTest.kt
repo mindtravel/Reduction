@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -185,9 +186,9 @@ class DoubaoRealtimeTest {
             rejectStatus = 403,
             rejectBody = """{"error":{"message":"[resource_id=seed-asr-realtime-2.0] invalid $SECRET"}}"""
         ).use { server ->
-            val error = assertThrows(ApiException::class.java) {
-                api(server).listen(SECRET) { _, _ -> }
-            }
+            // The connection opens behind the key press, so a refusal is reported when the utterance ends.
+            val listen = api(server).listen(SECRET) { _, _ -> }
+            val error = assertThrows(ApiException::class.java) { listen.finish() }
             val message = error.message.orEmpty()
             assertTrue(message, message.contains("403"))
             assertTrue(message, message.contains("invalid"))
@@ -539,6 +540,74 @@ class DoubaoRealtimeTest {
                 scope.cancel()
                 directory.deleteRecursively()
             }
+        }
+    }
+
+    @Test
+    fun speechBeforeTheConnectionIsReadyIsKeptAndSentFirstInOrder() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        DoubaoFixtureServer { event, client ->
+            when (event.optString("type")) {
+                "session.create" -> { release.await(); client.send(event("session.created")) }
+                "session.close" -> { client.send(completed("item_1", "开头没有丢。")); client.send(event("session.closed")) }
+            }
+        }.use { server ->
+            val began = System.nanoTime()
+            val listen = api(server).listen(SECRET) { _, _ -> }
+            val waited = (System.nanoTime() - began) / 1_000_000
+            assertTrue("the key press must not wait for the handshake: $waited ms", waited < 300)
+            val frames = (0 until 5).map { index -> ByteArray(640) { index.toByte() } }
+            frames.take(3).forEach(listen::send)
+            assertEquals("nothing can be sent before the session exists", 0, server.events("input_audio_buffer.append").size)
+            release.countDown()
+            frames.drop(3).forEach(listen::send)
+            assertEquals("开头没有丢。", listen.finish())
+            assertArrayEquals("every frame, opening ones first", frames.reduce { all, next -> all + next }, server.appendedAudio())
+        }
+    }
+
+    @Test
+    fun aPreparedConnectionIsUsedByTheNextPressWithoutAnotherHandshake() {
+        DoubaoFixtureServer { event, client ->
+            when (event.optString("type")) {
+                "session.create" -> client.send(event("session.created"))
+                "session.close" -> { client.send(completed("item_1", "好。")); client.send(event("session.closed")) }
+            }
+        }.use { server ->
+            val api = api(server)
+            api.prewarm(SECRET)
+            val deadline = System.nanoTime() + 2_000_000_000L
+            while (server.events("session.create").isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+            Thread.sleep(50)
+            val listen = api.listen(SECRET) { _, _ -> }
+            listen.send(frame())
+            assertEquals("好。", listen.finish())
+            assertEquals("the press reused the prepared connection", 1, server.requests.size)
+            assertArrayEquals(frame(), server.appendedAudio())
+        }
+    }
+
+    @Test
+    fun aPreparedConnectionTheServiceClosedIsThrownAwayAndThePressOpensItsOwn() {
+        val connections = AtomicInteger()
+        DoubaoFixtureServer { event, client ->
+            when (event.optString("type")) {
+                "session.create" -> {
+                    client.send(event("session.created"))
+                    if (connections.incrementAndGet() == 1) client.close()
+                }
+                "session.close" -> { client.send(completed("item_1", "换了一条。")); client.send(event("session.closed")) }
+            }
+        }.use { server ->
+            val api = api(server)
+            api.prewarm(SECRET)
+            val deadline = System.nanoTime() + 2_000_000_000L
+            while (connections.get() == 0 && System.nanoTime() < deadline) Thread.sleep(10)
+            Thread.sleep(200)
+            val listen = api.listen(SECRET) { _, _ -> }
+            listen.send(frame())
+            assertEquals("换了一条。", listen.finish())
+            assertEquals(2, server.requests.size)
         }
     }
 
