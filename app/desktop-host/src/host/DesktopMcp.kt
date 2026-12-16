@@ -183,7 +183,17 @@ internal class DesktopMcp(
         toolCache.clear()
         consents.clearAll()
         clearConfirmations()
-        if (home != null) { configuration = config(plugins); sessions.closeAll() }
+        if (home != null) { refreshProgramFiles(); configuration = config(plugins); sessions.closeAll() }
+    }
+    @Volatile private var programFiles = McpProgramFiles.State.ABSENT
+    /** An application update brings the installed helper along; a failed refresh leaves the old files. */
+    private fun refreshProgramFiles() {
+        val root = home ?: return
+        if (installCheck != null) return
+        programFiles = runCatching { McpProgramFiles.refresh(root) }.getOrElse {
+            System.err.println("MCP program files could not be refreshed: " + it.javaClass.simpleName)
+            programFiles
+        }
     }
     private fun declaration(plugin: JSONObject): JSONObject? {
         val id = plugin.optString("id"); val declaration = plugin.optJSONObject("mcpServer") ?: return null
@@ -263,6 +273,7 @@ internal class DesktopMcp(
         installCheck?.let { return it(server) }
         val root = home ?: return false; val executable = node ?: return false
         if (!executable.isFile || !File(root, "mcp.mjs").isFile) return false
+        if (programFiles == McpProgramFiles.State.NEEDS_INSTALL) return false
         if (!File(root, "node_modules/@modelcontextprotocol/sdk/package.json").isFile) return false
         val launch = declaration.optJSONObject("launch")
         if (launch?.optString("type") == "worker" && !File(root, "node_modules/" + launch.getString("module") + "/package.json").isFile) return false
@@ -294,13 +305,13 @@ internal class DesktopMcp(
         val root = requireNotNull(home) { "此平台暂不支持安装 MCP 插件" }
         val nodeExe = node?.takeIf(File::isFile) ?: findNode(env)
         if (nodeExe == null || findNpm(nodeExe, env) == null) throw McpInstallFailure("需要安装 Node.js", "https://nodejs.org/en/download")
-        val list = DesktopMcp::class.java.getResourceAsStream("/mcp-files.txt")
-            ?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readLines() } ?: throw McpInstallFailure("安装程序缺少插件文件")
+        val list = McpProgramFiles.bundled() ?: throw McpInstallFailure("安装程序缺少插件文件")
         for (relative in list) {
             if (relative.isBlank()) continue
             val bytes = DesktopMcp::class.java.getResourceAsStream("/mcp/$relative")?.use { it.readBytes() } ?: throw McpInstallFailure("安装程序缺少文件：$relative")
             val target = File(root, relative); target.parentFile?.mkdirs(); Files.write(target.toPath(), bytes)
         }
+        programFiles = McpProgramFiles.State.CURRENT
         val folders = catalog.mapNotNull { item ->
             val name = item.optString("id")
             val declared = item.optJSONObject("mcpServer")
