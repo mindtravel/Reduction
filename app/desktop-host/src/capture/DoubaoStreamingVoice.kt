@@ -10,7 +10,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The realtime listen chain. It starts the same native microphone as the rest of the desktop and
- * forwards each frame to Doubao; partial text is shown while the user speaks, and the final text
+ * forwards each frame to Doubao without waiting for the connection: what is said during the
+ * handshake is kept and sent first. Partial text is shown while the user speaks, and the final text
  * is handed over on release. It never falls back to the whole-recording ASR path.
  */
 internal class DoubaoStreamingCapture(
@@ -49,6 +50,8 @@ internal class DoubaoStreamingCapture(
         val session = sessions.remove(captureId) ?: return
         try {
             val text = session.listen.finish()
+            // People speak in runs: have the next connection ready before the next press.
+            realtime.prewarm(credential())
             if (text.isBlank()) error(session.owner, captureId, "没有识别到文字")
             else final(session.owner, session.purpose, captureId, submissionId, text, traceId)
         } catch (failure: Throwable) {

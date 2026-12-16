@@ -317,8 +317,11 @@ class Desktop(
     /** The machine's own loudspeakers and microphone; null when they cannot be reached, and the page stands in. */
     private val audio = SystemAudio.find(DesktopRuntime.platform.audio)
     private val microphones = DesktopRuntime.platform.audio.microphones(File(configDir, "microphone-input"))
+    // Always direct: through this machine's system proxy the same handshake measured 760 ms instead of 45 ms.
     private val doubaoRealtime = DoubaoRealtime(client = okhttp3.OkHttpClient.Builder()
-        .followRedirects(false).followSslRedirects(false).build())
+        .proxy(java.net.Proxy.NO_PROXY)
+        .followRedirects(false).followSslRedirects(false).build(),
+        diagnostics = { Logs.add("语音：$it") })
     private val doubaoSpeech = DoubaoSpeech(doubaoRealtime,
         { integrationConfig.voiceService().doubaoCredential }, { integrationConfig.voiceService().doubaoVoice })
     private val streamingVoice: DoubaoStreamingCapture? by lazy {
