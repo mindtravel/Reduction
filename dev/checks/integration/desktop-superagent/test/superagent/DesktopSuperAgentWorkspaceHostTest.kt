@@ -1075,13 +1075,20 @@ class DesktopSuperAgentWorkspaceHostTest {
             val created = tools.execute(ToolCall("create", "card", JSONObject().put("card", "Knowledge/Material")
                 .put("do", JSONObject().put("create", "<p>material</p>")).toString()), "create-card-execution", "request")
             assertTrue(created.text, created.succeeded)
+            // A body change carries the revision returned by reading the card first.
+            fun revision(): String {
+                val read = tools.execute(ToolCall("read-" + System.nanoTime(), "card", JSONObject().put("card", "Knowledge/Material")
+                    .put("do", JSONObject().put("source", true)).toString()), "read-card-" + System.nanoTime(), "request")
+                assertTrue(read.text, read.succeeded)
+                return JSONObject(read.text).getString("revision")
+            }
             val media = tools.execute(ToolCall("media", "card", JSONObject().put("card", "Knowledge/Material")
-                .put("do", JSONObject().put("media", File(inputPath, relative).path).put("caption", "material"))
+                .put("do", JSONObject().put("media", File(inputPath, relative).path).put("caption", "material").put("revision", revision()))
                 .toString()), "media-card-execution", "request")
             assertTrue(media.text, media.succeeded)
             assertEquals(listOf("material.png"), h.cards.listAttachments("Knowledge/Material").map { it.filename })
             val denied = tools.execute(ToolCall("media-denied", "card", JSONObject().put("card", "Knowledge/Material")
-                .put("do", JSONObject().put("media", unauthorized.path)).toString()), "media-denied-execution", "request")
+                .put("do", JSONObject().put("media", unauthorized.path).put("revision", revision())).toString()), "media-denied-execution", "request")
             assertFalse(denied.text, denied.succeeded)
         }
     }

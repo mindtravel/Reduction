@@ -17,6 +17,7 @@ import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -87,6 +88,38 @@ class CardReadReceiptTest {
             assertFalse(arguments + " => " + result.text, "单行原文" in result.text)
             assertEquals("失败的读卡调用不能改卡：$arguments", before, fixture.cards.document(id))
         }
+    }
+
+    @Test fun mediaImportUsesTheReadRevisionAndAStaleCallLeavesTheCardUnchanged() {
+        val folder = temp.newFolder("media-revision")
+        val fixture = Fixture(folder)
+        val id = fixture.cards.create("资料/说明", cardBody()).value
+        val photo = File(folder, "photo.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        fun media(revision: String) = fixture.registry.executeWithOutcome("card",
+            JSONObject().put("card", "资料/说明")
+                .put("do", JSONObject().put("media", photo.path).put("caption", "照片").put("revision", revision))
+                .toString())
+        val readRevision = fixture.cards.lifecycleRevision(id)
+        val saved = media(readRevision)
+        assertEquals(saved.text, ToolExecution.Status.SUCCEEDED, saved.status)
+        val imported = fixture.cards.listAttachments(id).single()
+        assertEquals(photo.name, imported.filename)
+        assertTrue("图片组件没有写入正文：${fixture.cards.document(id)}",
+            fixture.cards.document(id).orEmpty().contains("a_${imported.id.value}"))
+
+        fixture.cards.save("资料/说明", cardBody().replace("原文段落", "用户改后的段落"))
+        val userRevision = fixture.cards.lifecycleRevision(id)
+        assertNotEquals(readRevision, userRevision)
+        val stale = fixture.registry.executeWithOutcome("card",
+            JSONObject().put("card", "资料/说明")
+                .put("do", JSONObject().put("media", photo.path).put("revision", readRevision))
+                .toString())
+        assertEquals(stale.text, "version_conflict", stale.errorCode)
+        assertEquals(stale.text, ToolExecution.Status.FAILED, stale.status)
+        assertTrue(stale.text, stale.text.contains("卡片在你读过之后被改了"))
+        assertEquals("被拒的 media 不应留下第二份附件",
+            listOf(photo.name), fixture.cards.listAttachments(id).map { it.filename })
+        assertTrue(fixture.cards.document(id).orEmpty().contains("用户改后的段落"))
     }
 
     @Test fun legalReadsAreUnchangedAndInvalidWritesStayStrictlyRejected() {
