@@ -178,7 +178,7 @@ class DesktopMcpTest {
 
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
-                        approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null, yieldsToUser: Boolean = false): FakeMcp {
+                        approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null, yieldsToUser: Boolean = false, timeouts: JSONObject? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -258,7 +258,8 @@ function session() {
         write({id, ok:false, code:'M05', detail:'timeout'});
         return;
       }
-      write({id, ok:true, events:['M01','M02'], text:'done:' + request.method + ':' + JSON.stringify(request.arguments || {}) + ':' + child.pid + ':' + calls, pictures:[]});
+      const reply = {id, ok:true, events:['M01','M02'], text:'done:' + request.method + ':' + JSON.stringify(request.arguments || {}) + ':' + child.pid + ':' + calls, pictures:[]};
+      if (request.arguments?.note === 'long batch') setTimeout(() => write(reply), 700); else write(reply);
       return;
     }
     write({id, ok:false, code:'invalid_request'});
@@ -294,6 +295,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
                     if (consentScope != null) put("consentScope", consentScope)
                     if (cleanupTool != null) put("cleanupTool", cleanupTool)
                     if (yieldsToUser) put("yieldsToUser", true)
+                    if (timeouts != null) put("timeouts", timeouts)
                 })
         val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft,
             approval = approval, approvalTimeoutMillis = approvalTimeoutMillis,
@@ -374,6 +376,21 @@ if (process.argv.includes('--session')) session(); else oneShot();
         mcp.localTurn()
         assertTrue(tools.getValue("write_note").execute("""{"note":"three"}""").startsWith("done:write_note"))
         mcp.closeTask(signal)
+    }
+
+    @Test fun aToolThatDeclaresALongerRunIsWaitedForThatLong() {
+        val short = fakeMcp(queryTimeoutMillis = 250)
+        val shortSignal = CancelSignal()
+        val shortTools = short.desktop.tools(shortSignal, true, { it }, { true }).associateBy { it.spec.name }
+        assertEquals("without a declaration the ordinary wait applies", "unavailable",
+            assertThrows(ToolProblem::class.java) { shortTools.getValue("read_note").execute("""{"note":"long batch"}""") }.code)
+        short.desktop.closeTask(shortSignal)
+
+        val long = fakeMcp(queryTimeoutMillis = 250, timeouts = JSONObject().put("read_note", 2))
+        val longSignal = CancelSignal()
+        val longTools = long.desktop.tools(longSignal, true, { it }, { true }).associateBy { it.spec.name }
+        assertTrue(longTools.getValue("read_note").execute("""{"note":"long batch"}""").startsWith("done:read_note"))
+        long.desktop.closeTask(longSignal)
     }
 
     @Test fun aServiceThatDoesNotYieldIsNotStoppedByTheKey() {

@@ -160,8 +160,9 @@ async function queryResult(request, config, cache) {
     events.push('M01'); failure = 'M05';
     const modelArgs = {...(server.defaults?.[request.method] || {}), ...(request.arguments || {})}, args = {...modelArgs};
     for (const key of server.localArguments?.[request.method] || []) delete args[key];
+    const limit = (Number(server.timeouts?.[request.method]) || 60) * 1000;
     const result = await connected.client.callTool({name: request.method, arguments: args}, undefined,
-      {timeout: 60000, signal: AbortSignal.timeout(60000)});
+      {timeout: limit, signal: AbortSignal.timeout(limit)});
     const selected = server.adapter ? await adapter(server.adapter) : null;
     let output = {pictures: contentPictures(result.content), textSuffix: ''};
     if (selected?.result) output = await selected.result({server, declaration: server, method: request.method, arguments: modelArgs, content: result.content || [], context: contextOf(config, server)});
