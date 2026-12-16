@@ -14,8 +14,8 @@ internal class CodexFixture private constructor(val folder: File, val executable
 
     companion object {
         private fun source(): File = listOf(
-            File("../../plugin/model/support/test/fixtures/codex_app_server.py"),
-            File("plugin/model/support/test/fixtures/codex_app_server.py"),
+            File("../../plugin/model/codex/test/fixtures/codex_app_server.py"),
+            File("plugin/model/codex/test/fixtures/codex_app_server.py"),
         ).firstOrNull(File::isFile) ?: error("codex fixture not found")
 
         private val features = listOf(

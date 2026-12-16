@@ -1,8 +1,7 @@
-package com.mindtravel.reduction.plugin.model.support.codex
+package com.mindtravel.reduction.plugin.model.codex
 
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
-import com.mindtravel.reduction.runtime.model.CodexSubscription
 import com.mindtravel.reduction.runtime.model.DiscoveredModels
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import org.json.JSONArray
@@ -170,8 +169,15 @@ class CodexWire internal constructor(
             CodexSubscription.Status.SignedOut -> "signed_out"
             CodexSubscription.Status.Unavailable -> "unknown"
         }
+        val reason = when (identity.status) {
+            CodexSubscription.Status.Ready -> ""
+            CodexSubscription.Status.SignedOut -> "未登录，请先在电脑上登录 ChatGPT"
+            CodexSubscription.Status.WrongAuth -> "登录方式不符，请使用 ChatGPT 登录，不能用 API 密钥代替订阅"
+            CodexSubscription.Status.Unavailable -> "无法核对 ChatGPT 登录状态"
+        }
         val rows = if (identity.status == CodexSubscription.Status.Ready) models() else emptyMap()
-        return DiscoveredModels(login, rows, identity.account, identity.version)
+        return DiscoveredModels(login, rows, identity.account, identity.version,
+            available = identity.status == CodexSubscription.Status.Ready, reason = reason)
     }
 
     private fun restrictions(): JSONObject = JSONObject().put("environments", JSONArray()).put("approvalPolicy", "never")

@@ -1,9 +1,8 @@
-package com.mindtravel.reduction.plugin.model.support.codex
+package com.mindtravel.reduction.plugin.model.codex
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
-import com.mindtravel.reduction.runtime.model.CodexSubscription
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.util.concurrent.ConcurrentHashMap

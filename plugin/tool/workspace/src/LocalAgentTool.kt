@@ -4,12 +4,21 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
+import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.loading.tool.*
+import com.mindtravel.reduction.runtime.model.SubscriptionModelPlugin
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import org.json.JSONObject
 import java.io.File
+
+private class SubscriptionAgent(private val plugin: SubscriptionModelPlugin) : LocalAgentProgram {
+    override val id get() = requireNotNull(plugin.agent)
+    override val label get() = plugin.agentLabel
+    override fun arguments(task: String) = plugin.localAgentArguments(task)
+    override fun check(executable: File): LocalAgentCheck = LocalAgentCheck.Direct { plugin.localAgentReady(it) }
+}
 
 /** Only the host chooses installations. This tool has no path, shell, environment or permission arguments. */
 internal class LocalAgentTool private constructor(
@@ -46,18 +55,28 @@ internal class LocalAgentTool private constructor(
     companion object {
         fun forTicket(project: String, draft: File, sandbox: WorkspaceSandbox, access: WorkspaceCommandAccess,
                       signal: CancelSignal, assigned: () -> Boolean, grant: () -> TicketGrant,
-                      started: (() -> Unit)? = null, env: Map<String,String> = System.getenv()): LocalAgentTool? {
+                      started: (() -> Unit)? = null, env: Map<String,String> = System.getenv(),
+                      subscriptionPlugins: List<SubscriptionModelPlugin> =
+                          PluginHost.shared().all(SubscriptionModelPlugin::class.java)): LocalAgentTool? {
             if (!LocalAgent.enabled(project,env) || !assigned()) return null
             val original = grant()
             if (!original.permitsGroup("workspace.mutate") || !original.workspace.permitsTool("shell") ||
                 !original.workspace.permitsTool("local_agent")) return null
             val current = { assigned() && grant() == original && !signal.isCancelled }
-            val runners = LocalAgent.entries.mapNotNull { agent ->
+            val builtIn = LocalAgent.entries.mapNotNull { agent ->
                 val file = agent.executable(env) ?: return@mapNotNull null
-                val name = agent.name.lowercase()
+                val name = agent.id.lowercase()
                 if (file.toPath().startsWith(draft.toPath())) return@mapNotNull null
                 name to LocalAgentRunner(sandbox,draft,access,agent,file,current)
-            }.toMap()
+            }
+            val subscriptions = subscriptionPlugins.mapNotNull { plugin ->
+                val bound = plugin.bind(project, env)
+                val id = bound.agent ?: return@mapNotNull null
+                val file = bound.executable ?: return@mapNotNull null
+                if (file.toPath().startsWith(draft.toPath())) return@mapNotNull null
+                id.lowercase() to LocalAgentRunner(sandbox,draft,access,SubscriptionAgent(bound),file,current)
+            }
+            val runners = (builtIn + subscriptions).toMap()
             if (runners.isEmpty()) return null
             return LocalAgentTool(runners, signal, started, current)
         }

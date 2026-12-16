@@ -778,6 +778,19 @@ internal class DesktopSuperAgent(
             JSONObject().put("id",agent.name.lowercase()).put("name",agent.label)
                 .put("installed",installed).put("enabled",installed && enabled)
                 .put("provider",if (models != null && agent.name.lowercase() == models.agent) models.provider else null)
+        } + com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins.mapNotNull { plugin ->
+            val bound = plugin.bind(beta.id)
+            val id = bound.agent ?: return@mapNotNull null
+            val models = context?.host?.localModels
+            val reason = when {
+                !bound.installed -> bound.unavailable
+                models != null && models.agent == id -> models.unavailableReason()
+                else -> ""
+            }
+            JSONObject().put("id",id).put("name",bound.agentLabel)
+                .put("installed",bound.installed).put("enabled",bound.installed && enabled)
+                .put("provider",bound.provider).put("available",bound.installed && reason.isEmpty())
+                .put("reason",reason)
         }
         val status = context?.host?.roleStatus(context.runtime)
         return JSONObject().put("tools",JSONArray(agents))

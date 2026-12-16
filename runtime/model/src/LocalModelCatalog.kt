@@ -11,7 +11,8 @@ import java.util.concurrent.Executor
 
 data class DiscoveredModels(
     val login: String = "unknown", val models: Map<String, ModelCapabilities> = emptyMap(),
-    val account: String = "", val version: String = ""
+    val account: String = "", val version: String = "",
+    val available: Boolean = login == "ready", val reason: String = ""
 )
 class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
     private data class Snapshot(val key: String, val data: DiscoveredModels)
@@ -23,11 +24,17 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
     val provider get() = access.provider
     val agent get() = access.agent
     val unavailable get() = access.unavailable
+    val available get() = installed && usable()?.data?.available == true
     val keepsSessionAcrossTurns get() = access.keepsSessionAcrossTurns
     private fun key(data: DiscoveredModels) = listOf(access.programKey, data.account, data.version).joinToString("\u0000")
     private fun usable(): Snapshot? {
         val value = snapshot ?: return null
         return if (access.programKey.isEmpty() || value.key.startsWith(access.programKey + "\u0000")) value else null
+    }
+    fun unavailableReason(): String {
+        if (!installed) return access.unavailable
+        val data = usable()?.data ?: return ""
+        return if (data.available) "" else data.reason
     }
     fun selected(id: String?) = locked || id == provider
     fun validate(id: String, model: String, effort: String?) {
@@ -48,12 +55,16 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
         return ModelCapabilities.resolve(provider, model, "", declared)
     }
     fun choices(): JSONArray {
-        val data = usable()?.data ?: DiscoveredModels()
+        val current = usable()
+        val data = current?.data ?: DiscoveredModels()
         if (!installed) return JSONArray()
         val names = if (data.models.isEmpty()) listOf(access.defaultModel) else data.models.keys.sortedBy { it != access.defaultModel }
         return JSONArray(names.map { model ->
             JSONObject().put("name", access.name).put("provider", provider).put("model", model).put("installed", true)
                 .put("login", data.login).put("capabilities", capabilities(model).toJson())
+                .apply {
+                    if (current != null) put("available", data.available).put("reason", data.reason)
+                }
         })
     }
     /** Waitable refresh: concurrent callers share one bounded discovery, with no time-based expiry. */

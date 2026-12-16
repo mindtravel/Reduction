@@ -1,6 +1,5 @@
-package com.mindtravel.reduction.plugin.model.support.codex
+package com.mindtravel.reduction.plugin.model.codex
 
-import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 import com.mindtravel.reduction.runtime.api.model.ModelContent
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import org.json.JSONArray
@@ -10,7 +9,7 @@ import java.nio.file.Files
 
 /** Minimal catalog that removes Codex's model-defined built-in tools from one role session. */
 internal object CodexModelCatalog {
-    fun slug(model: String): String = if (model == "default") DesktopDefaults.codexModel else model
+    fun slug(model: String): String = if (model == "default") DEFAULT_MODEL else model
 
     fun write(model: String, capabilities: ModelCapabilities): File {
         val modalities = JSONArray().put("text")

@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.model.CodexSubscription
 import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled
@@ -12,23 +11,34 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import org.json.JSONObject
 
-enum class LocalAgent(val label: String) {
-    CODEX("Codex CLI"), CLAUDE("Claude Code"), DSH("dsh");
+interface LocalAgentProgram {
+    val id: String
+    val label: String
+    fun arguments(task: String): List<String>
+    fun check(executable: File): LocalAgentCheck
+}
 
+sealed interface LocalAgentCheck {
+    data class Direct(val ready: (File) -> Boolean) : LocalAgentCheck
+    data class Command(val arguments: List<String>, val accepts: (WorkspaceCommandResult) -> Boolean) : LocalAgentCheck
+}
+
+enum class LocalAgent(override val label: String) : LocalAgentProgram {
+    CLAUDE("Claude Code"), DSH("dsh");
+
+    override val id get() = name
     fun executable(env: Map<String,String>): File? = LocalAgentEnvironment.executable(name, env)
 
     companion object {
         fun enabled(project: String, env: Map<String,String>) = LocalAgentEnvironment.enabled(project, env)
     }
 
-    internal fun arguments(task: String): List<String> = when (this) {
-        CODEX -> listOf("exec", "--sandbox", "workspace-write", "--", task)
+    override fun arguments(task: String): List<String> = when (this) {
         CLAUDE -> listOf("--print", "--permission-mode", "manual", "--", task)
         DSH -> listOf("--profile", "headless", task)
     }
 
     internal fun checkArguments() = when (this) {
-        CODEX -> listOf("login", "status")
         CLAUDE -> listOf("auth", "status", "--json")
         DSH -> listOf("--profile", "headless", "--help")
     }
@@ -37,11 +47,12 @@ enum class LocalAgent(val label: String) {
         if (result.exitCode != 0 || !result.processTreeExited || result.stdoutTruncated || result.stderrTruncated)
             return false
         return when (this) {
-            CODEX -> false
             CLAUDE -> runCatching { JSONObject(result.stdout).opt("loggedIn") == true }.getOrDefault(false)
             DSH -> true
         }
     }
+
+    override fun check(executable: File): LocalAgentCheck = LocalAgentCheck.Command(checkArguments(), ::accepts)
 }
 
 enum class LocalAgentState { REFUSED, REVIEW, FAILED, STOPPED, REVOKED, TIMEOUT, UNKNOWN }
@@ -57,7 +68,7 @@ class LocalAgentRunner(
     private val sandbox: WorkspaceSandbox,
     private val directory: File,
     private val access: WorkspaceCommandAccess,
-    private val agent: LocalAgent,
+    private val agent: LocalAgentProgram,
     private val executable: File,
     private val authorized: () -> Boolean
 ) {
@@ -95,14 +106,14 @@ class LocalAgentRunner(
                     access.excluded,sandbox.commandDirectory(root.toFile()),listOf(program.path)+args,
                     emptyMap(),signal,seconds,null,null,::checkGrant,callback)
             if (checkInstallation) {
-                if (agent == LocalAgent.CODEX) {
-                    if (CodexSubscription.check(executable) != CodexSubscription.Status.Ready)
-                        return result(LocalAgentState.REFUSED)
-                } else {
-                    val probe = execute(agent.checkArguments(), 10, null)
-                    if (!agent.accepts(probe)) return result(LocalAgentState.REFUSED)
-                    recorded = null
-                    checkGrant()
+                when (val check = agent.check(executable)) {
+                    is LocalAgentCheck.Direct -> if (!check.ready(executable)) return result(LocalAgentState.REFUSED)
+                    is LocalAgentCheck.Command -> {
+                        val probe = execute(check.arguments, 10, null)
+                        if (!check.accepts(probe)) return result(LocalAgentState.REFUSED)
+                        recorded = null
+                        checkGrant()
+                    }
                 }
             }
             val command=execute(agent.arguments(task),timeoutSeconds) { pid ->

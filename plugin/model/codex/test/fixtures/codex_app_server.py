@@ -214,6 +214,11 @@ def main():
                     result(request_id, {"account": {"type": "chatgpt", "email": "fixture@example.invalid", "planType": "plus"}})
             elif method == "config/read":
                 result(request_id, {"config": CONFIGURED.get("config", {})})
+            elif method == "model/list":
+                rows = CONFIGURED.get("models") or [
+                    {"model": "gpt-6.3-astra", "inputModalities": ["text", "image"]}
+                ]
+                result(request_id, {"data": rows, "nextCursor": None})
             elif method == "experimentalFeature/list":
                 overrides = {} if ignore_thread_features else (thread_features.get(params.get("threadId")) or {})
                 data = []

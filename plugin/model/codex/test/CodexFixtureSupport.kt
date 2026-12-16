@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.model.support.codex
+package com.mindtravel.reduction.plugin.model.codex
 
 import org.json.JSONArray
 import org.json.JSONObject
