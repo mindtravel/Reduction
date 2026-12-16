@@ -105,9 +105,11 @@ class McpInstallTest {
         assertTrue(before.getBoolean("installed"))
         assertFalse("installed computer use waits for the user to select it", before.getBoolean("enabled"))
         assertFalse(plugins.permits("list_windows"))
+        assertTrue("unselected computer use exposes no tool group", plugins.toolGroupsIn("computer-use").isEmpty())
         plugins.settings(JSONObject().put("id", "mcp-cua").put("enabled", true))
         assertTrue(row(plugins).getBoolean("enabled"))
         assertTrue(plugins.permits("list_windows"))
+        assertEquals(setOf("mcp.cua.read", "mcp.cua.mutate"), plugins.toolGroupsIn("computer-use"))
         assertEquals("computer-use", plugins.settings(JSONObject()).getJSONArray("plugins").let { rows ->
             (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "mcp-cua" }.getString("exclusiveGroup")
         })

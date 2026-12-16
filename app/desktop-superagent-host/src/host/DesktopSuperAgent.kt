@@ -82,6 +82,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantReceiveResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
@@ -113,11 +114,24 @@ import kotlin.concurrent.write
 
 /**
  * The prompt one session receives: the beta master's own text for the orchestrator, otherwise the
- * composed prompt followed by the beta card-delivery rule for workers.
+ * composed prompt followed by the beta card-delivery rule and, when the task carries the
+ * computer-use tool group, its three behavior rules.
  */
-internal fun composedSessionPrompt(role: SessionRole, composed: () -> String): String =
-    if (role == SessionRole.orchestrator) betaMasterPrompt()
-    else composed() + "\n\n" + com.mindtravel.reduction.runtime.api.prompt.ModelText.text("harness/superagent-beta/worker/delivery")
+internal fun composedSessionPrompt(
+    role: SessionRole,
+    taskGroups: Set<String> = emptySet(),
+    computerUseGroups: Set<String> = emptySet(),
+    composed: () -> String
+): String = if (role == SessionRole.orchestrator) betaMasterPrompt()
+else buildString {
+    append(composed())
+    append("\n\n")
+    append(com.mindtravel.reduction.runtime.api.prompt.ModelText.text("harness/superagent-beta/worker/delivery"))
+    if (taskGroups.any { it in computerUseGroups }) {
+        append("\n")
+        append(com.mindtravel.reduction.runtime.api.prompt.ModelText.text("harness/superagent-beta/worker/computer-use"))
+    }
+}
 
 /** Every host operation takes the device gate before the settings gate. */
 internal class PeerSettingsGate(
@@ -355,7 +369,13 @@ internal class DesktopSuperAgent(
                     }
                 },
                 prompt = { runtime, info ->
-                    composedSessionPrompt(info.role) { contexts.getValue(runtime).services.systemPrompt(info) }
+                    val taskGroups = if (info.role == SessionRole.worker)
+                        ticketOfSession(info.id)?.let(runtime.store.tickets::get)
+                            ?.let { ticketGrant(binding, it).groups }.orEmpty()
+                    else emptySet()
+                    composedSessionPrompt(info.role, taskGroups, tools.toolGroupsIn("computer-use")) {
+                        contexts.getValue(runtime).services.systemPrompt(info)
+                    }
                 },
             ),
             storage = WorkspaceHostStorage(

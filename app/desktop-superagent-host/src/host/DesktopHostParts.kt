@@ -74,5 +74,6 @@ internal class DesktopHostTools(
     /** The desk's one shared to-do tool handed to workers, if any; a pure value. */
     val memoTool: ChatTool? = null,
     val mcpGroups: () -> Set<String> = { emptySet() },
+    val toolGroupsIn: (String) -> Set<String> = { emptySet() },
     val closeTask: (CancelSignal) -> Unit = {},
 )

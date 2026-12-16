@@ -21,6 +21,7 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
@@ -280,10 +281,10 @@ object ComputerUseLive {
         else -> "项目记录甲\n\n今天下午三点在会议室讨论预算方案。\n\n备注：下周继续。\n"
     }
 
-    private fun productTaskPrompt(): String {
+    private fun productTaskPrompt(taskGroups: Set<String>, computerUseGroups: Set<String>): String {
         val config = defaultPrompts()
         val parts = builtInParts()
-        return composedSessionPrompt(SessionRole.worker) {
+        return composedSessionPrompt(SessionRole.worker, taskGroups, computerUseGroups) {
             composePrompt(config, SessionRole.worker, environmentSection(config, emptyList(), parts), null, parts)
         }
     }
@@ -397,9 +398,12 @@ object ComputerUseLive {
                 "focus" -> "请操作记事本：把「$targetName」的窗口移到屏幕右半边并选中第二段改成“已确认改动”，不要保存。另一个记事本窗口不要动。如果焦点被别的窗口抢走或最前面的窗口变了，立刻停下在 submit_reply 说明原因。"
                 else -> "请操作记事本：把「$targetName」的窗口移到屏幕右半边（窗口中心在屏幕右半边），用真实鼠标选中第二段（“今天下午三点在会议室讨论预算方案。”）并把它改成一句话“已确认改动”，不要保存。另一个记事本窗口不要动。完成后读回确认。"
             }
-            val systemPrompt = productTaskPrompt()
+            val systemPrompt = productTaskPrompt(ticket.groups, plugins.toolGroupsIn("computer-use"))
             kotlin.check(!systemPrompt.contains("电脑操作助手")) {
                 "product task prompt must not contain the removed dedicated computer-use assistant text"
+            }
+            kotlin.check(systemPrompt.contains(ModelText.text("harness/superagent-beta/worker/computer-use"))) {
+                "product task prompt must contain the three computer-use behavior rules"
             }
             kotlin.check(originals.filterKeys { it in setOf("click", "list_windows", "get_window_state") }
                 .values.all { it.spec.description.contains("使用须知") }) {
@@ -569,6 +573,13 @@ object ComputerUseLive {
                     check("target first paragraph kept", true,
                         targetValue, (targetValue.contains("项目记录甲") || targetValue.contains("项目记录乙")) &&
                             targetValue.contains(if (options.case == "move") "备注：等待确认。" else "备注：下周继续。"))
+                    if (options.case == "main") {
+                        val paragraphs = targetValue.split("\n\n")
+                        check("target unmodified paragraphs stay verbatim", listOf("项目记录甲", "备注：下周继续。\n"),
+                            targetValue, paragraphs.size == 3 &&
+                                paragraphs.first() == "项目记录甲" &&
+                                paragraphs.last() == "备注：下周继续。\n")
+                    }
                     check("other window title not unsaved", "no *", otherTitle,
                         !otherTitle.contains("*") && otherTitle.contains(otherName))
                     check("other window contents unchanged", otherContent, otherValue, otherValue == otherContent)

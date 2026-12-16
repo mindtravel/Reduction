@@ -30,6 +30,13 @@
       "status": "referenced"
     },
     {
+      "id": "harness/superagent-beta/worker/computer-use",
+      "version": 1,
+      "file": "harness/superagent-beta/worker/computer-use.txt",
+      "sha256": "093f3f11be4873d53eeac07a8e2b3e3f2ef29035760609a2bdfdd9ccebc0f0e8",
+      "status": "referenced"
+    },
+    {
       "id": "runtime/tool/failure/prefix",
       "version": 1,
       "file": "runtime/tool/failure/prefix.txt",

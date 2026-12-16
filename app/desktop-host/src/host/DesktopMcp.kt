@@ -323,7 +323,8 @@ internal class DesktopMcp(
                 guard(tool(server, name, item, schema, declaration, signal, interactive) { permits(name) })
             }
         }
-    fun groups(): Set<String> = catalog.filter { it.has("mcp") && installed(it.optString("id").removePrefix("mcp-")) && ready(it) }
+    fun groups(filter: (JSONObject) -> Boolean = { true }): Set<String> =
+        catalog.filter { it.has("mcp") && filter(it) && installed(it.optString("id").removePrefix("mcp-")) && ready(it) }
         .flatMapTo(linkedSetOf()) { plugin ->
             val server = plugin.optString("id").removePrefix("mcp-")
             listOf(ToolGroup.id(CapabilityProvider.MCP, CapabilityRisk.READ, server),
