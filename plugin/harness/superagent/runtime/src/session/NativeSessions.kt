@@ -37,7 +37,9 @@ class NativeSessions(
     private val inbox: SessionInbox,
     private val host: NativeSessionsHost,
     private val control: Executor,
-    workers: ExecutorService? = null
+    workers: ExecutorService? = null,
+    /** One context per session decides what part of its history is sent; a memory system is supplied here. */
+    private val context: () -> SessionContext = { RecentTurns() }
 ) : WorkerSessions, AutoCloseable {
     private class PendingCleanup(val model:ModelSession,val signal:CancelSignal,val completion:CompletableFuture<Unit>,
         val failure:Throwable?,val result:String?) { var retrying=false }
@@ -98,7 +100,7 @@ class NativeSessions(
             check(projectionPending.isEmpty() && delayed.isEmpty()) { "Session history still has missing tool responses after recovery" }
         }
     }
-    private class Binding(@Volatile var info: SessionInfo, val target: SessionTarget) {
+    private class Binding(@Volatile var info: SessionInfo, val target: SessionTarget, val context: SessionContext) {
         val lock = Any()
         val history = HistoryState()
         @Volatile var run: CompletableFuture<Unit>? = null
@@ -127,7 +129,7 @@ class NativeSessions(
     override fun ensure(info: SessionInfo): CompletableFuture<Unit> = command {
         checkOpen(); host.checkActive(info)
         val target = delivery.ensure(info)
-        val binding = bindings.getOrPut(info.id) { Binding(info,target) }
+        val binding = bindings.getOrPut(info.id) { Binding(info,target,context()) }
         binding.info = info
         synchronized(binding.lock) {
             syncHistory(binding)
@@ -333,8 +335,12 @@ class NativeSessions(
                         signal.ensureActive()
                         val system=ChatMessage(Role.SYSTEM,host.systemPrompt(binding.info))
                         stepSources=JSONArray().put(DiagnosticMaterials.source(0,system,"session_system_prompt",binding.info.id))
-                        for(source in sources) stepSources.put(source)
-                        return listOf(system)+history.map {it.second.message}
+                        // Only the part the session context selects is sent; the stored history stays whole.
+                        val stored=history.map {it.second.message}
+                        val first=binding.context.start(stored)
+                        for(index in first until sources.size) stepSources.put(
+                            if(first==0)sources[index] else JSONObject(sources[index].toString()).put("messageIndex",index-first+1))
+                        return listOf(system)+stored.subList(first,stored.size)
                     }
                     override fun diagnosticSourcesForStep(messages:List<ChatMessage>)=stepSources
                     override fun messageAppended(message:ChatMessage,kind:String,id:String,callId:String?) {
@@ -387,7 +393,12 @@ class NativeSessions(
                 result=ModelLoop(model,durableTools,hooks,policy=policy)
                     .run(ModelInput(emptyList(),emptyList(),requirement=policy.requirement,cancellation=signal))
             }
-        } catch(error:Throwable) { failure=unwrap(error) }
+        } catch(error:Throwable) {
+            failure=unwrap(error)
+            // The next request of this session sends less; the person sees the reason and can simply continue.
+            if(generateSequence(failure){it.cause}.take(8).any { it is com.mindtravel.reduction.runtime.api.ContextTooLongException })
+                binding.context.tighten()
+        }
         finally {
             turnTools?.let { tools -> runCatching { tools.release() }.onFailure { error ->
                 if(failure==null && cleanupFailure==null) cleanupFailure=unwrap(error)

@@ -260,7 +260,9 @@ class RequestBuildBenchmarkTest {
             db = TimingDatabase(JdbcSqliteDatabase(sessionFile))
             inbox = SessionInbox(db)
             control = Executors.newSingleThreadExecutor()
-            sessions = NativeSessions(inbox, host, control)
+            // The benchmark measures building a request from the whole stored history.
+            sessions = NativeSessions(inbox, host, control, context = {
+                com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionContext.Whole })
             sessions.subscribe(object : com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener {
                 override fun error(sessionId: String, failure: Throwable) { errors.add(failure.toString() + "\n" + failure.stackTraceToString()) }
                 override fun output(sessionId: String, text: String) { outputs.add(text) }

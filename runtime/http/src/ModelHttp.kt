@@ -35,6 +35,8 @@ class ModelHttp(
         private const val JSON_CONTENT_TYPE = "application/json; charset=utf-8"
         private const val MAX_REDIRECTS = 5
         private val RETRYABLE = setOf(502, 503, 504)
+        /** How providers word a request that is longer than the model accepts. */
+        private val CONTEXT_TOO_LONG = Regex("maximum context length|context_length_exceeded|context length|context window|prompt is too long|too many tokens|input is too long", RegexOption.IGNORE_CASE)
 
         private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             // Short: a connection that has not opened in this time is not going to, and the user is waiting.
@@ -230,6 +232,9 @@ class ModelHttp(
             detail != null -> "$base：${detail.take(180)}"
             else -> base
         }
+        if (code in setOf(400, 413, 422) && CONTEXT_TOO_LONG.containsMatchIn(detail ?: body.take(2000)))
+            return com.mindtravel.reduction.runtime.api.ContextTooLongException(code,
+                (if (host != null) "模型 API（$host，HTTP $code）" else "") + "对话历史超出模型上限")
         // A gateway or server that is momentarily overwhelmed is the same to the user as no network.
         return if (code in RETRYABLE) NetworkException(message) else com.mindtravel.reduction.runtime.api.HttpStatusException(code, message)
     }
