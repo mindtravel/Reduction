@@ -623,6 +623,15 @@ const hostSync = createCardHostSync({
 });
 export const onChanged = hostSync.onChanged;
 
+const EDIT_ACTIVE_MS = 2000;
+let lastInputAt = -Infinity;
+function editorActivelyEditing() {
+  const active = document.activeElement;
+  const frame = livePane.querySelector('iframe');
+  if (active && (active === ui.els.cardText || active === frame || ui.els.cardEditor.contains(active))) return true;
+  return performance.now() - lastInputAt < EDIT_ACTIVE_MS;
+}
+
 function refreshOpenCard() {
   if (pageMode.state === 'edit' && !exists(state.cardName) && !hasUnsavedCardDraft()) {
     enter(CARD_PAGE_EVENTS.close);
@@ -641,6 +650,11 @@ function refreshOpenCard() {
       if (hasUnsavedCardDraft()) {
         if (editor.rejected === 'version_conflict') showVersionConflict();
         else saveStatus('这张卡在别处被改过');
+      } else if (editorActivelyEditing()) {
+        const current = fields();
+        const result = editor.markConflict(current);
+        if (result.status === 'storage_error') showWriteRejection('storage_error', current.name, current.text);
+        else showVersionConflict();
       } else {
         const path = snapshot.path;
         const result = editor.refresh({snapshot, content:snapshot.content, path,
@@ -925,6 +939,7 @@ function includesDraftWithFigures(saved, draft) {
 let attachmentSession = 0;
 function beginEditing(position, snapshot) {
   attachmentSession++;
+  lastInputAt = -Infinity;
   flushSnapshot();
   clearTimeout(saveTimer);
   const base = snapshot ? editorBase(snapshot) : {text:ui.els.cardText.value, path:cardPath(), scope:currentCardWriteScope()};
@@ -1037,6 +1052,7 @@ function notifyDesktopDraft(name, base, text) {
 
 function recordInput(remember = true, undo = false) {
   if (!editing()) return;
+  lastInputAt = performance.now();
   clearTimeout(saveTimer);
   const value=fields(), result=editor.record(value,remember,{undo});
   if (document.documentElement.classList.contains('desktop-client') && pageMode.state === 'edit')

@@ -192,7 +192,9 @@ try {
       throw Error('directory metadata did not follow the receipt');
     note('CS03');
 
-    // CS04: an external change while there is no draft replaces text and baseline without saving.
+    // CS04: an external change while there is no draft and the user is not typing replaces text
+    // and baseline without saving. Wait past the recent-input window so this is a real idle card.
+    await sleep(2100);
     window.__notifyDelay = 0;
     const assistantClean = window.__assistantEdit('card-main', '<p>段落二 内容</p>', '<p>段落二 助手 A</p>');
     const readsBeforeClean = window.__calls.snapshot['card-main'] || 0;
@@ -204,6 +206,28 @@ try {
       throw Error('external change saved something');
     note('CS04');
     results.assistantClean = assistantClean.revision;
+
+    // CS11: the user just typed and auto-saved (draft clean) but is still editing. An external
+    // change must not silently replace the screen, frame or caret; it opens the conflict bar and
+    // keeps the screen text in a local draft.
+    const activeText = replaceParagraph(text.value, '段落一 用户正在输入');
+    type(activeText);
+    note('CS01');
+    const activeSaveCount = savedWrites().length + 1;
+    await sleep(710);
+    await waitFor(() => savedWrites().length >= activeSaveCount && libText() === activeText, 'active editing save');
+    note('CS02');
+    const assistantDuringInput = window.__assistantEdit('card-main', '<p>段落二 助手 A</p>', '<p>段落二 助手 输入中</p>');
+    await waitFor(() => stateOf() === 'Rejected', 'active input conflict bar');
+    if (text.value !== activeText) throw Error('external change replaced text while user was typing');
+    const activeDraft = JSON.parse(localStorage.getItem('reduction.card.draft.id:card-main') || 'null');
+    if (activeDraft?.text !== activeText || activeDraft?.rejected !== 'version_conflict')
+      throw Error('active input conflict did not keep the draft: ' + JSON.stringify(activeDraft));
+    note('CS11');
+    clickButton('用卡库里的');
+    await waitFor(() => text.value === libText() && libText().includes('段落二 助手 输入中') && stateOf() === 'Clean', 'leave active conflict');
+    note('CS08');
+    results.activeInputConflict = {library: libText(), revision: assistantDuringInput.revision};
 
     // CS01 / CS02: continuous typing with the user's pace; the same paragraph returns to an
     // earlier value twice. Notifications are out of order, late and repeated; snapshots fail
@@ -238,7 +262,7 @@ try {
     const draftA = replaceParagraph(text.value, '段落一 用户草稿 A');
     type(draftA);
     note('CS01');
-    const assistantDraft = window.__assistantEdit('card-main', '<p>段落二 助手 A</p>', '<p>段落二 助手 B</p>');
+    const assistantDraft = window.__assistantEdit('card-main', '<p>段落二 助手 输入中</p>', '<p>段落二 助手 B</p>');
     await waitFor(() => status().textContent.includes('这张卡在别处被改过'), 'dirty external notice');
     if (text.value !== draftA) throw Error('external change touched an unsaved draft');
     note('CS05');
@@ -271,7 +295,7 @@ try {
     const draftB = replaceParagraph(text.value, '段落一 用户草稿 B');
     type(draftB);
     note('CS01');
-    window.__assistantEdit('card-main', '<p>段落二 助手 A</p>', '<p>段落二 助手 C</p>');
+    window.__assistantEdit('card-main', '<p>段落二 助手 输入中</p>', '<p>段落二 助手 C</p>');
     await waitFor(() => status().textContent.includes('这张卡在别处被改过'), 'second dirty external notice');
     if (text.value !== draftB) throw Error('second external change touched draft');
     note('CS05');
@@ -575,6 +599,7 @@ try {
     CS04: '别处改动且本机无稿，换成新正文和新基线', CS05: '别处改动但本机有稿，只提示不动字',
     CS06: '保存因基线不符被拒绝', CS07: '点看分歧', CS08: '点用卡库里的，旧稿进撤销栈',
     CS09: '点用我的并保存成功', CS10: '冲突中重新打开，仍在冲突',
+    CS11: '用户正在输入时卡库被别人改了，显示冲突条不动字',
   };
   const {machine, location} = await readDocumentedMachine(spec, {section: '卡片正文和版本', labels});
   const covered = machine.verifyCoverage([main.trace, ...reopenTraces]);
