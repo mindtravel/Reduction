@@ -14,8 +14,16 @@ import java.util.concurrent.CancellationException
 
 /** A failure the host can state without asking the worker model what happened. */
 data class HostFailure(val code: String, val userMessage: String, val detail: String) {
-    /** The relay carries both the stable code and the plain sentence. */
-    val display: String get() = "$userMessage（$code）"
+    val detailLine: String get() = readableDetail(detail)
+    private fun detailSuffix(): String {
+        val line = detailLine
+        if (line.isEmpty() || normalized(userMessage).contains(normalized(line))) return ""
+        return "：" + line
+    }
+    /** The relay carries both the stable code, the plain sentence and one readable detail line. */
+    val display: String get() = "$userMessage（$code）" + detailSuffix()
+    /** The master's sentence uses the same readable detail without the internal code. */
+    val sentence: String get() = userMessage + detailSuffix()
 
     companion object {
         const val LAUNCH = "execution_environment_unavailable"
@@ -25,6 +33,25 @@ data class HostFailure(val code: String, val userMessage: String, val detail: St
         fun model(detail: String, reason: String? = null) = HostFailure(MODEL,
             if (reason.isNullOrBlank()) "模型请求失败" else "模型请求失败：$reason", detail)
         fun stopped(detail: String) = HostFailure(STOPPED, "被停止", detail)
+
+        private fun normalized(value: String) = value.replace(Regex("\\s+"), " ").trim()
+
+        /** First nonblank line, whitespace collapsed, home prefix shortened to ~, at most 160 characters. */
+        fun readableDetail(detail: String): String {
+            val first = detail.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return ""
+            var text = first.replace(Regex("[\\s\\u00a0]+"), " ").trim()
+            val home = System.getProperty("user.home").orEmpty().trimEnd('/', '\\')
+            if (home.isNotEmpty()) {
+                val variants = listOf(home, home.replace('\\', '/'), home.replace('/', '\\'))
+                    .distinct().sortedByDescending(String::length)
+                for (prefix in variants) {
+                    if (text.contains(prefix, ignoreCase = true))
+                        text = text.replace(prefix, "~", ignoreCase = true)
+                }
+            }
+            val points = text.codePoints().limit(160).toArray()
+            return String(points, 0, points.size)
+        }
     }
 }
 
@@ -33,8 +60,8 @@ class HostFailureException(val failure: HostFailure, cause: Throwable? = null) :
     RuntimeException(failure.display, cause)
 
 /**
- * Turns host facts into one stored cause per ticket and one direct conversation line. The raw
- * detail stays in the ticket record and the diagnostics; the user sees only the plain sentence.
+ * Turns host facts into one stored cause per ticket and one direct conversation line. The full
+ * detail stays in the ticket record and diagnostics; the user sees the sentence and its first line.
  */
 class HostFailures(
     private val observe: (String, JSONObject) -> Unit = { _, _ -> },
@@ -44,7 +71,7 @@ class HostFailures(
 ) {
     fun fail(runtime: WorkspaceRuntime, ticketId: String, failure: HostFailure, cause: Throwable? = null): Throwable {
         record(runtime, ticketId, failure)
-        announce(failure.userMessage)
+        announce(failure.sentence)
         return HostFailureException(failure, cause)
     }
 
@@ -58,7 +85,7 @@ class HostFailures(
         val host = HostFailure.model(detail, reason)
         record(runtime, ticketId, host)
         val transient = transientFailure(failure)
-        if (!transient) announce(host.userMessage)
+        if (!transient) announce(host.sentence)
         return when {
             failure is HttpStatusException -> HttpStatusException(failure.status, host.display)
             transient -> NetworkException(host.display, failure)
@@ -69,7 +96,7 @@ class HostFailures(
     fun stopped(runtime: WorkspaceRuntime, ticketId: String, detail: String) {
         val host = HostFailure.stopped(detail)
         record(runtime, ticketId, host)
-        notice(host.userMessage)
+        notice(host.sentence)
     }
 
     private fun record(runtime: WorkspaceRuntime, ticketId: String, failure: HostFailure) {

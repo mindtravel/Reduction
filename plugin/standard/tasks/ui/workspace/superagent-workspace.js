@@ -86,7 +86,9 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
       step.dataset.workerProgress='';
       item.append(step);
     }
-    if(!ticket.ended && ticket.worker?.turnStatus?.state==='failed' && ticket.worker.lastError?.message)
+    const failureMessage=ticket.failure?.message || ticket.failure?.user_message || '';
+    if(failureMessage)item.append(node('p',failureMessage,'chief-error'));
+    else if(!ticket.ended && ticket.worker?.turnStatus?.state==='failed' && ticket.worker.lastError?.message)
       item.append(node('p',ticket.worker.lastError.message,'chief-error'));
     if(ticket.preview)item.append(node('p',ticket.preview));
     if(ticket.attention?.question)item.append(node('p',ticket.attention.question));

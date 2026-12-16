@@ -25,7 +25,7 @@ internal class WorkspaceModelDiagnostics(
             listOf(roles.assistant, roles.worker).flatMap { it.apis.values }
                 .map { it.key }.filter(String::isNotBlank).forEach(modelSecrets::add)
         }
-        val detail = (failure as? HostFailureException)?.failure?.detail
+        val detail = (failure as? HostFailureException)?.failure?.display
             ?: failure.message ?: failure.javaClass.simpleName
         return (listOf("") + modelSecrets.sortedByDescending(String::length)).fold(detail) { text, secret ->
             TurnReplay.Redactor(secret).safe(text) as String
