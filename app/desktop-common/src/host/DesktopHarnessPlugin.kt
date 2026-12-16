@@ -15,6 +15,8 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 /**
@@ -50,4 +52,10 @@ class DesktopHarnessServices(
     val tasksChanged: () -> Unit,
     /** The desktop's one to-do tool, reusing its MemoStore so writes refresh the program card. Null when this host keeps no to-dos. */
     val memoTool: ChatTool? = null,
+    /** Pending MCP confirmations in the same waiting-list shape as task questions. */
+    val pendingConfirmations: () -> JSONArray = { JSONArray() },
+    /** Answers one pending confirmation with allow or deny. */
+    val answerConfirmation: (String, String) -> JSONObject = { _, _ ->
+        JSONObject().put("ok", true).put("outcome", "handled")
+    },
 )

@@ -8,6 +8,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.host.registerWorkspaceBusi
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.tool.ToolBinding
+import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.tool.ToolCatalog
 import com.mindtravel.reduction.runtime.tool.ToolContext
 import com.mindtravel.reduction.runtime.tool.ToolFactory

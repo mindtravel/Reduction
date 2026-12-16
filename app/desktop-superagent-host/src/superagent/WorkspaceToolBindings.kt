@@ -20,6 +20,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspac
 import com.mindtravel.reduction.app.desktopsuperagent.host.ToolBatchGuard
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
@@ -241,7 +242,8 @@ internal class WorkspaceToolBindings(
                     !main && child == null && assignment != null && ticket(runtime,info)?.let {
                         it.id == workspaceTicket && liveTicket(it) && latestAssignment(it)?.id == assignment
                     } == true
-                }
+                },
+                task = initial?.let { ToolTask(it.id, it.title) }
             ))) }
         }
         fun recordNative(caller: SessionToolIntent, invocation: ToolInvocation, result: ToolExecution,

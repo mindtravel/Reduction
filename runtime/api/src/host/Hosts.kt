@@ -20,3 +20,6 @@ interface UpdateHost {
 interface ToolApprovalHost {
     fun requestToolApproval(title: String, message: String, callback: (Boolean) -> Unit)
 }
+
+/** The task a tool call belongs to, shown with a confirmation request. */
+data class ToolTask(val id: String, val title: String)

@@ -12,6 +12,7 @@ import com.mindtravel.reduction.runtime.loading.tool.SearchToolService
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
@@ -25,6 +26,7 @@ internal fun CompanyToolPlugins.registerWorkspaceTools(
     signal: CancelSignal,
     search: WorkspaceSearchBinding?,
     settings: () -> WorkspaceOfficeSettings,
+    task: ToolTask? = null,
 ) {
     if (search != null) {
         catalog.registerHostedTool(search.tool, search.origin, repeatable = true) {
@@ -45,7 +47,7 @@ internal fun CompanyToolPlugins.registerWorkspaceTools(
             catalog.registerHostedTool(tool, plugin.id, repeatable = true) { settings().webSearchEnabled && permits(tool.spec.name) }
         }
     }
-    registerNativeTools(catalog, signal)
+    registerNativeTools(catalog, signal, task)
     for (entry in packages.installed().filter { it.kind == "tool" }) {
         for (tool in packages.tools(listOf(entry))) {
             catalog.registerHostedTool(tool, entry.id, repeatable = true) { packages.isCurrent(entry) }

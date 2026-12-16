@@ -85,6 +85,18 @@ const cleanup = await readDocumentedMachine(document, {
     E05: '连接进程树退出并有回执'
   }
 });
+const confirmation = await readDocumentedMachine(document, {
+  section: '确认项进入待答列表',
+  labels: {
+    CF01: '需要确认，确认框和待答列表同时出现这一项',
+    CF02: '确认框、待答列表或手机第一个同意',
+    CF03: '确认框、待答列表或手机第一个拒绝',
+    CF04: '任务取消或结束、确认超时，待答项自动撤回',
+    CF05: '其他入口随后回答，显示已处理且结果不变',
+    CF06: '其他入口随后回答，显示已处理且拒绝结果不变',
+    CF07: '其他入口随后回答，显示已处理且不执行'
+  }
+});
 const desktop = await readFile(new URL(
   'app/desktop-host/build/test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.DesktopMcpTest.xml', root), 'utf8');
 const sessions = await readFile(new URL(
@@ -121,6 +133,11 @@ const cleanups = [...all.matchAll(/MCP_CLEANUP_TRACE (\w+) ([A-Za-z0-9= ]+)/g)]
     const [event, state] = pair.split('=');
     return {event, state};
   }));
+const confirmations = [...all.matchAll(/MCP_CONFIRM_TRACE (\w+) ([A-Za-z0-9= ]+)/g)]
+  .map(match => match[2].trim().split(' ').map(pair => {
+    const [event, state] = pair.split('=');
+    return {event, state};
+  }));
 assert.equal(confirmed.length, 5, 'expected confirm scenario traces');
 assert.equal(connected.length, 4, 'expected connection scenario traces');
 assert.equal(recovered.length, 3, 'expected receipt scenario traces');
@@ -128,6 +145,7 @@ assert.equal(schemas.length, 3, 'expected schema pass-through scenario traces');
 assert.equal(consents.length, 5, 'expected consent scenario traces');
 assert.equal(commits.length, 4, 'expected commit scenario traces');
 assert.equal(cleanups.length, 2, 'expected cleanup scenario traces');
+assert.equal(confirmations.length, 3, 'expected confirmation pending-list scenario traces');
 confirm.machine.verifyCoverage(confirmed);
 connect.machine.verifyCoverage(connected);
 receipt.machine.verifyCoverage(recovered);
@@ -135,6 +153,7 @@ schema.machine.verifyCoverage(schemas);
 consent.machine.verifyCoverage(consents);
 commit.machine.verifyCoverage(commits);
 cleanup.machine.verifyCoverage(cleanups);
+confirmation.machine.verifyCoverage(confirmations);
 assert.throws(() => confirm.machine.verifyTrace([{event: 'C03', state: 'Returned'}]), /C03/);
 assert.throws(() => connect.machine.verifyTrace([{event: 'L01', state: 'Closed'}]), /L01/);
 assert.throws(() => receipt.machine.verifyTrace([{event: 'R03', state: 'Confirmed'}]), /R03/);
@@ -142,4 +161,7 @@ assert.throws(() => schema.machine.verifyTrace([{event: 'S03', state: 'Called'}]
 assert.throws(() => consent.machine.verifyTrace([{event: 'G03', state: 'Execute'}]), /G03/);
 assert.throws(() => commit.machine.verifyTrace([{event: 'T03', state: 'Mutating'}]), /T03/);
 assert.throws(() => cleanup.machine.verifyTrace([{event: 'E03', state: 'Wrapped'}]), /E03/);
+assert.throws(() => confirmation.machine.verifyTrace([
+  {event: 'CF01', state: 'Waiting'}, {event: 'CF02', state: 'Waiting'}
+]), /CF02/);
 console.log('MCP capability state machines verified');
