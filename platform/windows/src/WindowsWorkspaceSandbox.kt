@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.platform.windows
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.process.ChildProcesses
 import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot
 import com.mindtravel.reduction.runtime.workspace.SandboxCardChannel
 import com.mindtravel.reduction.runtime.workspace.SandboxCards
@@ -60,7 +61,7 @@ class WindowsWorkspaceSandbox(
 
     private fun applyAccess(frame: JSONObject) {
         frame.put("stateRoot", stateRoot.canonicalPath)
-        val process = startProcess()
+        val process = ChildProcesses.register(startProcess())
         try {
             val lock = ReentrantLock()
             val changed = lock.newCondition()
@@ -112,6 +113,7 @@ class WindowsWorkspaceSandbox(
             }
         } finally {
             if (process.isAlive) { process.destroyForcibly(); process.waitFor() }
+            ChildProcesses.unregister(process)
         }
     }
 

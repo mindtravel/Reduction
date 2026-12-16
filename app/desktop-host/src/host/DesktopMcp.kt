@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.api.model.*
 import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.workspace.*
+import com.mindtravel.reduction.runtime.process.ChildProcesses
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -758,6 +759,7 @@ internal class DesktopMcp(
                 living.forEach { runCatching { it.onExit().get(10, TimeUnit.SECONDS) } }
             }
             val treeExited = !process.isAlive && handles.none { runCatching { it.isAlive }.getOrDefault(false) }
+            if (treeExited) ChildProcesses.unregister(process)
             val exit = if (process.isAlive) null else process.exitValue()
             return JSONObject().put("server", serverId).put("pid", pid)
                 .put("exitCode", exit ?: JSONObject.NULL).put("treeExited", treeExited).put("forced", forced)
@@ -805,7 +807,7 @@ internal class DesktopMcp(
         private fun start(serverId: String): McpSession {
             val root = home ?: throw ToolProblem("unavailable", "插件连接失败，请检查服务")
             val process = try {
-                ProcessBuilder(node().path, File(root, "mcp.mjs").path, "--session").directory(root).start()
+                ChildProcesses.register(ProcessBuilder(node().path, File(root, "mcp.mjs").path, "--session").directory(root).start())
             } catch (_: Exception) { throw ToolProblem("unavailable", "插件连接失败，请检查服务") }
             return McpSession(serverId, process, System.currentTimeMillis())
         }
@@ -886,7 +888,7 @@ internal class DesktopMcp(
         }
     }
     private fun runProcess(command: List<String>, directory: File, input: JSONObject, signal: CancelSignal, timeoutMillis: Long): Run {
-        signal.ensureActive(); val process = ProcessBuilder(command).directory(directory).start(); val output = StringBuilder()
+        signal.ensureActive(); val process = ChildProcesses.register(ProcessBuilder(command).directory(directory).start()); val output = StringBuilder()
         val stdout = Thread({ runCatching { process.inputStream.bufferedReader(StandardCharsets.UTF_8).use { output.append(it.readText()) } } },
             "mcp-process-stdout").apply { isDaemon = true; start() }
         val stderr = Thread({ runCatching { process.errorStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() } } },
@@ -905,7 +907,7 @@ internal class DesktopMcp(
             runCatching { process.outputStream.bufferedWriter(StandardCharsets.UTF_8).use { it.write(input.toString()) } }
             if (!process.waitFor(timeoutMillis.coerceAtLeast(1), TimeUnit.MILLISECONDS)) { timedOut = true; treeExited = stop() }
             if (signal.isCancelled) { cancelled = true; treeExited = stop() && treeExited }
-        } finally { hook.close(); if (process.isAlive) treeExited = stop() && treeExited; stdout.join(5000); stderr.join(5000) }
+        } finally { hook.close(); if (process.isAlive) treeExited = stop() && treeExited; stdout.join(5000); stderr.join(5000); if (!process.isAlive) ChildProcesses.unregister(process) }
         val exit = if (process.isAlive) -1 else process.exitValue()
         val parsed = runCatching { output.toString().trim().lineSequence().lastOrNull { it.isNotBlank() }?.let(::JSONObject) }.getOrNull()
         return Run(exit, parsed, cancelled || timedOut, timedOut, treeExited)
@@ -944,13 +946,13 @@ internal class DesktopMcp(
             return if (bundled.isFile) bundled.path else "powershell.exe"
         }
         private fun powershell(command: List<String>, directory: File, env: Map<String, String>): Pair<Int, String> {
-            val process = ProcessBuilder(command).directory(directory).redirectErrorStream(true).apply { environment().putAll(env) }.start()
+            val process = ChildProcesses.register(ProcessBuilder(command).directory(directory).redirectErrorStream(true).apply { environment().putAll(env) }.start())
             process.outputStream.close(); val output = StringBuilder()
             val reader = Thread({ runCatching { process.inputStream.bufferedReader(StandardCharsets.UTF_8).use { output.append(it.readText()) } } }, "mcp-install-output").apply { isDaemon = true; start() }
             if (!process.waitFor(300, TimeUnit.SECONDS)) {
                 process.descendants().toList().reversed().forEach { runCatching { it.destroyForcibly() } }; process.destroyForcibly(); process.waitFor(10, TimeUnit.SECONDS)
             }
-            reader.join(5000); return (if (process.isAlive) -1 else process.exitValue()) to output.toString()
+            reader.join(5000); val exited = !process.isAlive; if (exited) ChildProcesses.unregister(process); return (if (exited) process.exitValue() else -1) to output.toString()
         }
     }
 }

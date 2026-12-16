@@ -67,6 +67,11 @@ open class CardFileOperations(
 
     fun pending(name: String, saved: String): Boolean = drafts[name]?.let { it.first == saved && it.second != saved } == true
 
+    /** Cards whose editor draft differs from the saved baseline held by the host. */
+    fun pendingDrafts(): List<String> = synchronized(cards) {
+        drafts.entries.filter { it.value.first != it.value.second }.map { it.key }.sorted()
+    }
+
     fun clearCommittedDraft(cardId: String, revision: String, text: String) {
         val draft = drafts[cardId] ?: return
         if (draft.second == text && cards.resolve(cardId)?.lifecycleRevision() == revision) {

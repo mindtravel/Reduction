@@ -18,6 +18,7 @@ import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABL
 import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
 
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.process.ChildProcesses
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
@@ -43,7 +44,7 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
         val configured = System.getenv(PYTHON_EXECUTABLE_VARIABLE)?.takeIf(String::isNotBlank)
         val executable = configured ?: "python3"
         val scriptFile = if (isCard) cardProgramDirectory.resolve(script.removePrefix("desktop/card/")) else root.resolve(script)
-        return ProcessBuilder(executable, "-B", "-X", "utf8", scriptFile.path)
+        return ChildProcesses.register(ProcessBuilder(executable, "-B", "-X", "utf8", scriptFile.path)
             .directory(root).redirectErrorStream(true)
             .apply {
                 environment()["PYTHONUTF8"] = "1"
@@ -51,7 +52,7 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
                 environment()["REDUCTION_CONFIG_DIR"] = configDir.path
                 if (script == "desktop/card/files.py") environment()["REDUCTION_CARD_READERS_DIR"] =
                     toolDirectory("REDUCTION_CARD_READERS_DIR", "card-readers").path
-            }.start()
+            }.start())
     }
 
     override fun localPath(path: String): File {

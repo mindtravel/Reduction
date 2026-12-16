@@ -322,6 +322,7 @@ partial class Pet {
     if (lifetime != PetLifetime.Running) return;
     lifetime = PetLifetime.Quitting;
     StopM6();
+    panel.FlushDrafts();
     if (annotation != null) annotation.Close();
     if (capture != null) capture.Finish(false);
     UnregisterGlobalKeys("quit");
@@ -347,6 +348,98 @@ partial class Pet {
     if (desktop != null) desktop.Stop();
     if (capture != null) capture.Dispose();
     if (annotation != null) annotation.Close();
+  }
+
+  internal void RequestFullExit() {
+    if (lifetime != PetLifetime.Running) return;
+    ThreadPool.QueueUserWorkItem(delegate {
+      Dictionary<string, object> answer = null;
+      try { answer = AskNow("/exit", "POST", "{}"); } catch { }
+      if (window == null || window.Dispatcher.HasShutdownStarted) return;
+      window.Dispatcher.BeginInvoke(new Action(delegate {
+        if (lifetime != PetLifetime.Running) return;
+        if (answer == null) { MessageBox.Show("无法连接 Reduction 后台，未退出。"); return; }
+        string status = Value(answer, "status");
+        if (status == "confirm") {
+          if (!ConfirmFullExit(answer)) return;
+          ConfirmAndExit();
+        } else if (status == "exiting") {
+          QuitFromTray();
+        } else {
+          MessageBox.Show("退出请求没有得到确认，请稍后再试。");
+        }
+      }));
+    });
+  }
+
+  static string Value(Dictionary<string, object> body, string key) {
+    object value;
+    return body != null && body.TryGetValue(key, out value) ? value as string : null;
+  }
+
+  static bool ConfirmFullExit(Dictionary<string, object> answer) {
+    object raw;
+    System.Collections.IEnumerable items = answer != null && answer.TryGetValue("items", out raw) ? raw as System.Collections.IEnumerable : null;
+    var labels = new List<string>();
+    if (items != null) foreach (object item in items) if (item != null) labels.Add(Convert.ToString(item));
+    string message = "还有 " + labels.Count + " 件事在进行：" + String.Join("、", labels.ToArray());
+    var dialog = new Window {
+      Title = "退出 Reduction", Width = 420, SizeToContent = SizeToContent.Height,
+      WindowStartupLocation = WindowStartupLocation.CenterScreen, ResizeMode = ResizeMode.NoResize,
+      ShowInTaskbar = false, Topmost = true
+    };
+    var stack = new StackPanel { Margin = new Thickness(20) };
+    stack.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+    var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+    var cancel = new Button { Content = "取消", MinWidth = 80, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
+    var exit = new Button { Content = "仍然退出", MinWidth = 80, IsDefault = true };
+    bool confirmed = false;
+    cancel.Click += delegate { dialog.DialogResult = false; };
+    exit.Click += delegate { confirmed = true; dialog.DialogResult = true; };
+    row.Children.Add(cancel); row.Children.Add(exit);
+    stack.Children.Add(row);
+    dialog.Content = stack;
+    dialog.ShowDialog();
+    return confirmed;
+  }
+
+  void ConfirmAndExit() {
+    if (lifetime != PetLifetime.Running) return;
+    lifetime = PetLifetime.Quitting;
+    StopM6();
+    panel.FlushDrafts();
+    if (annotation != null) annotation.Close();
+    if (capture != null) capture.Finish(false);
+    UnregisterGlobalKeys("quit");
+    panel.Close();
+    if (capture == null) { SendExitConfirmAndQuit(); return; }
+    capture.Quit(delegate(bool released) {
+      if (!released) Trace.TraceWarning("Capture release was not acknowledged; the backend lease owns cleanup.");
+      SendExitConfirmAndQuit();
+    });
+  }
+
+  void SendExitConfirmAndQuit() {
+    ThreadPool.QueueUserWorkItem(delegate {
+      try { AskNow("/exit", "POST", "{\"confirm\":true}"); } catch { }
+      if (window != null && !window.Dispatcher.HasShutdownStarted)
+        window.Dispatcher.BeginInvoke(new Action(delegate { FinishQuit(); }));
+    });
+  }
+
+  Dictionary<string, object> AskNow(string path, string method, string payload) {
+    HttpWebRequest request = (HttpWebRequest)WebRequest.Create(api + path);
+    request.Proxy = null; request.Method = method; request.Timeout = request.ReadWriteTimeout = 3000;
+    if (method == "POST") {
+      request.Headers.Add("X-Reduction", "1");
+      byte[] bytes = payload == null ? new byte[0] : Encoding.UTF8.GetBytes(payload);
+      request.ContentType = "application/json; charset=utf-8";
+      request.ContentLength = bytes.Length;
+      if (bytes.Length > 0) using (var stream = request.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
+    }
+    using (WebResponse response = request.GetResponse())
+    using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+      return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
   }
 
   void FinishQuit() {
@@ -493,12 +586,19 @@ partial class Pet {
     };
     // A relaunch can address either the control panel or the desktop pet.
     Thread asked = new Thread(delegate() {
-      WaitHandle[] requests = PetAsked == null ? new WaitHandle[] { PanelAsked } : new WaitHandle[] { PanelAsked, PetAsked };
+      var waits = new List<WaitHandle>();
+      var kinds = new List<int>();
+      if (PanelAsked != null) { waits.Add(PanelAsked); kinds.Add(0); }
+      if (PetAsked != null) { waits.Add(PetAsked); kinds.Add(1); }
+      if (ExitAsked != null) { waits.Add(ExitAsked); kinds.Add(2); }
+      if (waits.Count == 0) return;
       try {
         while (!window.Dispatcher.HasShutdownStarted) {
-          int requested = WaitHandle.WaitAny(requests);
+          int requested = kinds[WaitHandle.WaitAny(waits.ToArray())];
           window.Dispatcher.BeginInvoke(new Action(delegate {
-            if (requested == 0) OpenPanel(); else RestoreFromTray();
+            if (requested == 0) OpenPanel();
+            else if (requested == 1) RestoreFromTray();
+            else QuitFromTray();
           }));
         }
       } catch (ObjectDisposedException) { }
@@ -588,8 +688,9 @@ partial class Pet {
     menu.Items.Add(bySpace);
     Add(menu, "快捷键…", delegate { try { Process.Start("notepad.exe", "\"" + keysFile + "\""); } catch { } });
     Add(menu, "桌宠手势…", delegate { try { Process.Start("notepad.exe", "\"" + gesturesFile + "\""); } catch { } });
-    Add(menu, "收起桌宠", HideToTray);
+    Add(menu, "隐藏桌宠", HideToTray);
     Add(menu, "发送到 Codex…", CodexChat.Show);
+    Add(menu, "退出 Reduction", RequestFullExit);
     pet.ContextMenu = menu;
     pet.ContextMenuOpening += delegate(object sender, ContextMenuEventArgs e) {
       try { annotationMonitor = PenScreen.AtPointer(); } catch { annotationMonitor = null; }
@@ -606,7 +707,7 @@ partial class Pet {
     Application application = new Application();
     application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
     application.SessionEnding += delegate { StopResources(); };
-    using (var tray = new PetTray(RestoreFromTray, OpenPanel, HideToTray, QuitFromTray)) {
+    using (var tray = new PetTray(RestoreFromTray, OpenPanel, HideToTray, RequestFullExit)) {
       application.Run(window);
     }
   }
@@ -664,6 +765,7 @@ partial class Pet {
 
   void Heard(Dictionary<string, object> now) {
     if (lifetime != PetLifetime.Running) return;
+    if (now != null && now.ContainsKey("exiting") && Object.Equals(now["exiting"], true)) { QuitFromTray(); return; }
     object reading;
     readingLine = now != null && now.TryGetValue("readingLine", out reading) && Object.Equals(reading, true);
     object reportedState, reportedLine;
@@ -890,7 +992,7 @@ partial class Pet {
     panel.Show(url, panelData);
   }
 
-  static EventWaitHandle PanelAsked, PetAsked;
+  static EventWaitHandle PanelAsked, PetAsked, ExitAsked;
 
   [STAThread] static void Main(string[] args) {
     string snapshot = null, pose = "idle", skin = null, riverArt = null; double at = 3;
@@ -909,7 +1011,8 @@ partial class Pet {
     bool first;
     using (Mutex one = new Mutex(true, "ReductionPet-" + installId, out first))
     using (PanelAsked = new EventWaitHandle(false, EventResetMode.AutoReset, "ReductionPetPanel-" + installId))
-    using (PetAsked = new EventWaitHandle(false, EventResetMode.AutoReset, "ReductionPetRestore-" + installId)) {
+    using (PetAsked = new EventWaitHandle(false, EventResetMode.AutoReset, "ReductionPetRestore-" + installId))
+    using (ExitAsked = new EventWaitHandle(false, EventResetMode.AutoReset, "ReductionPetExit-" + installId)) {
       if (!first) {
         bool panelRequested = Array.IndexOf(args, "--panel") >= 0;
         if (panelRequested) PanelAsked.Set();

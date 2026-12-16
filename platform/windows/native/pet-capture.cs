@@ -106,8 +106,7 @@ sealed class PetCaptureClient : IDisposable {
             response = Request("/capture/v2/commands", Identity("GetReceipt",null).AddValue("receiptFor",receipt));
           }
         } else if (uncertainRelease) while (DateTime.UtcNow < deadline && !disposed) Thread.Sleep(100);
-      } catch { // Stop renewing even when the control response is lost; the backend lease owns recovery.
-        while (DateTime.UtcNow < deadline && !disposed) Thread.Sleep(100);
+      } catch { // Stop renewing when the control response is lost; the backend lease owns recovery.
       }
       if (!disposed) dispatch(delegate { complete(released); });
     });

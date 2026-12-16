@@ -2,6 +2,7 @@ package com.mindtravel.reduction.plugin.model.codex
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.process.ChildProcesses
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -92,6 +93,7 @@ internal class CodexServer private constructor(
             if (process.isAlive) throw ModelFailure(ModelFailureKind.CLEANUP_FAILED, "无法确认订阅进程已退出", failure)
         } finally {
             if (!process.isAlive) {
+                ChildProcesses.unregister(process)
                 CodexProcesses.unregister(process.pid())
                 try { writer.close() } catch (_: Exception) {}
                 try { process.inputStream.close() } catch (_: Exception) {}
@@ -107,7 +109,7 @@ internal class CodexServer private constructor(
                   lifetime: CancelSignal, progressTimeoutMillis: Long, model: String): CodexServer {
             lifetime.ensureActive()
             val command = CodexSubscription.command(executable)
-            val process = command.start()
+            val process = ChildProcesses.register(command.start())
             val holder = CodexProcesses.register(process, model)
             val queue = LinkedBlockingQueue<Event>()
             Thread({

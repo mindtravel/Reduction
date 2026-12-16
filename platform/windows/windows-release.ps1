@@ -64,6 +64,143 @@ function Stop-ReductionProcess {
     if (!$Process.WaitForExit(15000)) { throw 'The installed process did not exit.' }
 }
 
+function Get-LauncherStatePath([string]$DataDir) {
+    Join-Path ([IO.Path]::GetFullPath($DataDir)) 'logs/backend/launcher.json'
+}
+
+function Read-LauncherState([string]$DataDir) {
+    if (!$DataDir) { return }
+    $file = Get-LauncherStatePath $DataDir
+    if (!(Test-Path -LiteralPath $file -PathType Leaf)) { return }
+    try { return Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return }
+}
+
+function Write-LauncherState([string]$DataDir, $State) {
+    $file = Get-LauncherStatePath $DataDir
+    $directory = Split-Path -Parent $file
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    $temporary = "$file.$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [IO.File]::WriteAllText($temporary, ($State | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($file)) { [IO.File]::Replace($temporary, $file, "$temporary.previous") }
+        else { [IO.File]::Move($temporary, $file) }
+    } finally { [IO.File]::Delete($temporary); [IO.File]::Delete("$temporary.previous") }
+}
+
+function Get-ProcessStartText([Diagnostics.Process]$Process) {
+    $Process.StartTime.ToUniversalTime().ToString('o')
+}
+
+function Get-RecordedProcess($ProcessId, [string]$Started) {
+    if (!$ProcessId -or [int]$ProcessId -le 0) { return }
+    $process = Get-Process -Id ([int]$ProcessId) -ErrorAction SilentlyContinue
+    if (!$process) { return }
+    try {
+        $null = $process.Handle
+        if (!$Started) { $process.Dispose(); return }
+        $actual = $process.StartTime.ToUniversalTime()
+        $expected = [DateTime]::Parse($Started, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+        if ([Math]::Abs(($actual - $expected).TotalSeconds) -gt 2) { $process.Dispose(); return }
+        return $process
+    } catch { $process.Dispose(); return }
+}
+
+function Stop-RecordedProcess([Diagnostics.Process]$Process, [string]$Kind) {
+    if (!$Process -or $Process.HasExited) { return }
+    $previous = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'SilentlyContinue'
+        & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $Process.Id /T /F 2>&1 | Out-Null
+    } finally { $ErrorActionPreference = $previous }
+    if (!$Process.WaitForExit(15000)) { throw "$Kind PID $($Process.Id) did not exit." }
+    $Process.Dispose()
+}
+
+function Send-BackendExit([int]$Port) {
+    if ($Port -le 0) { return $false }
+    try {
+        $request = [Net.HttpWebRequest]::Create("http://127.0.0.1:$Port/exit")
+        $request.Proxy = $null
+        $request.Method = 'POST'
+        $request.Timeout = 3000
+        $request.ReadWriteTimeout = 3000
+        $request.Headers.Add('X-Reduction', '1')
+        $request.ContentType = 'application/json; charset=utf-8'
+        $bytes = [Text.Encoding]::UTF8.GetBytes('{"confirm":true}')
+        $request.ContentLength = $bytes.Length
+        $stream = $request.GetRequestStream()
+        try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+        $response = $request.GetResponse()
+        try { $null = $response.GetResponseStream().ReadByte() } finally { $response.Dispose() }
+        return $true
+    } catch { return $false }
+}
+
+function Request-PetExit([string]$InstallationId) {
+    if (!$InstallationId) { return $false }
+    try {
+        $id = [guid]::Parse($InstallationId).ToString('N')
+        $signal = [Threading.EventWaitHandle]::OpenExisting("ReductionPetExit-$id")
+        try { $null = $signal.Set() } finally { $signal.Dispose() }
+        return $true
+    } catch { return $false }
+}
+
+function Get-InstallationPets([string]$Path) {
+    foreach ($row in @(Get-CimInstance Win32_Process -Filter "Name='ReductionPet.exe'" -ErrorAction Stop)) {
+        if ($row.ExecutablePath -and $row.ExecutablePath -ne $Path) { continue }
+        if (!$row.ExecutablePath -or !$row.CreationDate) { throw "Cannot verify a desktop pet (PID $($row.ProcessId))." }
+        $row
+    }
+}
+
+function Wait-ProcessExit([Diagnostics.Process]$Process, [int]$Timeout = 5000) {
+    if (!$Process) { return $true }
+    try { return $Process.WaitForExit($Timeout) } catch { return $false }
+}
+
+function Stop-ReductionInstallation([string]$InstallDir, $Runtime, [switch]$AllowLegacy) {
+    if (!$Runtime) { return }
+    $effective = if ($Runtime.Runtime) { $Runtime.Runtime } else { $Runtime }
+    $dataDir = if ($effective.DataDir) { [string]$effective.DataDir } elseif ($Runtime.DataDir) { [string]$Runtime.DataDir } else { Join-Path ([string]$effective.DataHome) '.local/share/reduction' }
+    $state = Read-LauncherState $dataDir
+    $backend = if ($state -and $state.backendPid) { Get-RecordedProcess $state.backendPid ([string]$state.backendStarted) } else { $null }
+    $pet = if ($state -and $state.petPid) { Get-RecordedProcess $state.petPid ([string]$state.petStarted) } else { $null }
+    $port = if ($effective.BackendPort) { [int]$effective.BackendPort } elseif ($Runtime.BackendPort) { [int]$Runtime.BackendPort } else { 0 }
+    $installationId = if ($effective.InstallationId) { [string]$effective.InstallationId } elseif ($Runtime.InstallationId) { [string]$Runtime.InstallationId } else { '' }
+    [void](Send-BackendExit $port)
+    [void](Request-PetExit $installationId)
+    try {
+        if ($backend) {
+            if (!(Wait-ProcessExit $backend 5000)) { Stop-RecordedProcess $backend 'Backend' }
+            else { $backend.Dispose() }
+            $backend = $null
+        }
+        if ($pet) {
+            if (!(Wait-ProcessExit $pet 5000)) { Stop-RecordedProcess $pet 'Desktop pet' }
+            else { $pet.Dispose() }
+            $pet = $null
+        }
+        if (!$state -and $AllowLegacy) {
+            Stop-VerifiedProcesses { Get-InstallationPets (Join-Path $InstallDir 'ReductionPet.exe') } 'Desktop pet'
+            Stop-ActivationBackend $Runtime
+        }
+    } finally {
+        if ($backend) { try { $backend.Dispose() } catch { } }
+        if ($pet) { try { $pet.Dispose() } catch { } }
+        $file = Get-LauncherStatePath $dataDir
+        if ([IO.File]::Exists($file) -and $state) {
+            $remaining = Read-LauncherState $dataDir
+            $backendAlive = $remaining -and (Get-RecordedProcess $remaining.backendPid ([string]$remaining.backendStarted))
+            $petAlive = $remaining -and (Get-RecordedProcess $remaining.petPid ([string]$remaining.petStarted))
+            if ($backendAlive) { $backendAlive.Dispose(); $backendAlive = $null }
+            if ($petAlive) { $petAlive.Dispose(); $petAlive = $null }
+            if (!$backendAlive -and !$petAlive) { [IO.File]::Delete($file) }
+        }
+    }
+}
+
 function Move-TransactionalPath([string]$Path, [scriptblock]$Action) {
     # An indexer, antivirus scan or just-exited process can briefly hold a file in a folder being
     # renamed. Retry only sharing/access failures, for a bounded few seconds, then name the path.

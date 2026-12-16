@@ -85,6 +85,20 @@ class CardModelJobs(private val sessions: CardModelSessionFactory, private val s
         job.signal.cancel()
     }
 
+    /** Cancels every background request and closes both executors. */
+    fun close() {
+        val running = synchronized(this) { jobs.values.toList().also { jobs.clear() } }
+        for (job in running) {
+            job.expiry.cancel(false)
+            job.work.cancel(false)
+            job.signal.cancel()
+        }
+        executor.shutdownNow()
+        timer.shutdownNow()
+        executor.awaitTermination(5, TimeUnit.SECONDS)
+        timer.awaitTermination(5, TimeUnit.SECONDS)
+    }
+
     private companion object {
         fun pool(size: Int, name: String) =
             ScheduledThreadPoolExecutor(size) { task -> Thread(task, name).apply { isDaemon = true } }

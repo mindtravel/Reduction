@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.platform.DesktopAudio
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 
 import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.process.ChildProcesses
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFacts
 import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact
@@ -38,7 +39,7 @@ class SystemAudio(private val playback: () -> Process, private val recording: (S
                 val out = synchronized(this) {
                     line ?: run {
                         if (!active()) return false
-                        playback().let { process ->
+                        ChildProcesses.register(playback()).let { process ->
                             player = process
                             process.outputStream.also { line = it }
                         }
@@ -179,7 +180,13 @@ class SystemAudio(private val playback: () -> Process, private val recording: (S
     // ── recording ───────────────────────────────────────────────────────────
 
     fun openCapture(input: String? = null, onBytes: ((ByteArray) -> Unit)? = null): CaptureRecording = ProcessCaptureRecording(
-        recording(input), onBytes)
+        ChildProcesses.register(recording(input)), onBytes)
+
+    /** Stops playback and its scheduler; remaining child handles are still tracked by the process registry. */
+    fun close() {
+        silence()
+        timer.shutdownNow()
+    }
 
     companion object {
         const val PLAY_RATE = PcmAudioProcesses.PLAY_RATE

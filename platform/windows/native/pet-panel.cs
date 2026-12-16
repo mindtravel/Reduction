@@ -557,6 +557,14 @@ class Panel {
 
   public void Hide() { if (host != null) host.Hide(); }
 
+  /// Runs the page's synchronous local-draft save before the window is disposed.
+  public void FlushDrafts() {
+    try {
+      if (view != null && view.CoreWebView2 != null)
+        view.CoreWebView2.ExecuteScriptAsync("window.ReductionFlushExitDrafts&&window.ReductionFlushExitDrafts()");
+    } catch { }
+  }
+
   public void Close() {
     leaving = true;
     ReleasePanel();

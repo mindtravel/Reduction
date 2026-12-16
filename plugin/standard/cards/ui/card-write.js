@@ -13,8 +13,15 @@ export const cardWriteQueue = new CardWriteQueue({
 export const currentCardWriteScope = () => cardWriteQueue.currentScope();
 export const pendingCardWrite = key => cardWriteQueue.pending(key);
 export const pendingLifecycleWrites = () => cardWriteQueue.lifecycle();
-export const runCardWrite = (key,input,expectedScope) => cardWriteQueue.run(key,input,expectedScope);
-export const forgetCardWrite = (key,request) => cardWriteQueue.forget(key,request);
+export const runCardWrite = (key,input,expectedScope) => {
+  const result = cardWriteQueue.run(key,input,expectedScope);
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('reduction-exit-work-changed'));
+  return result;
+};
+export const forgetCardWrite = (key,request) => {
+  cardWriteQueue.forget(key,request);
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('reduction-exit-work-changed'));
+};
 
 /** The one browser entry for undo: the open-card button and reply entry both call this. */
 export function undoCardChange(cardId, revision, content) {

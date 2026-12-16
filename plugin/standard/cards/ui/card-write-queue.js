@@ -26,6 +26,16 @@ export class CardWriteQueue {
     }
     return pending;
   }
+  pendingKeys() {
+    const keys=[], store=this.storage();
+    for(let index=0;index<store.length;index++){
+      const storedKey=store.key(index);
+      if(!storedKey?.startsWith(PREFIX))continue;
+      const key=storedKey.slice(PREFIX.length);
+      if(this.pending(key))keys.push(key);
+    }
+    return keys;
+  }
   run(key,input,expectedScope,onSubmitted=()=>{}) {
     const store=this.storage(), storageKey=PREFIX+key;
     let request,serialized;

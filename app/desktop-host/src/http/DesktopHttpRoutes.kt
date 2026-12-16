@@ -93,6 +93,8 @@ internal class DesktopHttpRoutes(
     private val asrReady: ()->Boolean = { settings.load().apiKey.isNotBlank() },
     private val onPhonePaired: (SealedPersonalExchange.Pairing) -> Unit = {},
     private val onPhoneRemoved: (String) -> Unit = {},
+    private val requestExit: (Boolean) -> JSONObject = { JSONObject().put("status", "exiting") },
+    private val updatePageExitWork: (JSONObject) -> JSONObject = { JSONObject().put("ok", true) },
 ) {
     private val updateRoutes by lazy { DesktopUpdateRoutes(data, port, pairing = { sync.currentPairing() }) }
     private val phoneRoutes by lazy {
@@ -190,6 +192,27 @@ internal class DesktopHttpRoutes(
         if (path == "/startup/painted" && exchange.requestMethod == "POST") {
             firstPaint()
             return replyJson(exchange,200,"{}")
+        }
+        if (path == "/exit") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            val raw = exchange.requestBody.readNBytes(1025)
+            if (raw.size > 1024) return replyJson(exchange, 413, "{}")
+            val confirm = try {
+                if (raw.isEmpty()) false else JSONObject(raw.toString(Charsets.UTF_8)).optBoolean("confirm", false)
+            } catch (_: org.json.JSONException) { return replyJson(exchange, 400, "{}") }
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            return replyJson(exchange, 200, requestExit(confirm).toString())
+        }
+        if (path == "/exit/work") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            val raw = exchange.requestBody.readNBytes(65537)
+            if (raw.size > 65536) return replyJson(exchange, 413, "{}")
+            return try {
+                val body = JSONObject(raw.toString(Charsets.UTF_8))
+                replyJson(exchange, 200, updatePageExitWork(body).toString())
+            } catch (_: org.json.JSONException) { replyJson(exchange, 400, "{}") }
         }
         if (path == "/task-harness") {
             if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")

@@ -964,6 +964,22 @@ function showWriteRejection(status, name, text) {
 
 function hasUnsavedCardDraft() { return editing() && editor.hasUnsaved(fields()); }
 
+/** Local editing work that a full exit should mention and flush before leaving. */
+export function exitWork() {
+  const items = [];
+  if (hasUnsavedCardDraft()) items.push('卡片编辑区有尚未保存的草稿');
+  const pending = cardWriteQueue.pendingKeys().length;
+  if (pending > 0) items.push(pending + ' 项卡片保存结果待核对');
+  return items;
+}
+
+/** Persists the current editor draft to local storage without sending a save. */
+export function flushExitDrafts() {
+  if (!editing() || composing) return;
+  if (!hasUnsavedCardDraft()) return;
+  try { editor.persist(fields(), editor.rejected, editor.key, editor.base); } catch {}
+}
+
 function canLeaveDocument(saveDraft) {
   if (document.querySelector('.source-editor[open]')) {
     ui.toast('请先完成当前文件的编辑');
@@ -1137,6 +1153,7 @@ function autoSave(retry = false, divergenceAttempt = 0) {
     }
     resetUndo();refreshDraftPreview();saveStatus('已自动保存');
   }
+  window.dispatchEvent(new Event('reduction-exit-work-changed'));
   observe();
   if (result.applied && !result.retainDraft) lastEdit = {type:'', explicitDelete:false};
 }
@@ -1188,6 +1205,7 @@ function recordInput(remember = true, undo = false) {
   const value=fields(), result=editor.record(value,remember,{undo});
   if (document.documentElement.classList.contains('desktop-client') && pageMode.state === 'edit')
     notifyDesktopDraft(state.cardName,editor.base.text,value.text);
+  window.dispatchEvent(new Event('reduction-exit-work-changed'));
   cancelAnimationFrame(previewFrame);
   if (livePane.querySelector('iframe')?.cardSource !== sourcePane.value)
     previewFrame=requestAnimationFrame(()=>refreshDraftPreview());

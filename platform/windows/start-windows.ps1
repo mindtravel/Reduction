@@ -121,7 +121,7 @@ function Start-InstalledReduction {
         if (!$held) { throw 'Timed out waiting for the desktop launcher.' }
         $server = Find-Backend
         if ($Stop) {
-            Stop-ActivationBackend $config
+            Stop-ReductionInstallation $InstallDir $config -AllowLegacy
             return
         }
         if (!$server) {
@@ -158,6 +158,17 @@ function Start-InstalledReduction {
             }
             if (!$server) { Stop-ReductionProcess $process; throw "Backend startup timed out. See $errFile" }
         }
+        $runtimeDataFull = [IO.Path]::GetFullPath($runtimeData)
+        $launcherState = Read-LauncherState $runtimeDataFull
+        if (!$launcherState) { $launcherState = [pscustomobject]@{} }
+        $backendProcess = Get-Process -Id $server.ProcessId -ErrorAction Stop
+        try {
+            $backendStarted = Get-ProcessStartText $backendProcess
+            $launcherState | Add-Member -NotePropertyName schema -NotePropertyValue 1 -Force
+            $launcherState | Add-Member -NotePropertyName backendPid -NotePropertyValue ([int]$server.ProcessId) -Force
+            $launcherState | Add-Member -NotePropertyName backendStarted -NotePropertyValue $backendStarted -Force
+            $launcherState | Add-Member -NotePropertyName port -NotePropertyValue $Port -Force
+        } finally { $backendProcess.Dispose() }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $lib 'api.jar'))
         try {
@@ -178,6 +189,8 @@ function Start-InstalledReduction {
             $petPath = Join-Path $InstallDir 'ReductionPet.exe'
             $alreadyOpen = Get-Process -Name ReductionPet -ErrorAction SilentlyContinue |
                 Where-Object Path -eq $petPath | Select-Object -First 1
+            $existingPetStart = if ($alreadyOpen) { try { Get-ProcessStartText $alreadyOpen } catch { '' } } else { '' }
+            $existingPetId = if ($alreadyOpen) { $alreadyOpen.Id } else { 0 }
             $pet = Invoke-InRuntimeEnvironment {
                 Start-ReductionProcess -FilePath $petPath -Arguments ($argsForPet -join ' ') -WorkingDirectory $InstallDir
             }
@@ -185,11 +198,31 @@ function Start-InstalledReduction {
             if (!$alreadyOpen -and $pet.WaitForExit(1500)) {
                 throw "Desktop shell exited ($($pet.ExitCode)) during startup."
             }
+            if ($alreadyOpen) {
+                $petProcess = $null
+                if ($launcherState.petPid) { $petProcess = Get-RecordedProcess $launcherState.petPid ([string]$launcherState.petStarted) }
+                if (!$petProcess) { $petProcess = Get-RecordedProcess $existingPetId $existingPetStart }
+            } else {
+                $petProcess = Get-Process -Id $pet.Id -ErrorAction Stop
+                $existingPetStart = Get-ProcessStartText $petProcess
+                $existingPetId = $pet.Id
+            }
+            try {
+                if ($petProcess) {
+                    $launcherState | Add-Member -NotePropertyName petPid -NotePropertyValue ([int]$existingPetId) -Force
+                    $launcherState | Add-Member -NotePropertyName petStarted -NotePropertyValue $existingPetStart -Force
+                }
+            } finally { if ($petProcess) { $petProcess.Dispose() } }
+            if ($alreadyOpen) { $alreadyOpen.Dispose() }
         }
+        Write-LauncherState $runtimeDataFull $launcherState
         Write-Output "Windows backend PID $($server.ProcessId) ready on $Port"
     } catch {
         if ($startedBackend -and !$startedBackend.HasExited) {
             Stop-ReductionProcess $startedBackend
+        }
+        if ($startedBackend) {
+            try { Remove-Item -LiteralPath (Get-LauncherStatePath ([IO.Path]::GetFullPath($runtimeData))) -Force -ErrorAction SilentlyContinue } catch { }
         }
         throw
     } finally {

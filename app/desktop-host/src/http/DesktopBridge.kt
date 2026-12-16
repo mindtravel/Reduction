@@ -54,7 +54,8 @@ internal class DesktopBridge(
     private val saveSettings: (() -> String) -> String,
     private val modelSettingsConflict: (() -> String) -> String,
     private val resourceText: (String) -> String,
-    private val captureTrace: (String) -> String? = { null }
+    private val captureTrace: (String) -> String? = { null },
+    private val startupNotice: () -> String? = { null }
 ) {
     fun handle(exchange: HttpExchange, body: ByteArray) {
         val path = exchange.requestURI.path
@@ -187,7 +188,8 @@ internal class DesktopBridge(
         "previewVoice" -> speech.previewVoice(args.getString(0), args.getString(1), args.getString(2))
         "stopSpeaking" -> speech.stop(notify = true)
         "clearAudioCache" -> speech.clearCache()
-        "getAppInfo" -> "Reduction 电脑端 · %s · 朗读缓存 %.1f MB".format(desktopDisplayVersion(), speech.cacheSizeMb())
+        "getAppInfo" -> "Reduction 电脑端 · %s · 朗读缓存 %.1f MB".format(desktopDisplayVersion(), speech.cacheSizeMb()) +
+            (startupNotice()?.let { "\n" + it } ?: "")
         // Sound and microphone belong to this machine when it has them; the page asks before using its own.
         "nativeAudio" -> nativeAudio()
         "requestMicPermission" -> page.onMicPermission(true)

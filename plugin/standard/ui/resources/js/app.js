@@ -259,6 +259,84 @@ const textInput = ui.els.textInput;
 initializeChatDiagnostics();
 const composerDrafts = new ComposerDrafts(localStorage, recordDraftObservation, chatPageInstanceId, {recover:true, defer:true});
 if(composerDrafts.warning)ui.toast(composerDrafts.warning);
+
+let exitWorkTimer = null;
+function exitWorkItems() {
+  const items = [];
+  try { items.push(...cards.exitWork()); } catch (_) {}
+  if (composerDrafts.text.trim()) items.push('输入框有草稿');
+  return items;
+}
+async function reportExitWork() {
+  if (!document.documentElement.classList.contains('desktop-client')) return;
+  try {
+    await fetch('/exit/work', {method:'POST', headers:{'X-Reduction':'1','Content-Type':'application/json'},
+      body:JSON.stringify({items: exitWorkItems()}), cache:'no-store'});
+  } catch (_) {}
+}
+function scheduleExitWork() {
+  clearTimeout(exitWorkTimer);
+  exitWorkTimer = setTimeout(reportExitWork, 80);
+}
+window.addEventListener('reduction-exit-work-changed', scheduleExitWork);
+function flushLocalDrafts() {
+  try { composerDrafts.flushSave(); } catch (_) {}
+  try { cards.flushExitDrafts(); } catch (_) {}
+}
+/** @type {any} */ (window).ReductionFlushExitDrafts = flushLocalDrafts;
+async function confirmExitDialog(items) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'approval-dialog';
+  dialog.setAttribute('aria-modal', 'true');
+  const title = document.createElement('h2');
+  title.textContent = '退出 Reduction';
+  const message = document.createElement('p');
+  message.className = 'approval-message';
+  message.textContent = '还有 ' + items.length + ' 件事在进行：' + items.join('、');
+  const actions = document.createElement('div');
+  actions.className = 'approval-actions';
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.textContent = '取消';
+  const exit = document.createElement('button');
+  exit.type = 'button'; exit.textContent = '仍然退出';
+  actions.append(cancel, exit);
+  dialog.append(title, message, actions);
+  document.body.append(dialog);
+  let resolve;
+  const answer = new Promise(done => { resolve = done; });
+  const close = value => { try { dialog.close(); } catch (_) {} dialog.remove(); resolve(value); };
+  cancel.addEventListener('click', () => close(false));
+  exit.addEventListener('click', () => close(true));
+  dialog.addEventListener('cancel', event => { event.preventDefault(); close(false); });
+  if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open','');
+  return answer;
+}
+async function requestFullExit() {
+  flushLocalDrafts();
+  await reportExitWork();
+  const host = window.chrome && window.chrome.webview;
+  if (host) {
+    host.postMessage('exit');
+    return;
+  }
+  const postJson = (body) => fetch('/exit', {method:'POST',
+    headers:{'X-Reduction':'1','Content-Type':'application/json'}, body:JSON.stringify(body), cache:'no-store'});
+  try {
+    const response = await postJson({});
+    if (!response.ok) throw Error();
+    const answer = await response.json();
+    if (answer.status === 'confirm') {
+      const items = Array.isArray(answer.items) ? answer.items.map(String) : [];
+      if (!(await confirmExitDialog(items))) return;
+      const confirmed = await postJson({confirm:true});
+      if (!confirmed.ok) throw Error();
+    } else if (answer.status !== 'exiting') throw Error();
+    ui.closeSheets();
+    ui.toast('正在退出…');
+  } catch (_) {
+    ui.toast('未能退出，请重试');
+  }
+}
 window.addEventListener('reduction-open-reply', event => {
   const id = /** @type {CustomEvent} */ (event).detail;
   if (!id || typeof id !== 'string') return;
@@ -271,7 +349,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible')composerDrafts.flushDiagnostics();
   else composerDrafts.flushNow();
 });
-window.addEventListener('pagehide',()=>composerDrafts.flushNow());
+window.addEventListener('pagehide',()=>{composerDrafts.flushNow();reportExitWork();});
 window.prepareUpdateInstall = () => prepareUpdateInstall({
   attachments: state.pictures, loading: state.loadingAttachments,
   saveDraft: () => composerDrafts.edit(textInput.value)
@@ -426,6 +504,7 @@ document.addEventListener('click', (event) => {
 
 textInput.addEventListener('input', () => {
   composerDrafts.edit(textInput.value);
+  scheduleExitWork();
   scheduleFitTextInput();
   ui.updateControls();
 });
@@ -488,6 +567,7 @@ ui.els.clearHistory.addEventListener('click', () => {
   if (!state.messages.length) refreshComposerHistory(state.messages);
 });
 ui.els.shareDiagnostics.addEventListener('click', settings.shareDiagnostics);
+document.getElementById('exitReduction')?.addEventListener('click', requestFullExit);
 
 /** @type {HTMLElement} */ (document.getElementById('settingsPc')).addEventListener('click', pc.openPc);
 ui.els.pcBtn.addEventListener('click', pc.openPc);
@@ -564,6 +644,7 @@ function init() {
   lastPcWorkspaceConnection = pcConnection;
   pc.refreshAll(pcConnection);
   ui.setUpdateState(callBridge('updateState'), callBridge('updateVersion'), 0);
+  reportExitWork();
 }
 
 try {

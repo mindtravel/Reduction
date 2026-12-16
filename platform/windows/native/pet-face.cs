@@ -47,12 +47,12 @@ sealed class PetTray : IDisposable {
     menu.ShowImageMargin = false;
     menu.Items.Add("找回桌宠", null, delegate { restore(); });
     menu.Items.Add("打开主面板", null, delegate { openPanel(); });
-    menu.Items.Add("收起桌宠", null, delegate { hide(); });
+    menu.Items.Add("隐藏桌宠", null, delegate { hide(); });
     menu.Items.Add(new Forms.ToolStripSeparator());
-    menu.Items.Add("退出桌宠", null, delegate { quit(); });
+    menu.Items.Add("退出 Reduction", null, delegate { quit(); });
 
     icon = new Forms.NotifyIcon();
-    icon.Text = "Reduction";
+    icon.Text = "Reduction 正在后台运行";
     icon.Icon = logo;
     icon.ContextMenuStrip = menu;
     icon.MouseClick += delegate(object sender, Forms.MouseEventArgs e) {

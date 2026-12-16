@@ -23,7 +23,7 @@ class WorkspaceResearchToolsTest {
         var grant = WorkspaceGrant(denyTools = setOf("shell", "bash"))
         val tools = WorkspaceTools({ grant }) {}
         val search = com.mindtravel.reduction.plugin.tool.search.WebSearchTool { emptyList() }
-        plugins.registerWorkspaceTools(tools, CancelSignal(), com.mindtravel.reduction.plugin.tool.search.BoundWorkspaceSearchTool(search, "test") { true }) { settings }
+        plugins.registerWorkspaceTools(tools, CancelSignal(), com.mindtravel.reduction.plugin.tool.search.BoundWorkspaceSearchTool(search, "test") { true }, { settings })
         assertTrue(tools.tools.any { it.spec.name == "web_search" })
         assertTrue(tools.tools.any { it.spec.name == "github_repository" })
         assertFalse(tools.tools.any { it.spec.name == "shell" })
@@ -40,7 +40,7 @@ class WorkspaceResearchToolsTest {
         val plugins = ToolPlugins(temporary.newFolder("profile"))
         val settings = AppSettings(webSearchEnabled = true)
         val tools = WorkspaceTools({ WorkspaceGrant() }) {}
-        plugins.registerWorkspaceTools(tools, CancelSignal(), null) { settings }
+        plugins.registerWorkspaceTools(tools, CancelSignal(), null, { settings })
         assertTrue(tools.tools.any { it.spec.name == "web_search" })
         val denied = assertThrows(com.mindtravel.reduction.runtime.loading.tool.ToolProblem::class.java) {
             tools.invoke("web_search", JSONObject().put("query", "unused"))
