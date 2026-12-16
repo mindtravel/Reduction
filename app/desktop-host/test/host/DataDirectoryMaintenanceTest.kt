@@ -1,6 +1,14 @@
 package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.Execution
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.Origin
+import com.mindtravel.reduction.plugin.harness.superagent.core.Report
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketEnd
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.standard.cards.LEGACY_PERSONAL_MARKERS
 import com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary
@@ -70,6 +78,7 @@ class DataDirectoryMaintenanceTest {
         return id.value
     }
 
+    /** Tickets are written by the engine's own serializer, not by hand. */
     private fun ticket(
         id: String,
         directory: String?,
@@ -77,23 +86,21 @@ class DataDirectoryMaintenanceTest {
         report: JSONObject? = null,
         deliverables: JSONArray? = null,
     ): JSONObject {
-        val assignments = ArrayList<JSONObject>()
+        val assignments = ArrayList<Assignment>()
         if (report != null) {
-            assignments += JSONObject().put("id", "assignment-$id").put("state", "ended").put("report", report)
+            assignments += Assignment("assignment-$id", "ended", Instant.ofEpochMilli(now - 20 * day).toString(),
+                report = Report(report.getString("state"), report.getString("summary"), report.getString("at")))
         }
-        return JSONObject().put("id", id).put("title", id)
-            .put("mandate", JSONObject())
-            .put("channels", JSONArray())
-            .put("assignments", JSONArray(assignments))
-            .put("inputs", JSONArray())
-            .put("undelivered", JSONArray())
-            .put("createdAt", Instant.ofEpochMilli(now - 20 * day).toString())
-            .put("updatedAt", Instant.ofEpochMilli(now - 10 * day).toString())
-            .put("origin", JSONObject().put("triggerId", "t").put("triggerIds", JSONArray()))
-            .apply {
-                if (directory != null) put("execution", JSONObject().put("name", "name").put("directory", directory).put("assignment", "a"))
-                if (ended != null) put("ended", JSONObject().put("at", ended).put("by", "executor").put("outcome", "completed"))
-            }
+        return Ticket(
+            id = id, title = id, decisionId = "decision-$id",
+            mandate = Mandate("task", "1", emptyMap(), ActorRef("desktop", "person"), "card"),
+            channels = mutableListOf(), assignments = assignments, inputs = mutableListOf(), undelivered = mutableListOf(),
+            createdAt = Instant.ofEpochMilli(now - 20 * day).toString(),
+            updatedAt = Instant.ofEpochMilli(now - 10 * day).toString(),
+            origin = Origin("t", emptyList()),
+            ended = ended?.let { TicketEnd(it, "executor", "completed") },
+            execution = directory?.let { Execution("name", it, "a") },
+        ).toJson()
     }
 
     private fun orchestrator(root: File, tickets: List<JSONObject>, deliverables: Map<String, JSONArray>) {
@@ -743,6 +750,34 @@ class DataDirectoryMaintenanceTest {
             }
         }
         return result
+    }
+
+    /** Evidence for the documented numbers: 10,000 traces and 1,000 event files. */
+    @Test fun largeDirectoryStaysInsideTheRunBudget() {
+        val root = temporary.newFolder("large")
+        card(root, "卡片")
+        val traces = File(root, "diagnostics/v2/traces").apply { mkdirs() }
+        for (index in 0 until 10_000) {
+            val directory = File(traces, "trace-%05d".format(index)).apply { mkdirs() }
+            File(directory, "0000000000000001-seg.jsonl").writeText("{}")
+        }
+        val evidence = File(root, "diagnostics/v2/evidence/aa").apply { mkdirs() }
+        for (index in 0 until 1_000) File(evidence, "e%04d".format(index)).writeText("x")
+        val maintenance = DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root),
+            lease = lease(root), unfinishedTraceIds = { emptySet() })
+        val settingsStart = System.nanoTime()
+        val usage = maintenance.usage()
+        val settingsMillis = (System.nanoTime() - settingsStart) / 1_000_000
+        val cleanupStart = System.nanoTime()
+        val result = maintenance.cleanup()
+        val cleanupMillis = (System.nanoTime() - cleanupStart) / 1_000_000
+        println("data-directory benchmark: settings=${settingsMillis}ms cleanup=${cleanupMillis}ms " +
+            "traces=${traces.listFiles()!!.size} events=${evidence.listFiles()!!.size}")
+        assertTrue("settings must not block: ${settingsMillis}ms", settingsMillis < 3_000)
+        assertTrue("cleanup must respect its budget: ${cleanupMillis}ms", cleanupMillis < 8_000)
+        assertEquals("done", result.getString("status"))
+        assertTrue(usage.has("usage"))
+        assertTrue("the roll inspects at most its per-run budget", traces.listFiles()!!.size >= 9_500)
     }
 
     @Test fun tracesOfUnfinishedWorkAreNeverCleaned() {
