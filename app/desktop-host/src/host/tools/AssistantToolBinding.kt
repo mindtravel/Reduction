@@ -10,7 +10,7 @@ import java.security.MessageDigest
 internal enum class AssistantToolExposure { LOCAL, PAIRED_PHONE }
 
 /** One selection supplies declarations, membership checks and the guarded executors. */
-internal class AssistantToolBinding(
+internal class AssistantToolBinding @JvmOverloads constructor(
     val tools: List<ChatTool>,
     private val packageVersions: List<Pair<String, String>>,
     private val onRelease: () -> Unit = {}
