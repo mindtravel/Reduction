@@ -842,6 +842,16 @@ internal static class WorkspaceCommand {
         }
         return env;
     }
+    static void GitCeilings(Dictionary<string,string> env, List<string> ceilings) {
+        var parents = ceilings.Where(dir => !String.IsNullOrEmpty(dir))
+            .Select(dir => dir.Replace('\\', '/').TrimEnd('/')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (parents.Count == 0) return;
+        string configured;
+        env.TryGetValue("GIT_CEILING_DIRECTORIES", out configured);
+        env["GIT_CEILING_DIRECTORIES"] = (String.IsNullOrEmpty(configured) ? "" : configured) + ";" + String.Join(";", parents);
+        // The walk also stats each parent to see whether it left the drive; that check is what aborts.
+        env["GIT_DISCOVERY_ACROSS_FILESYSTEM"] = "1";
+    }
     static SortedDictionary<string,string> EnvironmentBlock(Dictionary<string,string> source) {
         var env = new SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in source) env[pair.Key] = pair.Value;
@@ -1063,6 +1073,10 @@ internal static class WorkspaceCommand {
         catch (Exception error) { throw new PrepareException("prepare_failed", error.Message); }
         Manifest manifest = !String.IsNullOrEmpty(request.stateRoot) ? ReadManifest(FullLocal(request.stateRoot)) : null;
         EnsureAuthorizationComplete(manifest, cwd, writable);
+        // A granted folder inside a hidden internal directory has a parent the sandbox cannot stat.
+        // Git aborts on that stat while it walks up looking for a repository, so stop the walk at
+        // the granted folder: the leading empty entry keeps Git from resolving the hidden parent.
+        var ceilings = new List<string>();
         if (!request.unrestricted && manifest != null && manifest.privatePaths != null && manifest.privatePaths.Count > 0) {
             foreach (string raw in writable) {
                 string owner = raw;
@@ -1072,14 +1086,15 @@ internal static class WorkspaceCommand {
                         .OrderByDescending(root => root.path.Split('\\').Length).FirstOrDefault();
                     if (match != null) owner = match.path;
                 }
-                if (InsidePrivate(owner, manifest.privatePaths)) EnsureHoleAccess(owner, true, SidFor(owner));
+                if (InsidePrivate(owner, manifest.privatePaths)) { EnsureHoleAccess(owner, true, SidFor(owner)); ceilings.Add(Path.GetDirectoryName(owner)); }
             }
             if (request.readable != null) foreach (string raw in request.readable) {
                 if (String.IsNullOrEmpty(raw)) continue;
                 string path = FullLocal(raw);
-                if (InsidePrivate(path, manifest.privatePaths)) EnsureHoleAccess(path, false, SidFor(path));
+                if (InsidePrivate(path, manifest.privatePaths)) { EnsureHoleAccess(path, false, SidFor(path)); ceilings.Add(Path.GetDirectoryName(path)); }
             }
         }
+        GitCeilings(environment, ceilings);
         IntPtr token = IntPtr.Zero;
         try {
             if (!request.unrestricted) {
