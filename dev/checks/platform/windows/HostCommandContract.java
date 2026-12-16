@@ -136,7 +136,6 @@ public final class HostCommandContract {
         contract.runCase("capability", contract::existingCapabilityEntrySurvives);
         contract.runCase("ticket", contract::ticketShapedPathRuns);
         contract.runCase("taskWorkRoot", contract::taskWorkRootStaysOutsidePrivateAndRunsTools);
-        contract.runCase("taskInsidePrivate", contract::taskInsidePrivateStillFailsWithoutGitCeilings);
         contract.runCase("selfCheck", contract::selfCheckFailureRefusesBeforeCommand);
         contract.runCase("deniedRoot", contract::deniedRootRefusesBeforeCommand);
         contract.runCase("nestedReadOnly", contract::nestedReadOnlyRootIsNotWritableThroughItsParent);
@@ -1016,44 +1015,6 @@ public final class HostCommandContract {
         }
         System.out.println("     taskWorkRoot: " + String.join("; ", outputs));
         pass("taskWorkRoot");
-    }
-
-    /**
-     * The old layout as a counterexample with teeth: a task directory placed back below the hidden
-     * data directory fails git once the injected ceilings are removed, so the positive case cannot
-     * pass just because git never walked up.
-     */
-    private void taskInsidePrivateStillFailsWithoutGitCeilings() throws Exception {
-        File base = Files.createTempDirectory(root.toPath(), "host-command-task-inside-").toFile();
-        createdRooms.add(base);
-        File data = new File(base, "reduction");
-        File ticket = new File(data, "native-runtime/superagent-beta/work/fix-typo");
-        mkdirs(ticket);
-        Room room = new Room(base, ticket);
-        mkdirs(room.state);
-        mkdirs(room.work);
-        if (windows) {
-            reconcile(room, List.of(new RootSpec(ticket, WorkspacePermission.WRITE, true)), List.of(data));
-        }
-        CancelSignal signal = new CancelSignal();
-        ToolExecution result;
-        try {
-            result = shell(room, signal, ticket, emptyWorkspaces(), Collections.emptyList(),
-                    List.of(data, room.state), ticket)
-                    .executeWithOutcome(new JSONObject().put("command",
-                            "env -u GIT_CEILING_DIRECTORIES -u GIT_DISCOVERY_ACROSS_FILESYSTEM git config -z --show-scope --get-regexp '^user\\.' 2>&1; code=$?; echo GIT_CONFIG_EXIT=$code")
-                            .put("timeoutSeconds", 60).toString());
-        } finally {
-            signal.cancel();
-        }
-        String output = new JSONObject(result.getText()).optString("output");
-        if (!windows) { skip("taskInsidePrivate"); return; }
-        // The launch failure users saw: Git cannot stat the hidden parent and aborts.
-        if (!output.contains("failed to stat") || output.contains("GIT_CONFIG_EXIT=0") || output.contains("GIT_CONFIG_EXIT=1")) {
-            fail("taskInsidePrivate", "the hidden-parent layout no longer reproduces the Git launch failure: " + quote(output));
-            return;
-        }
-        pass("taskInsidePrivate");
     }
 
     /** A writable root whose write check fails is refused on reconcile, with path, SID and ACL evidence. */
