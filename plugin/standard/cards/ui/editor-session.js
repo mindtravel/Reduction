@@ -34,6 +34,12 @@ export class CardEditorSession {
     return {restored:true,draft,pending};
   }
   rebase(base) { this.base=base;this.rejected=undefined; }
+  markConflict(fields,status='version_conflict') {
+    this.rejected=status;this.current={...fields};
+    try { this.persist(this.current,status); }
+    catch { return {status:'storage_error'}; }
+    return {status:'conflict'};
+  }
   resetUndo(fields) { this.current={...fields};this.undoStack.length=0; }
   takeUndo() { return this.undoStack.pop(); }
   retainedTexts(text=this.current?.text) { return [text,...this.undoStack.map(item=>item.text)]; }

@@ -8,6 +8,7 @@ import org.jsoup.nodes.Range
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
 import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacy
+import com.mindtravel.reduction.runtime.api.card.CARD_VERSION_CHANGED
 import java.security.MessageDigest
 
 /** Pure component operations on the authored CARD document. The host owns authorization and storage. */
@@ -120,7 +121,7 @@ object CardComponents {
                     index + 1 to items[index]
                 }
                 change.has("block") -> {
-                    require(request.optString("revision") == revision) { "正文版本已变化，请重新读取组件目录" }
+                    require(request.optString("revision") == revision) { CARD_VERSION_CHANGED }
                     val number = change.get("block") as? Int
                     require(number != null && number in 1..items.size) { "组件编号不存在" }
                     number to items[number - 1]
@@ -143,7 +144,7 @@ object CardComponents {
             val index = ref.substringAfter('.', "")
             val number = index.takeIf(indexToken::matches)?.toIntOrNull()
             require(token == revision && number != null && number in 1..items.size) {
-                "stale_ref：位置已变化，请重新读取组件目录"
+                "stale_ref：$CARD_VERSION_CHANGED"
             }
             return number to items[number - 1]
         }

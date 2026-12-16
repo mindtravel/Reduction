@@ -190,7 +190,7 @@ const runners = {
     const truth = JSON.parse(await fs.readFile(path.join(oneTruth, 'report.json'), 'utf8'));
     assert.equal(truth.status, 'passed');
     assert.deepEqual(truth.edges, ['CS01', 'CS02', 'CS03', 'CS04', 'CS05', 'CS06', 'CS07', 'CS08', 'CS09', 'CS10',
-      'CS11', 'CS12', 'CS13', 'CS14', 'CS15', 'CS16', 'CS17', 'CS18', 'CS19', 'CS20', 'CS21', 'CS22']);
+      'CS11', 'CS12', 'CS13', 'CS14', 'CS15', 'CS16', 'CS17', 'CS18', 'CS19', 'CS20', 'CS21', 'CS22', 'CS23']);
     const typing = path.join(evidence, 'typing-autosave');
     await fs.mkdir(typing, {recursive: true});
     await runNode(['dev/checks/plugin/standard/ui/card-typing-autosave.mjs', typing], log);

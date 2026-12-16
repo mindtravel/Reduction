@@ -21,6 +21,8 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.api.card.CardEffect
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.validateModelCalls
@@ -471,7 +473,15 @@ object CardComponentOperationsContract {
         }
         private fun arguments(op: JSONObject) =
             JSONObject().put("summary", "检查卡片工具").put("card", id).put("do", op).toString()
-        fun call(op:JSONObject)=registry.executeWithOutcome("card",arguments(op))
+        fun call(raw:JSONObject):ToolExecution {
+            val op=JSONObject(raw.toString())
+            val action=runCatching { CardAction.decode(op) }.getOrNull()
+            if(action!=null && action.effect==CardEffect.EDIT && action != CardAction.CREATE && action != CardAction.CARD_RESTORE &&
+                action != CardAction.UNDO && action != CardAction.GITHUB_ACTIVITY && action != CardAction.MOVE &&
+                !op.has("revision") && !op.has("ref") && !op.has("at") && !op.has("move"))
+                op.put("revision", cards.lifecycleRevision(id))
+            return registry.executeWithOutcome("card",arguments(op))
+        }
         fun declaration()=registry.specs().single { it.name=="card" }.toJson()
         fun operationProperties()=declaration().getJSONObject("function").getJSONObject("parameters")
             .getJSONObject("properties").getJSONObject("do").getJSONObject("properties")

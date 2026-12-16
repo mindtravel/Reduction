@@ -5,6 +5,9 @@ import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
 import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.runtime.api.card.CARD_VERSION_CHANGED
+import com.mindtravel.reduction.runtime.api.card.CARD_VERSION_REQUIRED
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import org.json.JSONObject
 
@@ -27,11 +30,20 @@ internal class CardBlocksTool(private val cards: CardRepository) {
         cards.agentEditable(card)
         val change = args.getJSONObject("change")
         val target = CardWriteTarget.read(cards,card,allowCreate=true)
+        val requestedRevision = args.optString("revision")
+        val addressedByRef = change.has("ref") || change.has("move") || change.has("at")
+        if (addressedByRef) {
+            if (requestedRevision.isNotEmpty() && requestedRevision != target.revision)
+                throw ToolProblem("version_conflict", CARD_VERSION_CHANGED)
+        } else {
+            if (requestedRevision.isBlank()) throw ToolProblem("invalid_arguments", CARD_VERSION_REQUIRED)
+            if (requestedRevision != target.revision) throw ToolProblem("version_conflict", CARD_VERSION_CHANGED)
+        }
         val saved = target.content
         require(!cards.isProgramCard(card)) { "程序生成的卡片只读" }
-        val request = JSONObject().put("source", saved.orEmpty()).put("change", change)
+        val applied = JSONObject(change.toString()).apply { remove("revision") }
+        val request = JSONObject().put("source", saved.orEmpty()).put("change", applied)
             .put("cardId",target.cardId ?: card)
-            .put("revision", args.optString("revision"))
         run {
             val owned = cards.listAttachments(target.reference).associateBy { it.id.value }
             val legacy = cards.mediaIn(saved.orEmpty()).toSet()
@@ -61,20 +73,24 @@ internal class CardBlocksTool(private val cards: CardRepository) {
                     }
                 }
             }
-            visit(change, 0)
+            visit(applied, 0)
             request.put("files", files)
         }
         val result = try { CardComponents.apply(request) } catch (e:com.mindtravel.reduction.plugin.standard.cards.format.CardTableProblem) {
-            throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem(e.code, e.message.orEmpty())
+            throw ToolProblem(e.code, e.message.orEmpty())
+        } catch (e: IllegalArgumentException) {
+            if (e.message.orEmpty().contains("stale_ref")) throw ToolProblem("version_conflict", e.message.orEmpty())
+            throw e
         }
         val output = result.remove("source") as String
         if (result.optString("status") == "already_in_place" && cards.document(card) == output)
             return result.toString()
         val status = commit.save(cards,target,output)
-        if (change.has("move") && status == "version_conflict") error("stale_ref：请重新读取组件目录")
-        check(status == "saved") { "组件写入失败：$status" }
+        if (change.has("move") && status == "version_conflict") throw ToolProblem("version_conflict", "stale_ref：$CARD_VERSION_CHANGED")
+        if (status == "version_conflict") throw ToolProblem("version_conflict", CARD_VERSION_CHANGED)
+        if (status != "saved") error("组件写入失败：$status")
         if (change.has("move")) {
-            check(cards.document(card) == output) { "卡片在保存后发生变化，请重新读取组件目录" }
+            if (cards.document(card) != output) throw ToolProblem("version_conflict", CARD_VERSION_CHANGED)
             return result.toString()
         }
         return "已保存"

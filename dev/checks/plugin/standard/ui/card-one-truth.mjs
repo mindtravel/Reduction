@@ -192,7 +192,9 @@ try {
       throw Error('directory metadata did not follow the receipt');
     note('CS03');
 
-    // CS04: an external change while there is no draft replaces text and baseline without saving.
+    // CS04: an external change while there is no draft and the user is not typing replaces text
+    // and baseline without saving. Wait past the recent-input window so this is a real idle card.
+    await sleep(2100);
     window.__notifyDelay = 0;
     const assistantClean = window.__assistantEdit('card-main', '<p>段落二 内容</p>', '<p>段落二 助手 A</p>');
     const readsBeforeClean = window.__calls.snapshot['card-main'] || 0;
@@ -204,6 +206,28 @@ try {
       throw Error('external change saved something');
     note('CS04');
     results.assistantClean = assistantClean.revision;
+
+    // CS23: the user just typed and auto-saved (draft clean) but is still editing. An external
+    // change must not silently replace the screen, frame or caret; it opens the conflict bar and
+    // keeps the screen text in a local draft.
+    const activeText = replaceParagraph(text.value, '段落一 用户正在输入');
+    type(activeText);
+    note('CS01');
+    const activeSaveCount = savedWrites().length + 1;
+    await sleep(710);
+    await waitFor(() => savedWrites().length >= activeSaveCount && libText() === activeText, 'active editing save');
+    note('CS02');
+    const assistantDuringInput = window.__assistantEdit('card-main', '<p>段落二 助手 A</p>', '<p>段落二 助手 输入中</p>');
+    await waitFor(() => stateOf() === 'Rejected', 'active input conflict bar');
+    if (text.value !== activeText) throw Error('external change replaced text while user was typing');
+    const activeDraft = JSON.parse(localStorage.getItem('reduction.card.draft.id:card-main') || 'null');
+    if (activeDraft?.text !== activeText || activeDraft?.rejected !== 'version_conflict')
+      throw Error('active input conflict did not keep the draft: ' + JSON.stringify(activeDraft));
+    note('CS23');
+    clickButton('用卡库里的');
+    await waitFor(() => text.value === libText() && libText().includes('段落二 助手 输入中') && stateOf() === 'Clean', 'leave active conflict');
+    note('CS08');
+    results.activeInputConflict = {library: libText(), revision: assistantDuringInput.revision};
 
     // CS01 / CS02: continuous typing with the user's pace; the same paragraph returns to an
     // earlier value twice. Notifications are out of order, late and repeated; snapshots fail
@@ -238,7 +262,7 @@ try {
     const draftA = replaceParagraph(text.value, '段落一 用户草稿 A');
     type(draftA);
     note('CS01');
-    const assistantDraft = window.__assistantEdit('card-main', '<p>段落二 助手 A</p>', '<p>段落二 助手 B</p>');
+    const assistantDraft = window.__assistantEdit('card-main', '<p>段落二 助手 输入中</p>', '<p>段落二 助手 B</p>');
     await waitFor(() => status().textContent.includes('这张卡在别处被改过'), 'dirty external notice');
     if (text.value !== draftA) throw Error('external change touched an unsaved draft');
     note('CS05');
@@ -271,7 +295,7 @@ try {
     const draftB = replaceParagraph(text.value, '段落一 用户草稿 B');
     type(draftB);
     note('CS01');
-    window.__assistantEdit('card-main', '<p>段落二 助手 A</p>', '<p>段落二 助手 C</p>');
+    window.__assistantEdit('card-main', '<p>段落二 助手 输入中</p>', '<p>段落二 助手 C</p>');
     await waitFor(() => status().textContent.includes('这张卡在别处被改过'), 'second dirty external notice');
     if (text.value !== draftB) throw Error('second external change touched draft');
     note('CS05');
@@ -843,6 +867,7 @@ try {
     CS20: '保存成功后核对发现屏幕文字与卡库正文不同',
     CS21: '从屏幕全量重建源文并重存成功',
     CS22: '重存后仍不一致，保留草稿并停止重试',
+    CS23: '用户正在输入时卡库被别人改了，显示冲突条不动字',
   };
   const {machine, location} = await readDocumentedMachine(spec, {section: '卡片正文和版本', labels});
   const covered = machine.verifyCoverage([main.trace, ...reopenTraces, typingTrace, laterTrace, divergenceTrace]);
@@ -851,6 +876,7 @@ try {
   assert.throws(() => machine.verifyTrace([{event: 'CS01', state: 'Dirty'},
     {event: 'CS06', state: 'Rejected'}, {event: 'CS10', state: 'Clean'}]), /CS10/);
   assert.throws(() => machine.verifyTrace([{event: 'CS11', state: 'Dirty'}]), /CS11/);
+  assert.throws(() => machine.verifyTrace([{event: 'CS23', state: 'Dirty'}]), /CS23/);
   assert.throws(() => machine.verifyTrace([{event: 'CS01', state: 'Dirty'},
     {event: 'CS12', state: 'Composing'}, {event: 'CS13', state: 'Dirty'}]), /CS13/);
   assert.throws(() => machine.verifyTrace([{event: 'CS20', state: 'Clean'}]), /CS20/);
@@ -860,6 +886,7 @@ try {
   report.negativeControl = {event: 'CS06', observed: 'Clean', detected: true,
     reopen: {event: 'CS10', observed: 'Clean', detected: true},
     composition: {event: 'CS13', observed: 'Dirty', detected: true},
+    activeInput: {event: 'CS23', observed: 'Dirty', detected: true},
     divergence: {event: 'CS20', observed: 'Clean', detected: true},
     stillDiverged: {event: 'CS22', observed: 'Clean', detected: true}};
   report.edges = covered;

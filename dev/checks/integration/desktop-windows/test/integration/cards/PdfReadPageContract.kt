@@ -85,7 +85,11 @@ internal fun verifyPdfReading(root:File) {
     val card = CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(temp,"exports")),AppSettings(),prompts=com.mindtravel.reduction.plugin.skill.PromptPack,libraryRoot=temp)
     val name = "QA/Document"
     val media = requireNotNull(cards.saveMedia(file.readBytes(),"pdf"))
-    fun call(op:JSONObject) = card.execute(JSONObject().put("card",name).put("do",op).toString())
+    fun call(raw:JSONObject):String {
+        val op=JSONObject(raw.toString())
+        if ((op.has("comment") || op.has("note") || op.has("date")) && !op.has("revision")) op.put("revision",cards.lifecycleRevision(name))
+        return card.execute(JSONObject().put("card",name).put("do",op).toString())
+    }
     call(JSONObject().put("create","<html><body><p>Read the chart here.</p><section data-pdf-group=\"test\"><p data-pdf-version><a data-asset=\"a_$media\">Chart</a></p></section></body></html>"))
     val catalog = WorkspaceTools("fixture") {}
     catalog.register(WorkspaceReadTool({ ref, offset -> directory.page(ref, offset) }, attachment = card::pdfAttachment,

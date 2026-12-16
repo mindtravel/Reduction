@@ -186,7 +186,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
             val write = CardWriteTarget.read(cards,target.id ?: target.path,allowCreate=target.id == null)
             val next = feedback.merge(write.source)
             if (next != write.source)
-                check(commit.save(cards,write,next) == "saved") { "卡片已变化，请重新读取" }
+                if (commit.save(cards,write,next) != "saved") throw ToolProblem("version_conflict","卡片在你读过之后被改了，重新读取后再改；不要用旧内容覆盖。")
             write.cardId ?: requireNotNull(cards.resolve(write.path)).id.value
         }
         commit.check(id)
