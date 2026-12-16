@@ -83,4 +83,6 @@ internal class DesktopHostTools(
     val answerConfirmation: (String, String) -> org.json.JSONObject = { _, _ ->
         org.json.JSONObject().put("ok", true).put("outcome", "handled")
     },
+    /** Opens Settings at the connect accounts block or one named row; never logs in or edits settings. */
+    val openSettings: (String) -> Unit = {},
 )

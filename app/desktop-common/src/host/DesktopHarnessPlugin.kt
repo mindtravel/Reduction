@@ -58,4 +58,6 @@ class DesktopHarnessServices(
     val answerConfirmation: (String, String) -> JSONObject = { _, _ ->
         JSONObject().put("ok", true).put("outcome", "handled")
     },
+    /** Opens Settings at the connect accounts block or one named row; never logs in or edits settings. */
+    val openSettings: (String) -> Unit = {},
 )

@@ -28,7 +28,7 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
             execution = DesktopHostExecution(services.platform, tools.researchSettings),
             tools = DesktopHostTools(tools::registerNativeTools, services.tasksChanged, services.memoTool,
                 services.toolPlugins::mcpGroups, services.toolPlugins::toolGroupsIn, services.toolPlugins::closeTask,
-                services.pendingConfirmations, services.answerConfirmation),
+                services.pendingConfirmations, services.answerConfirmation, openSettings = services.openSettings),
             conversationHost = conversationHost,
         )
     }

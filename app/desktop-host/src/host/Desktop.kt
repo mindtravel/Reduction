@@ -574,7 +574,8 @@ class Desktop(
                 { page.onTasksChanged() },
                 memoTool = MemoTool(memos, page),
                 pendingConfirmations = { toolPlugins.pendingConfirmations() },
-                answerConfirmation = { id, decision -> toolPlugins.answerConfirmation(id, decision) })
+                answerConfirmation = { id, decision -> toolPlugins.answerConfirmation(id, decision) },
+                openSettings = { target -> page.onOpenSettings(target) })
         },
         cardsThroughWorkspace = true,
         journal = personalLog,

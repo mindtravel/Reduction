@@ -91,6 +91,7 @@ internal class WorkspaceToolBindings(
             draft.toPath(), WorkspacePermission.WRITE), emptyList())
     },
     private val releaseTask: (CancelSignal) -> Unit = {},
+    private val openSettings: (String) -> Unit = {},
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -243,7 +244,8 @@ internal class WorkspaceToolBindings(
                         it.id == workspaceTicket && liveTicket(it) && latestAssignment(it)?.id == assignment
                     } == true
                 },
-                task = initial?.let { ToolTask(it.id, it.title) }
+                task = initial?.let { ToolTask(it.id, it.title) },
+                openSettings = if (main) openSettings else null
             ))) }
         }
         fun recordNative(caller: SessionToolIntent, invocation: ToolInvocation, result: ToolExecution,
