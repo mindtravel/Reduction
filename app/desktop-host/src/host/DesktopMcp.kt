@@ -244,13 +244,28 @@ internal class DesktopMcp(
         if (item.has("idempotent")) item.getBoolean("idempotent") else null
     private fun emptySchema() = JSONObject().put("type", "object").put("properties", JSONObject())
     private fun mayCommit(item: JSONObject): Boolean = item.optBoolean("mayCommit", false)
-    private fun schemaFor(item: JSONObject, schema: JSONObject): JSONObject {
-        if (!mayCommit(item)) return schema
+    private fun schemaFor(plugin: JSONObject, item: JSONObject, schema: JSONObject, risk: CapabilityRisk): JSONObject {
+        val scope = plugin.optJSONObject("mcpServer")?.optString("consentScope")?.trim().orEmpty()
+        if (!mayCommit(item) && (scope.isEmpty() || risk == CapabilityRisk.READ)) return schema
         val declared = JSONObject(schema.toString())
         val properties = declared.optJSONObject("properties") ?: JSONObject().also { declared.put("properties", it) }
-        properties.put("commits", JSONObject().put("type", "boolean").put("description", COMMITS_DESCRIPTION))
-        val required = declared.optJSONArray("required") ?: JSONArray().also { declared.put("required", it) }
-        if ((0 until required.length()).none { required.optString(it) == "commits" }) required.put("commits")
+        fun addDescription(name: String, text: String, create: Boolean = false) {
+            val existing = properties.optJSONObject(name)
+            if (existing == null) {
+                if (create) properties.put(name, JSONObject().put("type", "string").put("description", text))
+                return
+            }
+            val previous = existing.optString("description").trimEnd()
+            val merged = if (previous.isEmpty()) text else previous + (if (previous.endsWith("。") || previous.endsWith(".")) "" else "。") + text
+            properties.put(name, JSONObject(existing.toString()).put("description", merged))
+        }
+        if (scope.isNotEmpty() && risk != CapabilityRisk.READ) addDescription(scope, CONSENT_SCOPE_DESCRIPTION, create = true)
+        if (mayCommit(item)) {
+            addDescription("commits", COMMITS_DESCRIPTION, create = true)
+            properties.put("commits", JSONObject(properties.getJSONObject("commits").toString()).put("type", "boolean"))
+            val required = declared.optJSONArray("required") ?: JSONArray().also { declared.put("required", it) }
+            if ((0 until required.length()).none { required.optString(it) == "commits" }) required.put("commits")
+        }
         return declared
     }
     private fun serviceTools(server: String, signal: CancelSignal): Map<String, JSONObject> {
@@ -304,7 +319,7 @@ internal class DesktopMcp(
                 val name = names.getString(index)
                 val item = methods.getJSONObject(name)
                 val declaration = declared(server, item.getString("method"), item, serviceTools)
-                val schema = schemaFor(item, serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema())
+                val schema = schemaFor(plugin, item, serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema(), declaration.risk)
                 guard(tool(server, name, item, schema, declaration, signal, interactive) { permits(name) })
             }
         }
@@ -326,8 +341,11 @@ internal class DesktopMcp(
              signal: CancelSignal, interactive: Boolean, allowed: () -> Boolean): ChatTool {
         val method = item.getString("method")
         return object : ChatTool {
+            val usage = catalog.firstOrNull { it.optString("id") == "mcp-$server" }?.optString("usage")?.trim().orEmpty()
             override val spec = ToolSpec.fromDeclaration(JSONObject().put("type", "function").put("function",
-                JSONObject().put("name", name).put("description", item.getString("description")).put("parameters", schema)))
+                JSONObject().put("name", name)
+                    .put("description", item.getString("description") + if (usage.isEmpty()) "" else "\n" + usage)
+                    .put("parameters", schema)))
             override val metadata = CapabilityMetadata(risk = declared.risk,
                 resources = setOf(CapabilityResource.PROCESS, CapabilityResource.NETWORK), provider = CapabilityProvider.MCP,
                 idempotent = declared.idempotent)
@@ -768,7 +786,8 @@ internal class DesktopMcp(
     }
     companion object {
         const val PROBE_VALUE = "account-isolation"
-        const val COMMITS_DESCRIPTION = "这一步会不会发送消息、保存文件、删除内容，或者关闭有未保存内容的窗口？会就填 true，不会就填 false。填写 false 执行后仍要读回应用状态；如果出现了已保存、已发送、删除或关闭未保存内容的窗口这类变化而本次没有声明，立刻停下并报告。"
+        const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
+        const val COMMITS_DESCRIPTION = "这一步会不会发送消息、保存文件、删除内容，或者关闭有未保存内容的窗口？会就填 true，不会就填 false。填 false 执行后也要读回实际结果；如果出现没声明的发送、保存、删除或关闭未保存窗口变化，立刻停下说明。"
         fun windows(data: File, sandbox: () -> WorkspaceSandbox,
                     approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null): DesktopMcp? {
             if (File.separatorChar != '\\') return null

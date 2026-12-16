@@ -60,6 +60,7 @@
     "description": "操作 Windows 桌面上的程序和窗口：查看窗口和控件、点击、输入、移动窗口并核对结果。",
     "setupUrl": "https://github.com/trycua/cua",
     "exclusiveGroup": "computer-use",
+    "usage": "使用须知：\n- 工具结果末尾的 JSON 是结构化结果，包含窗口位置、窗口标题、控件树和窗口顺序（windows 里 z_index 越大越靠前）。\n- 每次动作后用 get_window_state 读回窗口内容和位置，用 verify_state 核对条件；用 list_windows 查看窗口顺序，最靠前的窗口不是目标窗口、出现弹窗或同名窗口、无法确认目标时立刻停下说明。\n- 移动窗口用 set_window_frame；尽量用真实鼠标点击、拖拽选中并输入，需要时移动指针；不直接改文件。",
     "tools": [
       "list_windows",
       "get_window_state",
@@ -82,99 +83,99 @@
         "risk": "read",
         "idempotent": true,
         "method": "list_windows",
-        "description": "列出窗口、进程、窗口标识、标题和位置。"
+        "description": "列出窗口、进程、窗口标识、标题、位置和顺序（windows 里 z_index 越大越靠前）。每次动作后查看：最靠前的窗口不是目标窗口、出现弹窗或同名窗口时停下说明。"
       },
       "get_window_state": {
         "risk": "read",
         "idempotent": false,
         "method": "get_window_state",
-        "description": "读取指定窗口的控件树，按需附带截图。"
+        "description": "读取指定窗口的控件树和位置，可按需附带截图。每次动作后用它读回窗口内容和位置，核对实际结果。"
       },
       "zoom": {
         "risk": "read",
         "idempotent": false,
         "method": "zoom",
-        "description": "放大窗口截图的局部以读小字。"
+        "description": "放大窗口截图的局部以读小字；只读查看，不改变窗口。"
       },
       "verify_state": {
         "risk": "read",
         "idempotent": false,
         "method": "verify_state",
-        "description": "按窗口和控件条件核对实际状态。"
+        "description": "按窗口和控件条件核对实际状态；动作后用它确认结果符合预期。"
       },
       "set_window_frame": {
         "risk": "mutate",
         "idempotent": true,
         "method": "set_window_frame",
-        "description": "移动或调整指定窗口的位置和大小。"
+        "description": "移动或调整指定窗口的位置和大小；要移动窗口时用这个工具。动作后用 get_window_state 读回位置并核对。"
       },
       "click": {
         "risk": "mutate",
         "idempotent": false,
         "method": "click",
-        "description": "点击窗口里的控件或位置；调用时带上目标程序的 pid。",
+        "description": "用真实鼠标点击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
         "mayCommit": true
       },
       "double_click": {
         "risk": "mutate",
         "idempotent": false,
         "method": "double_click",
-        "description": "双击窗口里的控件或位置；调用时带上目标程序的 pid。",
+        "description": "用真实鼠标双击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
         "mayCommit": true
       },
       "right_click": {
         "risk": "mutate",
         "idempotent": false,
         "method": "right_click",
-        "description": "右键点击窗口里的控件或位置；调用时带上目标程序的 pid。",
+        "description": "用真实鼠标右键点击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
         "mayCommit": true
       },
       "drag": {
         "risk": "mutate",
         "idempotent": false,
         "method": "drag",
-        "description": "按住拖动选中或移动；调用时带上目标程序的 pid。",
+        "description": "用真实鼠标按住拖动选中或移动。动作后用 get_window_state 读回内容和位置并核对。",
         "mayCommit": true
       },
       "type_text": {
         "risk": "mutate",
         "idempotent": false,
         "method": "type_text",
-        "description": "向窗口或控件输入文字；调用时带上目标程序的 pid。",
+        "description": "向窗口或控件输入文字。动作后用 get_window_state 读回文字并核对。",
         "mayCommit": true
       },
       "press_key": {
         "risk": "mutate",
         "idempotent": false,
         "method": "press_key",
-        "description": "按一个键；调用时带上目标程序的 pid。",
+        "description": "按一个键。动作后用 get_window_state 读回实际结果并核对。",
         "mayCommit": true
       },
       "hotkey": {
         "risk": "mutate",
         "idempotent": false,
         "method": "hotkey",
-        "description": "按快捷键组合；调用时带上目标程序的 pid。",
+        "description": "按快捷键组合。动作后用 get_window_state 读回实际结果并核对。",
         "mayCommit": true
       },
       "set_value": {
         "risk": "mutate",
         "idempotent": true,
         "method": "set_value",
-        "description": "设置控件的值；调用时带上目标程序的 pid。",
+        "description": "设置控件的值。动作后用 get_window_state 读回实际值并核对。",
         "mayCommit": true
       },
       "scroll": {
         "risk": "mutate",
         "idempotent": false,
         "method": "scroll",
-        "description": "滚动窗口内容；调用时带上目标程序的 pid。"
+        "description": "滚动窗口内容。动作后用 get_window_state 读回内容和位置并核对。"
       },
       "move_cursor": {
         "risk": "mutate",
         "idempotent": true,
         "method": "move_cursor",
-        "description": "把真实鼠标指针移到指定位置；调用时带上目标程序的 pid。"
+        "description": "把真实鼠标指针移到指定位置；需要真实鼠标定位时使用。"
       }
     },
     "mcpServer": {

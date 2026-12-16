@@ -178,7 +178,7 @@ class DesktopMcpTest {
 
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
-                        approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null): FakeMcp {
+                        approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -267,6 +267,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         val plugin = JSONObject()
             .put("id", "mcp-fake").put("kind", "tool").put("name", "Fake").put("mark", "F")
             .put("description", "fake mcp service")
+            .apply { if (pluginUsage != null) put("usage", pluginUsage) }
             .put("tools", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool")
                 .put("read_override").put("slow_tool").put("rich_tool"))
             .put("mcp", JSONObject()
@@ -482,6 +483,32 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals("denied", assertThrows(ToolProblem::class.java) { irreversibleTool.execute("""{"note":"alpha"}""") }.code)
         irreversible.desktop.closeTask(irreversibleSignal)
         println("MCP_CONSENT_TRACE irreversibleDenied G01=Idle G04=Irreversible G08=Denied")
+    }
+
+    @Test fun mcpToolUsageAndGenericParameterDescriptionsReachTheModel() {
+        val usage = "使用须知：\n- 插件自己的使用说明，原样附在每个工具说明后面。"
+        val fake = fakeMcp(consentScope = "note", mayCommit = true, pluginUsage = usage)
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        for (tool in tools.values) {
+            assertTrue(tool.spec.name + " must carry the plugin usage verbatim", tool.spec.description.endsWith("\n" + usage))
+        }
+        val write = tools.getValue("write_note").spec.toJson().getJSONObject("function").getJSONObject("parameters")
+        val note = write.getJSONObject("properties").getJSONObject("note").getString("description")
+        assertTrue(note.contains("同意范围"))
+        assertTrue(note.contains("重新确认"))
+        assertTrue(note.contains(DesktopMcp.CONSENT_SCOPE_DESCRIPTION))
+        val read = tools.getValue("read_note").spec.toJson().getJSONObject("function").getJSONObject("parameters")
+        assertEquals("read tools do not ask for a consent scope", null, read.optJSONObject("properties")?.optJSONObject("note")?.opt("description"))
+        val commits = write.getJSONObject("properties").getJSONObject("commits").getString("description")
+        assertEquals(DesktopMcp.COMMITS_DESCRIPTION, commits)
+        for (word in listOf("发送", "保存", "删除", "关闭", "读回", "停下")) assertTrue("missing $word in $commits", commits.contains(word))
+        for (generic in listOf(DesktopMcp.CONSENT_SCOPE_DESCRIPTION, DesktopMcp.COMMITS_DESCRIPTION)) {
+            assertFalse("generic text must not name the plugin: $generic", generic.contains("Cua"))
+        }
+        mcp.closeTask(signal)
+        println("MCP_USAGE_TRACE plugin usage and parameter descriptions reach model declarations")
     }
 
     @Test fun mcpMayCommitAddsRequiredDeclarationAndIrreversibleConfirmation() {

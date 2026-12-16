@@ -111,6 +111,16 @@ class McpInstallTest {
         assertEquals("computer-use", plugins.settings(JSONObject()).getJSONArray("plugins").let { rows ->
             (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "mcp-cua" }.getString("exclusiveGroup")
         })
+        val reopened = ToolPlugins(root, DesktopMcp(home = home, accountRoot = accounts, node = node, draft = draft))
+        reopened.bindLibrary(LibrarySettings(PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))))
+        assertTrue("the user's selection survives reopening", row(reopened).getBoolean("enabled"))
+        assertTrue(reopened.permits("set_window_frame"))
+        val local = reopened.assistantTools(
+            com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure.LOCAL
+        )
+        val names = local.registry.specs().map { it.name }.toSet()
+        assertTrue("main-side local tool binding gets the selected MCP tool: $names",
+            names.containsAll(setOf("list_windows", "get_window_state", "set_window_frame")))
     }
 
     @Test fun missingNodeNamesTheOfficialDownloadWithoutTryingWsl() {
