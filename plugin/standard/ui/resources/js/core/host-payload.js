@@ -220,6 +220,39 @@ export const decodeAppInfo = fields({
 });
 export const decodeClosedFolders = array(text);
 export const decodeCardExportFormats = array(fields({ format: text, label: text }));
+const cardChangeLabel = (v, p) => {
+    const value = text(v, p);
+    if (!value || value.trim() !== value || [...value].length > 20 || /[\u0000-\u001f\u007f-\u009f]/.test(value))
+        invalid(p, 'a short label');
+    return value;
+};
+const cardChangeSourceFields = fields({ kind: choice('self', 'assistant', 'device', 'import'), label: optional(cardChangeLabel) });
+export const decodeCardChangeSource = (value, path = 'source') => {
+    const result = cardChangeSourceFields(value, path);
+    if (result.label === undefined)
+        delete result.label;
+    return result;
+};
+const cardChange = fields({ revision: text, source: (v, p) => decodeCardChangeSource(v, p) });
+export function decodeCardChange(value, path = 'card change') {
+    if (typeof value === 'string')
+        return { revision: value };
+    const input = object(value, path);
+    if (!Object.prototype.hasOwnProperty.call(input, 'source'))
+        return fields({ revision: text })(input, path);
+    return cardChange(input, path);
+}
+const cardSnapshotFields = fields({ cardId: text, path: text, revision: text, scope: text, content: text,
+    display: optional(text), source: optional((v, p) => decodeCardChangeSource(v, p)) });
+export function decodeCardSnapshot(value, path = 'card snapshot') {
+    const result = cardSnapshotFields(value, path);
+    const cleaned = { ...result };
+    if (cleaned.source === undefined)
+        delete cleaned.source;
+    if (cleaned.display === undefined)
+        delete cleaned.display;
+    return cleaned;
+}
 export const decodeReviewOrder = fields({ order: array(text), index: count });
 export const decodeDraft = fields({ original: fields({ text, path: text, revision: optional(text), scope: optional(text) }),
     name: text, text, rejected: optional(text), stagedAttachments: optional(array(text)) });

@@ -530,6 +530,9 @@ class AppCore private constructor(private val context: Context) {
     internal val phoneSync: PhoneSync = PhoneSync(
         sealedExchange, pcGateway, settingsRepository, scope,
         onApplied = { result ->
+            if (result.cards.isNotEmpty())
+                runCatching { cardRepository.recordChangeSource(result.cards,
+                    com.mindtravel.reduction.plugin.standard.cards.CardChangeSource.device(pairedComputerName())) }
             cardRepository.onChange("")
             devices.afterExchange(memoStore)
             conversation.reloadPersonalMessages()
@@ -551,6 +554,12 @@ class AppCore private constructor(private val context: Context) {
     fun connectSavedComputer() {
         pc.connectSaved()
         phoneSync.changed()
+    }
+
+    /** The existing connection profile names the paired computer; relay profiles carry no name. */
+    private fun pairedComputerName(): String? = settingsRepository.load().let {
+        com.mindtravel.reduction.platform.android.sync.pairedComputerName(
+            computer.profile(PcProfile(it.pcHost, it.pcPort, it.pcUser)))
     }
 
     private fun writeMemoCard() {

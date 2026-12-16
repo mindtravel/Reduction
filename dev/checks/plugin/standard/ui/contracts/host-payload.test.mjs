@@ -2,7 +2,7 @@ import {importSource} from '../../../../support/browser/source-modules.mjs';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test, beforeEach, afterEach } from 'node:test';
-const { decodeSettings, decodeSettingsSaveReceipt, decodeModelSettingsConflict, decodeHistory, decodePcInfo, decodeDesktopSignal, decodeDesktopNative, decodeChatSnapshot } = await importSource('js/core/host-payload.js');
+const { decodeSettings, decodeSettingsSaveReceipt, decodeModelSettingsConflict, decodeHistory, decodePcInfo, decodeDesktopSignal, decodeDesktopNative, decodeChatSnapshot, decodeCardChange, decodeCardSnapshot, decodeCardChangeSource } = await importSource('js/core/host-payload.js');
 const { bindNativeEvents, events } = await importSource('js/core/native-events.js');
 const { DEFAULT_SETTINGS, assistantConfigured, pairedApiRoute } = await importSource('js/core/settings-defaults.js');
 
@@ -38,6 +38,23 @@ test('chat snapshots preserve raw reply whitespace and require identifiable hist
   assert.equal(decodeDesktopNative({fn:'onChatToken',args:['reply','\n'],epoch:'host-a',sequence:6,playingId:null},'native').args[1],'\n');
   for (const change of [{sequence:0},{sequence:'5'},{args:{}},{epoch:''}])
     assert.throws(() => decodeDesktopNative({...event,...change},'native'),TypeError);
+});
+
+
+test('card change and snapshot sources accept only known kinds, short labels and whitelisted fields', () => {
+  const source = {kind:'assistant', label:'整理卡片任务'};
+  assert.deepEqual(decodeCardChange({revision:'a'.repeat(64), source}, 'change'), {revision:'a'.repeat(64), source});
+  assert.deepEqual(decodeCardChange('a'.repeat(64), 'change'), {revision:'a'.repeat(64)});
+  assert.deepEqual(decodeCardSnapshot({cardId:'c', path:'卡', revision:'a'.repeat(64), scope:'b'.repeat(64),
+    content:'<p>正文</p>', source, display:'<p>展示</p>'}, 'snapshot').source, source);
+  for (const kind of ['self','assistant','device','import']) assert.deepEqual(decodeCardChangeSource({kind}, 'source'), {kind});
+  assert.equal([...decodeCardChangeSource({kind:'device', label:'一二三四五六七八九十一二三四五六七八九十'}, 'source').label].length, 20);
+  assert.throws(() => decodeCardChangeSource({kind:'device', label:'一二三四五六七八九十一二三四五六七八九十一'}, 'source'), TypeError);
+  for (const bad of [{kind:'other'}, {kind:'assistant', label:' 前后空白 '}, {kind:'assistant', label:'两行\n标签'},
+    {kind:'assistant', label:'长'.repeat(21)}, {kind:'assistant', body:'正文'}, {kind:'assistant', path:'/tmp/x'}])
+    assert.throws(() => decodeCardChangeSource(bad, 'source'), TypeError);
+  assert.throws(() => decodeCardChange({revision:'a'.repeat(64), source:{kind:'assistant', label:'ok'}, body:'正文'}, 'change'), TypeError);
+  assert.throws(() => decodeCardChange({source:{kind:'device'}}, 'change'), TypeError);
 });
 
 test('desktop gaze signals carry the selected provider and its local execution epoch', () => {

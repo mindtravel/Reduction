@@ -14,7 +14,7 @@ import { cardBlockTable } from './card-block-html.js';
 
 import { createCardHostSync } from './card-host-sync.js';
 import { createCardReading } from './card-reading.js';
-import { currentCardWriteScope, pendingCardWrite, cardWriteQueue, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, forgetCardSnapshot, forgetCardWrite, needsCardDisplay, runCardWrite } from './card-write.js';
+import { currentCardWriteScope, pendingCardWrite, cardWriteQueue, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, forgetCardSnapshot, forgetCardWrite, needsCardDisplay, runCardWrite, cardChangeSourceText } from './card-write.js';
 import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
 import { chooseCard, readCardDirectory } from './folder-menu.js';
@@ -730,7 +730,7 @@ function mergeSnapshotIntoEditor(snapshot) {
   try {
     result = htmlEditor.mergeExternal({
       baseText: editor.base.text, theirsText: snapshot.content,
-      sourceLabel: snapshot.sourceLabel, time: Date.now(),
+      sourceLabel: cardChangeSourceText(snapshot.source), time: Date.now(),
     });
   } catch { return {unsupported:true}; }
   if (!result.ok) return {unsupported:true, reason:result.reason};
@@ -1582,15 +1582,71 @@ async function attachFiles(files, position) {
   }
 }
 
+function unsavedScreenReason() {
+  if (composing) return '有内容没存上，先处理再导出';
+  if (activeBlockConflicts > 0) return '这一块两边都改了，请选择保留哪一份';
+  if (editor.pending()) return '保存结果待核对，草稿已保留。';
+  if (editor.rejected === 'version_conflict') return '卡片已在别处改过，请先处理保存冲突';
+  if (hasUnsavedCardDraft()) return '有内容没存上，草稿已保留';
+  if (editor.base?.revision && htmlEditor) {
+    const comparison = htmlEditor.compareWith(editor.base.text);
+    if (comparison && !comparison.equal) return '有内容没存上';
+  }
+  return '';
+}
+
+function saveScreenForExport() {
+  if (!composing) autoSave();
+  const reason = unsavedScreenReason();
+  if (!reason) return true;
+  saveStatus(reason);
+  ui.toast('有内容没存上，先处理再导出（见状态栏）');
+  return false;
+}
+
+async function refreshScreenForExport() {
+  const name = state.cardName;
+  const fresh = fetchCardSnapshot(name, {display: true});
+  if (!fresh) { ui.toast('暂时读不到卡片最新版本，请稍后再试'); return false; }
+  const current = () => ui.els.cardBody.querySelector('iframe');
+  const freshShown = frame => frame?.cardName === name && frame.cardReady === true &&
+    frame.cardRawSource === fresh.content;
+  const frame = current();
+  if (freshShown(frame)) return true;
+  renderOpenCard();
+  const next = current();
+  if (!next) return true;
+  if (freshShown(next)) return true;
+  if (!next.cardReady) await new Promise(resolve => {
+    if (next.cardReady) { resolve(); return; }
+    const done = () => { next.removeEventListener('load', done); resolve(); };
+    next.addEventListener('load', done);
+  });
+  return freshShown(current());
+}
+
+let exportInProgress = false;
+async function exportCurrentCard(format) {
+  if (exportInProgress || !state.cardName) return;
+  exportInProgress = true;
+  try {
+    if (editing()) {
+      if (!saveScreenForExport()) return;
+    } else if (!(await refreshScreenForExport())) return;
+    const result = callBridge('exportCard', state.cardName, format);
+    if (result?.startsWith('已复制到剪贴板：')) ui.toast(format + '到达剪切板！');
+    else if (result?.startsWith('已导出到 ')) ui.toast(format + '已导出！');
+    else ui.toast(result || '导出失败');
+  } finally {
+    exportInProgress = false;
+  }
+}
+
 document.getElementById('cardExport').addEventListener('change', event => {
   const format = event.target.value;
   event.target.value = '';
   if (!format || !state.cardName) return;
-  if (!saveBeforeCardAction()) return;
-  const result = callBridge('exportCard', state.cardName, format);
-  if (result?.startsWith('已复制到剪贴板：')) ui.toast(format + '到达剪切板！');
-  else if (result?.startsWith('已导出到 ')) ui.toast(format + '已导出！');
-  else ui.toast(result || '导出失败');
+  void exportCurrentCard(format);
 });
 
 export async function copyCard() {

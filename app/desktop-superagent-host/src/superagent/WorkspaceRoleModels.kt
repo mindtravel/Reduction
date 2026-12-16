@@ -32,8 +32,9 @@ class WorkspaceRoleModels(
     observe: (SessionInfo?, String, JSONObject) -> Unit,
     private val failures: HostFailures = HostFailures(),
     private val localModels: LocalModelCatalog,
+    secrets: ModelSecrets = ModelSecrets(),
 ) {
-    private val diagnostics = WorkspaceModelDiagnostics(roles, observe)
+    private val diagnostics = WorkspaceModelDiagnostics(roles, observe, secrets)
 
     private fun configuredRole(role: SessionRole): RoleModelProfile = roles().let {
         if (role == SessionRole.orchestrator) it.assistant else it.worker

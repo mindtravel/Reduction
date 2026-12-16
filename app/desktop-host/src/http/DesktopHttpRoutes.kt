@@ -29,7 +29,9 @@ import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
+import com.mindtravel.reduction.plugin.standard.cards.CardChangeSource
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.data.sync.PersonalExchange
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
@@ -52,6 +54,17 @@ private fun workspaceErrorMessage(error: Throwable): String {
     val cause = error.cause
     if (cause != null && (error is CompletionException || error is ExecutionException)) return workspaceErrorMessage(cause)
     return error.message ?: "任务操作失败"
+}
+
+/** Recording the source must never prevent the card list from refreshing after a transfer. */
+internal fun notifyTransferChanges(
+    result: PersonalExchange.Result,
+    recordSource: (List<String>, CardChangeSource) -> Unit,
+    onChange: (String) -> Unit
+) {
+    if (result.cards.isNotEmpty())
+        runCatching { recordSource(result.cards, CardChangeSource.device()) }
+    onChange("")
 }
 
 /** Local HTTP authorization, endpoint selection and request limits. */
@@ -104,12 +117,12 @@ internal class DesktopHttpRoutes(
             handleControl = { identity, clear, size -> phoneAssistant.handle(identity, clear, size) })
     }
 
-    private fun applyTransfer(result: com.mindtravel.reduction.data.sync.PersonalExchange.Result) {
+    private fun applyTransfer(result: PersonalExchange.Result) {
         page.gazeSelection(toolPlugins.broadcastGazeBinding())
         conversation.reloadPersonalMessages()
         memos.onChange()
         appearance.onChange()
-        cards.onChange("")
+        notifyTransferChanges(result, cards::recordChangeSource) { cards.onChange(it) }
         if (result.conflicts.isNotEmpty()) page.onPersonalConflict(result.conflicts.size)
     }
 

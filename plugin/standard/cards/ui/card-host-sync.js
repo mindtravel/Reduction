@@ -58,9 +58,10 @@ export function createCardHostSync({
           if (!exists(name)) { forgetCardSnapshot(name); continue; }
           const notified = invalidate ? undefined : changes.get(name);
           const current = cardSnapshot(name);
-          if (notified !== undefined && current && !current.stale && current.revision === notified) continue;
+          if (notified !== undefined && current && !current.stale && current.revision === notified.revision) continue;
           const display = !(name === state.cardName && pageMode.state === 'edit');
-          fetchCardSnapshot(name, {display});
+          const fetched = fetchCardSnapshot(name, {display});
+          if (fetched && !fetched.source && notified?.source) fetched.source = notified.source;
         }
         const workspacePlan = workspaceDialog.open && getCardWorkspace()?.views.has(planCard);
         if (changes.has(planCard) || (state.cardName === planCard && invalidate) || (workspacePlan && invalidate)) syncMemoView();
@@ -87,10 +88,10 @@ export function createCardHostSync({
       allPending = true;
       frameChanges.add('');
     } else {
-      for (const [id, revision] of decoded.revisions) {
+      for (const [id, change] of decoded.revisions) {
         const current = cardSnapshot(id);
-        if (current && current.revision !== revision) current.stale = true;
-        pendingChanges.set(id, revision);
+        if (current && current.revision !== change.revision) current.stale = true;
+        pendingChanges.set(id, change);
         frameChanges.add(id);
       }
     }
