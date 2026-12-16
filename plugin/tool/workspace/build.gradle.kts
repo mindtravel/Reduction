@@ -25,7 +25,6 @@ dependencies {
     testRuntimeOnly("org.xerial:sqlite-jdbc:3.46.1.3")
     implementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
-    testImplementation(project(":logging:runtime-adapter"))
 }
 
 tasks.jar { archiveBaseName.set("workspace-tools") }

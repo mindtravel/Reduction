@@ -171,14 +171,17 @@ async function queryResult(request, config, cache) {
       const structured = JSON.stringify(result.structuredContent);
       if (structured && structured !== '{}' && structured !== 'null') text += (text ? '\n' : '') + structured;
     }
-    if (result.isError || (!text && pictures.length === 0)) throw Error('empty result');
+    // A tool that reports its own failure says why; the model needs that reason to choose its next step.
+    if (result.isError) return {code: 1, value: {ok: false, events: [...events, 'M05'], code: 'M05', detail: text.slice(0, 2000)}};
+    if (!text && pictures.length === 0) throw Error('empty result');
     text = text.slice(0, 32000) + (text.length > 32000 ? '\n[内容已截断]' : '') + (output.textSuffix || '');
     events.push('M02');
     return {code: 0, value: {ok: true, events, text, pictures}};
   } catch (error) {
     if (error instanceof MissingKey) return {code: 1, value: {ok: false, events: [...events, 'M06'], code: 'M06'}};
     if (error instanceof NotInstalled) return {code: 1, value: {ok: false, events: [...events, 'M07'], code: 'M07'}};
-    return {code: 1, value: {ok: false, events: [...events, failure], code: failure}};
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || /timed? ?out/i.test(String(error?.message || ''));
+    return {code: 1, value: {ok: false, events: [...events, failure], code: failure, ...(failure === 'M05' && timedOut ? {detail: 'timeout'} : {})}};
   }
 }
 async function query(request, config) {

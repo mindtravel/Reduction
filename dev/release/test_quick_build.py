@@ -177,6 +177,8 @@ class QuickBuildTest(unittest.TestCase):
         self.write("dev/checks/integration/frontend.mjs", "changed\n")
         result = self.build()
         self.assertEqual(result["lanes"], ["frontend"])
+        # The frontend checks need the assembled web assets even when the desktop is reused.
+        self.assertEqual(self.calls["tasks"][-1], [":assembleWebAssets"])
 
     def test_ic07_matching_lane_input_is_reused_without_running_it(self):
         self.build()

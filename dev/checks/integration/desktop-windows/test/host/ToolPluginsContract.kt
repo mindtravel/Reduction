@@ -28,7 +28,11 @@ internal fun verifyToolPlugins(temp: File) {
         "mcp-xhs" to setOf("xhs_search_feeds", "xhs_list_feeds", "xhs_get_feed_detail"),
         "mcp-demo" to setOf("demo_echo"),
         "mcp-outlook" to setOf("outlook_list_mail_messages", "outlook_get_mail_message"),
-        "mcp-rss" to setOf("rss_search_rss", "rss_get_latest_rss"))
+        "mcp-rss" to setOf("rss_search_rss", "rss_get_latest_rss"),
+        "mcp-cua" to setOf("list_windows", "get_window_state", "zoom", "verify_state", "set_window_frame",
+            "click", "double_click", "right_click", "drag", "type_text", "press_key", "hotkey", "set_value",
+            "scroll", "move_cursor",
+            "run_steps", "run_script", "bring_to_front", "parse_visual_regions", "get_guide", "get_desktop_state", "get_screen_size", "get_cursor_position", "list_apps", "launch_app", "kill_app", "invoke_menu", "clipboard_read", "clipboard_write", "browser_prepare", "get_browser_state", "page", "browser_navigate", "browser_click", "browser_type", "browser_pointer", "browser_select", "browser_dialog", "browser_download", "browser_set_input_files", "browser_motion_policy", "start_session", "get_session", "list_sessions", "end_session", "get_agent_cursor_state", "set_agent_cursor_enabled", "set_agent_cursor_badge", "set_agent_cursor_motion", "set_agent_cursor_theme", "get_recording_state", "start_recording", "stop_recording", "get_config", "set_config", "install_extension", "check_permissions", "check_for_update", "health_report", "debug_window_info"))
     val entries = plugins.settings(JSONObject()).getJSONArray("plugins").objects().toList()
     check(entries.filter { it.getJSONArray("tools").length() > 0 }
         .associate { item -> item.getString("id") to item.getJSONArray("tools").let { names ->

@@ -12,7 +12,9 @@
 
 ## 操作电脑
 
-你说「把左边那个记事本移到右边，选中第二段，改成一句话，先别保存」。Reduction 先说明要操作哪个程序、做什么；你同意一次后，它在这个程序里看窗口和控件、找到第二段、移动真实鼠标和窗口、选中、输入，再读回窗口里的文字、位置和未保存状态，确认真的改对了才说完成。发送、保存、删除或关闭有未保存内容的窗口时，每次都要再问，并把具体内容给你看。每次确认除了桌面确认框，也会出现在待答列表里，手机上也能看到并回答；任一处先回答，另一处消失。你叫停后它不再发出动作；焦点被抢、出现同名窗口或弹窗、锁屏、你自己动了鼠标或键盘时，它会停下说明。换到另一个程序会重新说明并征得同意。
+你说「把左边那个记事本移到右边，选中第二段，改成一句话，先别保存」。Reduction 先说明要操作哪个程序、做什么；你同意一次后，它在这个程序里看窗口和控件、找到第二段、在后台移动窗口、选中、输入（不动你的鼠标，你可以同时用电脑），再读回窗口里的文字、位置和未保存状态，确认真的改对了才说完成。发送、保存、删除或关闭有未保存内容的窗口时，每次都要再问，并把具体内容给你看。每次确认除了桌面确认框，也会出现在待答列表里，手机上也能看到并回答；任一处先回答，另一处消失。你叫停后它不再发出动作；焦点被抢、出现同名窗口或弹窗、锁屏、你自己动了鼠标或键盘时，它会停下说明。换到另一个程序会重新说明并征得同意。
+
+电脑操作默认走后台：不移动你的鼠标，不把窗口抢到最前，人和助手同时用这台电脑。助手操作期间，桌宠旁边出现红色「停止」键；点一下，正在等回答的步骤作废，正在跑的一批动作中断，之后任何会改动界面的调用都被拒绝，直到你再开口。停止键不抢键盘焦点。发送、删除这类收不回来的一步，助手先说出要做什么，约七秒内你说「等等」、说别的话或点停止键都会拦下，不出声就继续；没有语音时仍用弹窗问，不会自己继续。
 
 ```mermaid
 stateDiagram-v2
@@ -84,7 +86,7 @@ stateDiagram-v2
 | `hotkey` | 按快捷键组合 | 会修改（程序级同意） | 会破坏、不可重复 |
 | `set_value` | 设置控件的值 | 会修改（程序级同意） | 会破坏、可重复 |
 | `scroll` | 滚动窗口内容 | 会修改（程序级同意） | 可修改、不可重复 |
-| `move_cursor` | 把真实鼠标指针移到指定位置 | 会修改（程序级同意） | 可修改、可重复 |
+| `move_cursor` | 移动屏幕上的代理指针标记（不是用户的鼠标指针） | 会修改（程序级同意） | 可修改、可重复 |
 
 **不给的 48 个**：`list_apps`、`launch_app`、`kill_app`、`bring_to_front`、`invoke_menu`、`debug_window_info`、`clipboard_read`、`clipboard_write`、`get_screen_size`、`get_desktop_state`、`get_cursor_position`、`set_agent_cursor_enabled`、`set_agent_cursor_motion`、`get_agent_cursor_state`、`set_agent_cursor_theme`、`set_agent_cursor_badge`、`check_permissions`、`health_report`、`get_config`、`set_config`、`get_accessibility_tree`、`page`、`get_browser_state`、`browser_prepare`、`browser_navigate`、`browser_motion_policy`、`browser_click`、`browser_type`、`browser_select`、`browser_dialog`、`browser_set_input_files`、`browser_download`、`browser_pointer`、`start_recording`、`stop_recording`、`get_recording_state`、`replay_trajectory`、`install_ffmpeg`、`start_session`、`get_session`、`list_sessions`、`end_session`、`get_guide`、`run_steps`、`run_script`、`check_for_update`、`install_extension`、`parse_visual_regions`。
 

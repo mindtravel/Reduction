@@ -94,6 +94,9 @@ async function openCard(cardText = initial, {hook = null} = {}) {
           title: node.title,
           label: node.getAttribute('aria-label'),
           top: node.style.top, left: node.style.left,
+          // Beside the card: the mark ends before the card's own edge whenever there is room.
+          beside: doc.body.getBoundingClientRect().left < 16 ||
+            node.getBoundingClientRect().right <= doc.body.getBoundingClientRect().left + 0.5,
         })),
         conflicts: [...(doc?.querySelectorAll('.card-block-conflict') || [])].map(node => ({
           id: node.getAttribute('data-block-conflict-id'),
@@ -342,6 +345,10 @@ try {
     await waitFor(page, () => window.__state().marks.length >= 2 &&
       window.__state().dom.includes('第五段再次任务改动'), 'second different block merge');
     assert.equal(await noteState(page, 'BM05'), 'Merged');
+    assert.ok((await page.evaluate(() => document.querySelector('#cardLivePreview iframe').contentDocument.body.getBoundingClientRect().left)) >= 16,
+      'the check window leaves no room beside the card');
+    assert.deepEqual((await state(page)).marks.map(mark => mark.beside), (await state(page)).marks.map(() => true),
+      'a change mark sits on the card instead of beside it');
     const marksBeforeRevert = (await state(page)).marks.length;
     await page.evaluate(count => {
       window.__marksBeforeRevert = count;

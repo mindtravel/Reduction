@@ -64,7 +64,8 @@ class ComputerUseProductPathTest {
     private val cuaTools = listOf(
         "list_windows", "get_window_state", "zoom", "verify_state", "set_window_frame",
         "click", "double_click", "right_click", "drag", "type_text", "press_key",
-        "hotkey", "set_value", "scroll", "move_cursor"
+        "hotkey", "set_value", "scroll", "move_cursor",
+        "run_steps", "run_script", "bring_to_front", "parse_visual_regions", "get_guide", "get_desktop_state", "get_screen_size", "get_cursor_position", "list_apps", "launch_app", "kill_app", "invoke_menu", "clipboard_read", "clipboard_write", "browser_prepare", "get_browser_state", "page", "browser_navigate", "browser_click", "browser_type", "browser_pointer", "browser_select", "browser_dialog", "browser_download", "browser_set_input_files", "browser_motion_policy", "start_session", "get_session", "list_sessions", "end_session", "get_agent_cursor_state", "set_agent_cursor_enabled", "set_agent_cursor_badge", "set_agent_cursor_motion", "set_agent_cursor_theme", "get_recording_state", "start_recording", "stop_recording", "get_config", "set_config", "install_extension", "check_permissions", "check_for_update", "health_report", "debug_window_info"
     )
 
     private fun node(): File =
@@ -244,7 +245,7 @@ class ComputerUseProductPathTest {
             assertTrue(confirmation.getString("title").contains("修改"))
             assertTrue(confirmation.getString("message").contains("set_window_frame"))
             assertTrue(confirmation.getString("message").contains("4242"))
-            println("PASS computer-use product path: master and worker received 15 Cua tools and set_window_frame reached one confirmation")
+            println("PASS computer-use product path: master and worker received 60 Cua tools and set_window_frame reached one confirmation")
         } finally {
             runCatching { assembly.harness.close() }
             scope.cancel()

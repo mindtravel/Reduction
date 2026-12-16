@@ -656,7 +656,7 @@ internal class DesktopSuperAgent(
                 }
             }
             for ((project, registered) in current) if (active.putIfAbsent(project, registered) == null)
-                open(registered.workspace).whenComplete { _, failure -> if (failure != null) { active.remove(project, registered); diagnostics.warning("工作区启动失败：" + project + " (" + failure.javaClass.simpleName + ")") } }
+                open(registered.workspace).whenComplete { _, failure -> if (failure != null) { active.remove(project, registered); diagnostics.warning("工作区启动失败：" + project + " (" + generateSequence(failure) { it.cause }.take(4).joinToString(" <- ") { it.javaClass.simpleName + (it.message?.let { m -> ": " + m.take(160) } ?: "") } + ")") } }
         }
     }
     /** Settings changes wake work here, so a withdrawn folder is cleaned up before the next command. */

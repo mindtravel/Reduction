@@ -33,6 +33,10 @@ internal data class McpApprovalRequest(
     val scopeParameter: String?,
     val scopeValue: String?,
     val commits: Boolean,
+    /** The step cannot be undone: it commits, or the tool is declared irreversible. */
+    val irreversible: Boolean = false,
+    /** The text this step would type or send, when it has one; shortened. */
+    val content: String = "",
 )
 internal class McpInstallFailure(message: String, val url: String? = null) : IllegalStateException(message)
 /** The one MCP host object: paths, service processes, install, catalogue, account actions and read-only tools. */
@@ -447,7 +451,38 @@ internal class DesktopMcp(
         return sessions.closeTask(signal)
     }
     fun closeAccounts() { consents.clearAll(); clearConfirmations(); sessions.closeAll(); accounts?.close() }
-    fun localTurn() { accounts?.foreground() }
+    fun localTurn() { accounts?.foreground(); takenOver = false }
+
+    /** When a tool that yields to the person last acted on the desktop. */
+    private val actedNs = AtomicLong(0)
+    /** Desktop actions running this moment; a long batch keeps the stop key up for as long as it runs. */
+    private val acting = java.util.concurrent.atomic.AtomicInteger()
+    /** The person pressed stop; desktop actions stay stopped until they speak again. */
+    @Volatile private var takenOver = false
+
+    /** The assistant is operating the desktop just now, so the stop key is worth showing. */
+    fun desktopActing(): Boolean {
+        val acted = actedNs.get()
+        if (takenOver) return false
+        return acting.get() > 0 || acted != 0L && System.nanoTime() - acted < TimeUnit.SECONDS.toNanos(ACTING_WINDOW_SECONDS)
+    }
+
+    /**
+     * The brake. The assistant never takes the person's mouse, so the person and the assistant work
+     * side by side; this is how the person stops it. A waiting confirmation is refused, the running
+     * desktop connection is closed so a batch in progress ends, and nothing more acts until the
+     * person speaks again. Returns whether anything was stopped.
+     */
+    fun stopDesktop(): Boolean {
+        val waiting = synchronized(confirmations) { confirmations.values.toList() }
+        if (!desktopActing() && waiting.isEmpty()) return false
+        takenOver = true
+        for (confirmation in waiting) confirmation.settle("denied", McpApproval.DENY)
+        val servers = configuration.optJSONObject("servers") ?: JSONObject()
+        for (id in servers.keySet()) if (servers.optJSONObject(id)?.optBoolean("yieldsToUser") == true)
+            runCatching { sessions.closeServer(id) }
+        return true
+    }
     private fun requiresAccount(server: String): Boolean = server(server)?.optJSONObject("account")?.optString("mode") == "login"
     private fun tool(server: String, name: String, item: JSONObject, schema: JSONObject, declared: DeclaredTool,
              signal: CancelSignal, interactive: Boolean, task: ToolTask?, allowed: () -> Boolean): ChatTool {
@@ -488,6 +523,8 @@ internal class DesktopMcp(
                 if (manager != null && secured) manager.ensure(server, interactive, signal)
                 active()
                 val risk = if (declared.risk == CapabilityRisk.IRREVERSIBLE || commits) CapabilityRisk.IRREVERSIBLE else declared.risk
+                if (takenOver && risk != CapabilityRisk.READ && server(server)?.optBoolean("yieldsToUser") == true)
+                    throw ToolProblem("denied", TAKEN_OVER)
                 if (risk != CapabilityRisk.READ) {
                     val declarationText = server(server)?.toString()
                     confirm(server, name, method, item, input, risk, commits, signal, task)
@@ -497,7 +534,23 @@ internal class DesktopMcp(
                         throw ToolProblem("denied", "已停止 $name：确认已失效，工具或目标已改变")
                 }
                 if (mayCommit(item)) input.remove("commits")
-                val reply = (query ?: ::readQuery)(server, method, input, signal)
+                val yields = risk != CapabilityRisk.READ && server(server)?.optBoolean("yieldsToUser") == true
+                if (!yields) {
+                    val reply = (query ?: ::readQuery)(server, method, input, signal)
+                    active()
+                    return deliver(reply)
+                }
+                if (takenOver) throw ToolProblem("denied", TAKEN_OVER)
+                actedNs.set(System.nanoTime()); acting.incrementAndGet()
+                val reply = try {
+                    (query ?: ::readQuery)(server, method, input, signal)
+                } catch (error: Exception) {
+                    // The stop key closes the connection under a running batch; say why it ended.
+                    if (takenOver) throw ToolProblem("denied", TAKEN_OVER)
+                    throw error
+                } finally {
+                    acting.decrementAndGet(); actedNs.set(System.nanoTime())
+                }
                 active()
                 return deliver(reply)
             }
@@ -548,6 +601,8 @@ internal class DesktopMcp(
             scopeParameter = scope?.first,
             scopeValue = scope?.second,
             commits = commits,
+            irreversible = risk == CapabilityRisk.IRREVERSIBLE,
+            content = input.optString("text").take(60),
         )
         val pending = Confirmation(request, signal)
         synchronized(confirmations) { confirmations[request.id] = pending }
@@ -662,6 +717,14 @@ internal class DesktopMcp(
             "M06" -> throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
             "M07" -> throw ToolProblem("not_installed", "插件没装好：本机程序不存在或无法启动")
             "M04" -> throw ToolProblem("unavailable", "插件连接失败，请检查服务")
+            "M05" -> {
+                val detail = json.optString("detail").trim()
+                throw ToolProblem("unavailable", when {
+                    detail == "timeout" -> "工具在限定时间内没有返回"
+                    detail.isNotEmpty() -> "工具报告失败：" + detail
+                    else -> "工具没有返回内容"
+                })
+            }
             else -> throw ToolProblem("unavailable", "插件查询失败，登录状态未改变")
         }
     }
@@ -925,6 +988,8 @@ internal class DesktopMcp(
     }
     companion object {
         const val PROBE_VALUE = "account-isolation"
+        const val ACTING_WINDOW_SECONDS = 30L
+        const val TAKEN_OVER = "用户按了停止，已停下。等用户再开口后继续，这之前不要用任何办法操作界面。"
         const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
         const val COMMITS_DESCRIPTION = "这一步会不会发送消息、保存文件、删除内容，或者关闭有未保存内容的窗口？会就填 true，不会就填 false。填 false 执行后也要读回实际结果；如果出现没声明的发送、保存、删除或关闭未保存窗口变化，立刻停下说明。"
         fun windows(data: File, sandbox: () -> WorkspaceSandbox,

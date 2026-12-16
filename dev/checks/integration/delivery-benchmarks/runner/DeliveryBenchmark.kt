@@ -661,7 +661,8 @@ private fun failTurn(case: BenchmarkCase, run: BenchmarkRunDirectory, chain: Ben
         .put("ticketStates", states).put("lastEvent", lastEvent)
         .put("elapsedMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)))
     throw CaseFailure(CheckFailure(category, "[${case.id}] " +
-        TurnTimeouts.describe(turn, phase, seconds, states, lastEvent)))
+        TurnTimeouts.describe(turn, phase, seconds, states, lastEvent) +
+        chain.errorsSeen().takeIf { it.isNotEmpty() }?.let { "；宿主报错：" + it.take(3).joinToString("；") }.orEmpty()))
 }
 
 /**

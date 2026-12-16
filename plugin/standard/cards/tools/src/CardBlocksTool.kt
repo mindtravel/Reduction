@@ -11,6 +11,17 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import org.json.JSONObject
 
+/** A body write is accepted only against the card version the caller read. */
+internal fun requireCurrentRevision(addressedByRef: Boolean, requestedRevision: String, target: CardWriteTarget) {
+    if (addressedByRef) {
+        if (requestedRevision.isNotEmpty() && requestedRevision != target.revision)
+            throw ToolProblem("version_conflict", CARD_VERSION_CHANGED)
+    } else {
+        if (requestedRevision.isBlank()) throw ToolProblem("invalid_arguments", CARD_VERSION_REQUIRED)
+        if (requestedRevision != target.revision) throw ToolProblem("version_conflict", CARD_VERSION_CHANGED)
+    }
+}
+
 /** Internal adapter. The registered card tool owns its single public schema and authorization. */
 internal class CardBlocksTool(private val cards: CardRepository) {
     fun directory(source:String, id:String, version:String?):JSONObject =
@@ -30,15 +41,7 @@ internal class CardBlocksTool(private val cards: CardRepository) {
         cards.agentEditable(card)
         val change = args.getJSONObject("change")
         val target = CardWriteTarget.read(cards,card,allowCreate=true)
-        val requestedRevision = args.optString("revision")
-        val addressedByRef = change.has("ref") || change.has("move") || change.has("at")
-        if (addressedByRef) {
-            if (requestedRevision.isNotEmpty() && requestedRevision != target.revision)
-                throw ToolProblem("version_conflict", CARD_VERSION_CHANGED)
-        } else {
-            if (requestedRevision.isBlank()) throw ToolProblem("invalid_arguments", CARD_VERSION_REQUIRED)
-            if (requestedRevision != target.revision) throw ToolProblem("version_conflict", CARD_VERSION_CHANGED)
-        }
+        requireCurrentRevision(change.has("ref") || change.has("move") || change.has("at"), args.optString("revision"), target)
         val saved = target.content
         require(!cards.isProgramCard(card)) { "程序生成的卡片只读" }
         val applied = JSONObject(change.toString()).apply { remove("revision") }
