@@ -255,6 +255,43 @@ class CardRepository(
     private fun normalize(text: String) = text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(MAX_PURPOSE)
 
     private val pendingChanges = ThreadLocal<MutableSet<String>>()
+    private val activeSource = ThreadLocal<CardChangeSource?>()
+
+    fun activeChangeSource(): CardChangeSource? = activeSource.get()
+
+    /** Scopes every card write inside [work] to one attribution until it returns. */
+    fun <T> withChangeSource(source: CardChangeSource?, work: () -> T): T {
+        val previous = activeSource.get()
+        if (source != null) activeSource.set(source)
+        try { return work() } finally {
+            if (previous == null) activeSource.remove() else activeSource.set(previous)
+        }
+    }
+
+    private fun sourceKey(id: String) = "card-change-source:" + id
+
+    private fun PersonalTransaction.sourceFor(id: String, revision: String): JSONObject? {
+        if (revision.isEmpty() || generated[id] != null) return null
+        val record = meta(sourceKey(id))?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() } ?: return null
+        if (record.optString("revision") != revision) return null
+        val source = record.optJSONObject("source") ?: return null
+        return CardChangeSource.fromJson(source)?.toJson()
+    }
+
+    /** Records which device wrote a synced version, before announcing the refreshed cards. */
+    fun recordChangeSource(ids: Iterable<String>, source: CardChangeSource) {
+        val changed = ids.distinct()
+        if (changed.isEmpty()) return
+        store.transaction {
+            changed.forEach { reference ->
+                val id = runCatching { CardId(reference) }.getOrNull() ?: return@forEach
+                val row = card(id) ?: return@forEach
+                if (isProgramCard(id.value) || isProgramCard(row.path)) return@forEach
+                setMeta(sourceKey(id.value), JSONObject().put("revision", row.lifecycleRevision())
+                    .put("source", source.toJson()).toString())
+            }
+        }
+    }
 
     fun <T> batch(work: () -> T): T {
         if (pendingChanges.get() != null) return work()
@@ -268,44 +305,56 @@ class CardRepository(
     private fun generatedRevision(body: String): String =
         BlobHash.of(CardDocument.from(body).toByteArray(Charsets.UTF_8)).value
 
-    /** Announces changed cards as a JSON object: card ID to the version now in the library. */
+    /** Announces changed cards as a JSON object: card ID to {revision, source?}. */
     fun notifyChanges(ids: Iterable<String>) {
         val changed = ids.distinct()
         pendingChanges.get()?.let { pending -> pending.addAll(changed); return }
         if (changed.isEmpty()) return
+        val source = activeSource.get() ?: CardChangeSource.self()
         val payload = JSONObject()
-        changed.filter { generated[it] != null }.forEach { payload.put(it, generatedRevision(requireNotNull(generated[it]).body)) }
         store.transaction {
             changed.filter { generated[it] == null }.forEach { id ->
-                payload.put(id, runCatching { CardId(id) }.getOrNull()?.let { card(it)?.lifecycleRevision() }.orEmpty())
+                val row = runCatching { CardId(id) }.getOrNull()?.let { card(it) }
+                if (row != null && !isProgramCard(id) && !isProgramCard(row.path))
+                    setMeta(sourceKey(id), JSONObject().put("revision", row.lifecycleRevision())
+                        .put("source", source.toJson()).toString())
+            }
+            changed.forEach { id ->
+                val revision = generated[id]?.let { generatedRevision(it.body) }
+                    ?: runCatching { CardId(id) }.getOrNull()?.let { card(it)?.lifecycleRevision() }.orEmpty()
+                val entry = JSONObject().put("revision", revision)
+                sourceFor(id, revision)?.let { entry.put("source", it) }
+                payload.put(id, entry)
             }
         }
         runCatching { onChange(payload.toString()) }
     }
 
-    fun create(name: String, content: String, purpose: String = "", id: CardId = CardId.new()): CardId {
-        val path = requireNotNull(cleanName(name)) { "卡名无效" }
-        require(!isProgramCard(path))
-        store.transaction {
-            check(!hasCardId(id))
-            putWithMedia(Card(id, path.substringAfterLast('/'),path.substringBeforeLast('/',""),content,normalize(purpose),updatedAt = System.currentTimeMillis()))
+    fun create(name: String, content: String, purpose: String = "", id: CardId = CardId.new()): CardId =
+        withChangeSource(activeSource.get() ?: CardChangeSource.self()) {
+            val path = requireNotNull(cleanName(name)) { "卡名无效" }
+            require(!isProgramCard(path))
+            store.transaction {
+                check(!hasCardId(id))
+                putWithMedia(Card(id, path.substringAfterLast('/'),path.substringBeforeLast('/',""),content,normalize(purpose),updatedAt = System.currentTimeMillis()))
+            }
+            notifyChanges(listOf(id.value))
+            id
         }
-        notifyChanges(listOf(id.value))
-        return id
-    }
-    fun save(name: String, content: String, purpose: String? = null): Boolean {
-        if (isProgramCard(name) || cleanName(name) == null) return false
-        val path = requireNotNull(cleanName(name))
-        val id = store.transaction {
-            val current = findCard(path)
-            if (current == null && hasCardId(CardId(path))) return@transaction null
-            val next = current ?: Card(CardId.new(),path.substringAfterLast('/'),path.substringBeforeLast('/',""))
-            putWithMedia(next.copy(document=content,purpose=purpose?.let(::normalize) ?: next.purpose,updatedAt=System.currentTimeMillis()))
-            next.id
-        } ?: return false
-        notifyChanges(listOf(id.value))
-        return true
-    }
+    fun save(name: String, content: String, purpose: String? = null): Boolean =
+        withChangeSource(activeSource.get() ?: CardChangeSource.self()) {
+            if (isProgramCard(name) || cleanName(name) == null) return@withChangeSource false
+            val path = requireNotNull(cleanName(name))
+            val id = store.transaction {
+                val current = findCard(path)
+                if (current == null && hasCardId(CardId(path))) return@transaction null
+                val next = current ?: Card(CardId.new(),path.substringAfterLast('/'),path.substringBeforeLast('/',""))
+                putWithMedia(next.copy(document=content,purpose=purpose?.let(::normalize) ?: next.purpose,updatedAt=System.currentTimeMillis()))
+                next.id
+            } ?: return@withChangeSource false
+            notifyChanges(listOf(id.value))
+            true
+        }
     private fun editorCardScope(library: LibraryId): String {
         val generation = CardWriteGeneration.read(cache.absoluteFile.parentFile)
         return BlobHash.of(JSONArray(listOf(generation, library.value)).toString().toByteArray(Charsets.UTF_8)).value
@@ -322,8 +371,10 @@ class CardRepository(
         val id = runCatching { CardId(cardId) }.getOrNull() ?: return@transaction ""
         val row = card(id) ?: return@transaction ""
         if (isProgramCard(id.value) || isProgramCard(row.path)) return@transaction ""
-        JSONObject().put("cardId", id.value).put("path", row.path).put("revision", row.lifecycleRevision())
-            .put("scope", editorCardScope(libraryId)).put("content", CardDocument.from(row.document)).toString()
+        val revision = row.lifecycleRevision()
+        JSONObject().put("cardId", id.value).put("path", row.path).put("revision", revision)
+            .put("scope", editorCardScope(libraryId)).put("content", CardDocument.from(row.document))
+            .apply { sourceFor(id.value, revision)?.let { put("source", it) } }.toString()
     }
 
     private fun undoKey(cardId: String) = "card-undo:" + cardId
@@ -367,16 +418,17 @@ class CardRepository(
     }.getOrDefault(emptyList())
 
     /** The one undo write path: the open-card button, reply entry and card tool all call this. */
-    fun undoCard(requestJson: String): String {
-        val request = runCatching { JSONObject(requestJson) }.getOrNull() ?: return editorWriteResult("invalid").toString()
+    fun undoCard(requestJson: String): String =
+        withChangeSource(activeSource.get() ?: CardChangeSource.self()) {
+        val request = runCatching { JSONObject(requestJson) }.getOrNull() ?: return@withChangeSource editorWriteResult("invalid").toString()
         val cardId = request.optString("cardId")
         val operationId = request.optString("operationId").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val content = if (!request.has("content") || request.isNull("content")) null
-            else request.opt("content") as? String ?: return editorWriteResult("invalid").toString()
+            else request.opt("content") as? String ?: return@withChangeSource editorWriteResult("invalid").toString()
         val revision = if (content == null) request.optString("beforeRevision") else request.optString("revision")
         if (cardId.isBlank() || cardId.length > 256 || cardId.any(Char::isISOControl) ||
             !revision.matches(Regex("[0-9a-f]{64}")) || operationId.length > 256 || operationId.any(Char::isISOControl))
-            return editorWriteResult("invalid").toString()
+            return@withChangeSource editorWriteResult("invalid").toString()
         val signature = JSONArray(listOf("card-undo-v1", cardId, revision, content ?: JSONObject.NULL))
         val (result, first) = try {
             store.transaction {
@@ -389,11 +441,11 @@ class CardRepository(
             }
         } catch (failure: CardLifecycleException) {
             if (failure.code != "operation_conflict") throw failure
-            return editorWriteResult(failure.code).toString()
+            return@withChangeSource editorWriteResult(failure.code).toString()
         }
         if (first && result.optString("status") == "saved")
             notifyChanges(listOf(result.getString("cardId")))
-        return result.toString()
+        result.toString()
     }
 
     private fun PersonalTransaction.applyUndoCard(cardId: String, revision: String, content: String?): JSONObject {
@@ -427,13 +479,14 @@ class CardRepository(
         return editorWriteResult("saved", card(id))
     }
 
-    override fun submitCardWrite(requestJson: String): String {
+    override fun submitCardWrite(requestJson: String): String =
+        withChangeSource(activeSource.get() ?: CardChangeSource.self()) {
         val request = try {
             EditorCardWrite.parse(requestJson)
         } catch (_: org.json.JSONException) {
-            return editorWriteResult("invalid").toString()
+            return@withChangeSource editorWriteResult("invalid").toString()
         } catch (_: IllegalArgumentException) {
-            return editorWriteResult("invalid").toString()
+            return@withChangeSource editorWriteResult("invalid").toString()
         }
         val (result, first) = try {
             store.transaction {
@@ -446,11 +499,11 @@ class CardRepository(
             }
         } catch (failure: CardLifecycleException) {
             if (failure.code != "operation_conflict") throw failure
-            return editorWriteResult(failure.code).toString()
+            return@withChangeSource editorWriteResult(failure.code).toString()
         }
         if (first && CardWriteContract.classify(result, request.action) == "success")
             notifyChanges(listOf(result.getString("cardId")))
-        return result.toString()
+        result.toString()
     }
 
     private fun PersonalTransaction.applyEditorCardWrite(request: EditorCardWrite): JSONObject {
@@ -506,11 +559,13 @@ class CardRepository(
     /** The one card rename entry for the editor, its bridge and the model card tool. */
     @JvmOverloads fun rename(from: String, to: String, expectedRevision: String? = null,
                              writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.USER,
-                             operationId: String? = null): RenameResult {
+                             operationId: String? = null): RenameResult =
+        withChangeSource(activeSource.get() ?: if (writer == WorkflowPromptCards.Writer.AGENT)
+            CardChangeSource.assistant() else CardChangeSource.self()) {
         val path = cleanName(to)
-            ?: return RenameResult("forbidden", from = from, reason = "卡名无效")
+            ?: return@withChangeSource RenameResult("forbidden", from = from, reason = "卡名无效")
         if (isProgramCard(from))
-            return RenameResult("forbidden", from = from, to = path, reason = "内置卡片不能改名")
+            return@withChangeSource RenameResult("forbidden", from = from, to = path, reason = "内置卡片不能改名")
         var found: Card? = null
         val result = store.transaction {
             val row = findCard(from)
@@ -552,7 +607,7 @@ class CardRepository(
                 revision = receipt.afterRevision)
         }
         if (result.status == "renamed" && result.cardId != null) notifyChanges(listOf(result.cardId))
-        return result
+        result
     }
 
     /** Bridge request used by the editor: one independent rename request with its own operation identity. */

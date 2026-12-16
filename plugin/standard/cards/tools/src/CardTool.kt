@@ -26,6 +26,7 @@ import com.mindtravel.reduction.runtime.api.model.JsonType
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.CardChangeSource
 import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -194,6 +195,18 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         execute(argumentsJson, null, delivery)
 
     fun execute(argumentsJson: String, commit: CardCommit?, delivery: ((String,CardSnapshot?) -> Unit)?): String {
+        val parsed = runCatching {
+            val args = JSONObject(argumentsJson)
+            val raw = cardOperation(args) ?: JSONObject().put("source", true)
+            CardAction.decode(if (raw.optString("action") == "block.move") JSONObject().put("move", raw.getString("ref")) else raw)
+        }.getOrNull()
+        val active = cards.activeChangeSource()
+        val source = if (parsed == IMPORT || parsed == IMPORT_MARKDOWN) CardChangeSource.import()
+            else active ?: CardChangeSource.assistant()
+        return cards.withChangeSource(source) { executeAction(argumentsJson, commit, delivery) }
+    }
+
+    private fun executeAction(argumentsJson: String, commit: CardCommit?, delivery: ((String,CardSnapshot?) -> Unit)?): String {
         images = emptyList()
         val args = JSONObject(argumentsJson)
         val name = args.optString("card")

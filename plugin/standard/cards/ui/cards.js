@@ -14,7 +14,7 @@ import { cardBlockTable } from './card-block-html.js';
 
 import { createCardHostSync } from './card-host-sync.js';
 import { createCardReading } from './card-reading.js';
-import { currentCardWriteScope, pendingCardWrite, cardWriteQueue, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, forgetCardSnapshot, forgetCardWrite, needsCardDisplay, runCardWrite } from './card-write.js';
+import { currentCardWriteScope, pendingCardWrite, cardWriteQueue, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, forgetCardSnapshot, forgetCardWrite, needsCardDisplay, runCardWrite, cardChangeSourceText } from './card-write.js';
 import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
 import { chooseCard, readCardDirectory } from './folder-menu.js';
@@ -730,7 +730,7 @@ function mergeSnapshotIntoEditor(snapshot) {
   try {
     result = htmlEditor.mergeExternal({
       baseText: editor.base.text, theirsText: snapshot.content,
-      sourceLabel: snapshot.sourceLabel, time: Date.now(),
+      sourceLabel: cardChangeSourceText(snapshot.source), time: Date.now(),
     });
   } catch { return {unsupported:true}; }
   if (!result.ok) return {unsupported:true, reason:result.reason};

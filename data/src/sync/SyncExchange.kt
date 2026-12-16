@@ -11,17 +11,19 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import org.json.JSONObject
 
 /** Pairing data, sequence numbers and content baselines live in the local transaction, outside the snapshot. */
-class PersonalExchange internal constructor(private val store: PersonalStore) {
+class PersonalExchange internal constructor(private val store: PersonalStore, private val deviceName: String = "") {
     class Pending internal constructor(
         val request: JSONObject, internal val sent: PersonalSnapshot, internal val localLibrary: LibraryId,
         internal val peer: String, internal val sequence: Long, internal val models: ModelSettingsState?
     ) {
         override fun toString() = "Pending(personal exchange; credentials redacted)"
     }
-    data class Result(val payload: JSONObject, val changed: Boolean, val conflicts: List<PersonalConflict>) {
+    data class Result(val payload: JSONObject, val changed: Boolean, val conflicts: List<PersonalConflict>,
+                      val cards: List<String> = emptyList(), val device: String = "") {
         override fun toString() = "Result(changed=$changed; payload redacted)"
     }
-    data class Applied(val changed: Boolean, val more: Boolean, val conflicts: List<PersonalConflict>)
+    data class Applied(val changed: Boolean, val more: Boolean, val conflicts: List<PersonalConflict>,
+                       val cards: List<String> = emptyList(), val device: String = "")
 
     fun begin(desktop: LibraryId, pinnedDesktop: String, phone: String): Pending = store.transaction {
         require(pinnedDesktop.isNotBlank())
@@ -35,6 +37,7 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
         val baseline = meta("sync.baseline")?.let(::JSONObject)
             ?: PersonalBaseline.from(PersonalSnapshot(desktop)).encode()
         val request = JSONObject().put("protocol", PersonalWire.PROTOCOL).put("peer", phone)
+            .put("device", deviceName)
             .put("sequence", sequence).put("ack", meta("sync.ack")?.toLong() ?: 0L)
             .put("base", baseline).put("snapshot", PersonalWire.encodeCatalog(sent))
         val models = modelSettings.forSync()
@@ -48,10 +51,11 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
     fun accept(request: JSONObject): Result {
         val sharesModels = request.has("modelSettings")
         PersonalWire.fields(request, *if (sharesModels)
-            arrayOf("protocol", "peer", "sequence", "ack", "base", "snapshot", "modelSettings", "modelBase")
-            else arrayOf("protocol", "peer", "sequence", "ack", "base", "snapshot"))
+            arrayOf("protocol", "peer", "device", "sequence", "ack", "base", "snapshot", "modelSettings", "modelBase")
+            else arrayOf("protocol", "peer", "device", "sequence", "ack", "base", "snapshot"))
         require(request.get("protocol") == PersonalWire.PROTOCOL) { "请升级两端 Reduction" }
         val peer = BlobHash(request.get("peer") as String).value
+        val incomingDevice = request.get("device") as String
         val sequence = request.getLong("sequence")
         val ack = request.getLong("ack")
         require(ack >= 0 && sequence > ack)
@@ -81,6 +85,8 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
                 setMeta("sync.lastPhone", PersonalBaseline.from(incoming).encode().toString())
                 merged
             }
+            val changedCards = (current.cards.keys + result.cards.keys)
+                .filter { current.cards[it] != result.cards[it] }.map { it.value }
             val resultModels = if (currentModels == null || sequence == previous) currentModels else {
                 val modelBase = if (previous > ack)
                     ModelSettingsSync.baseline(meta(ModelSettingsSync.LAST_PHONE)?.let(::JSONObject) ?: JSONObject())
@@ -91,17 +97,18 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
                 }
             }
             val payload = JSONObject().put("protocol", PersonalWire.PROTOCOL).put("peer", peer)
-                .put("sequence", sequence).put("snapshot", PersonalWire.encodeCatalog(result))
+                .put("device", deviceName).put("sequence", sequence).put("snapshot", PersonalWire.encodeCatalog(result))
             resultModels?.let { payload.put("modelSettings", it.encode()) }
             Result(payload, current != result || currentModels != resultModels,
-                result.conflicts.filterKeys { it !in current.conflicts }.values.toList())
+                result.conflicts.filterKeys { it !in current.conflicts }.values.toList(),
+                changedCards, incomingDevice)
         }
     }
 
     fun finish(pending: Pending, response: JSONObject, stillPaired: () -> Boolean): Applied {
         PersonalWire.fields(response, *if (pending.models != null)
-            arrayOf("protocol", "peer", "sequence", "snapshot", "modelSettings")
-            else arrayOf("protocol", "peer", "sequence", "snapshot"))
+            arrayOf("protocol", "peer", "device", "sequence", "snapshot", "modelSettings")
+            else arrayOf("protocol", "peer", "device", "sequence", "snapshot"))
         require(response.get("protocol") == PersonalWire.PROTOCOL && response.get("peer") == pending.request.get("peer")
             && response.getLong("sequence") == pending.sequence) { "个人库回执与请求不匹配" }
         val remote = PersonalWire.decodeCatalog(response.getJSONObject("snapshot"))
@@ -119,6 +126,8 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
             val merged = if (current == pending.sent) remote else
                 PersonalMerge.mergeCatalog(PersonalBaseline.from(pending.sent), current, remote, otherIsPromptAuthority = true)
             replaceCatalog(merged)
+            val changedCards = (current.cards.keys + merged.cards.keys)
+                .filter { current.cards[it] != merged.cards[it] }.map { it.value }
             val currentModels = modelSettings.forSync()
             require((pending.models != null) == (currentModels != null)) { "模型配置同步状态已变化" }
             val mergedModels = if (currentModels == null) null else
@@ -132,7 +141,8 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
             setMeta("sync.baseline", PersonalBaseline.from(remote).encode().toString())
             require(stillPaired()) { "提交时配对电脑已变化" }
             Applied(current != merged || currentModels != mergedModels, merged != remote || mergedModels != remoteModels,
-                merged.conflicts.filterKeys { it !in current.conflicts }.values.toList())
+                merged.conflicts.filterKeys { it !in current.conflicts }.values.toList(),
+                changedCards, response.get("device") as String)
         }
     }
 }

@@ -33,6 +33,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.CardChangeSource
 import com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import com.mindtravel.reduction.plugin.standard.cards.path
@@ -47,7 +48,8 @@ import org.json.JSONObject
 /** The personal database transaction commits the change and its evidence together. */
 class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog,
                             private val writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT,
-                            private val replyKey: () -> String = { "" }) {
+                            private val replyKey: () -> String = { "" },
+                            private val taskTitle: () -> String? = { null }) {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
@@ -137,7 +139,10 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                                 editReceipt(before, target.id?.let(::cardById)) else emptyList()
                             return if (edited.isEmpty()) result else result.copy(receipts = result.receipts + edited)
                         }
-                        val output = tool.execute(args.put("card",reference).toString(),commit,delivery)
+                        val output = cards.withChangeSource(
+                            if (action == CardAction.IMPORT || action == CardAction.IMPORT_MARKDOWN) CardChangeSource.import()
+                            else CardChangeSource.assistant(taskTitle())
+                        ) { tool.execute(args.put("card",reference).toString(),commit,delivery) }
                         val after = target.id?.let(::cardById) ?: cards.resolve(reference)?.let { cardById(it.id.value) }
                         val edited = if (action != CardAction.UNDO && action.effect == CardEffect.EDIT)
                             editReceipt(before, after) else emptyList()
@@ -251,7 +256,8 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
         cards.cardTransaction { verify(request,target(request,lifecycleReceipt(operationId))) }
     }
 
-    fun execute(request: ManagedCardRequest, operationId: String, checkActive: () -> Unit = {}): ToolExecution {
+    fun execute(request: ManagedCardRequest, operationId: String, checkActive: () -> Unit = {}): ToolExecution =
+        cards.withChangeSource(CardChangeSource.assistant(taskTitle())) {
         var firstCommit = false
         val (receipt, source) = try {
             cards.cardTransaction {
@@ -274,7 +280,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
             }
         } catch (e: CardLifecycleException) { throw ToolProblem(e.code,e.message.orEmpty()) }
         if (firstCommit) runCatching { cards.notifyChanges(listOf(receipt.cardId.value)) }
-        return ToolExecution(receipt.proof(source).toString(),receipts=listOf(
+        ToolExecution(receipt.proof(source).toString(),receipts=listOf(
             ToolReceipt("card_action",receipt.cardId.value,operationId,CardOperationProof(receipt,source))))
     }
 }

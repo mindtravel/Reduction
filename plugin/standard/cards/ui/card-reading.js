@@ -13,7 +13,7 @@ import { hasPrivateHtml } from '../../../plugins/card/privacy.js';
 import { existingPdfAttachments } from './multilingual-pdf/pdf-card-protocol.js';
 import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-dialog.js';
 import { settleAttachments } from './attachment-insertion.js';
-import { cardSnapshot, currentCardWriteScope, fetchCardSnapshot, forgetCardSnapshot, forgetCardWrite, needsCardDisplay, pendingCardWrite, rememberCardSnapshot, runCardWrite, undoCardChange } from './card-write.js';
+import { cardSnapshot, currentCardWriteScope, fetchCardSnapshot, forgetCardSnapshot, forgetCardWrite, needsCardDisplay, pendingCardWrite, rememberCardSnapshot, runCardWrite, undoCardChange, cardChangeSourceText } from './card-write.js';
 import { cardWriteSucceeded } from './card-write-contract.js';
 import { showBlockComparison } from './card-conflict.js';
 import { createBlockNotice } from './card-block-notice.js';
@@ -339,7 +339,8 @@ export function createCardReading({
           id: 'reading-' + index + '-' + Date.now(), index, target,
           anchorPreview: target ?? doc.body.children[Math.max(0, index - 1)] ?? null,
           kind: before == null ? 'add' : after == null ? 'delete' : 'modify',
-          beforeHtml: before, afterHtml: after, at: Date.now(), sourceLabel: '',
+          beforeHtml: before, afterHtml: after, at: Date.now(),
+          sourceLabel: cardChangeSourceText(cardSnapshot(cardId)?.source),
         };
       }));
     }

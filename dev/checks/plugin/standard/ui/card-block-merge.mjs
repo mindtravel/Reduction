@@ -82,6 +82,17 @@ async function openCard(cardText = initial, {hook = null} = {}) {
       window.Native.onCardsChanged(JSON.stringify({[snapshot.cardId]: receipt.revision}));
       return receipt;
     };
+    window.__sourceWrite = (transform, source) => {
+      const snapshot = JSON.parse(window.Android.cardEditorSnapshot('card-main'));
+      const content = transform(snapshot.content);
+      if (content === snapshot.content) throw Error('source write changed nothing');
+      const request = {scope: snapshot.scope, operationId: crypto.randomUUID(), action: 'save',
+        cardId: snapshot.cardId, revision: snapshot.revision, content};
+      const receipt = JSON.parse(rawSubmit(JSON.stringify(request)));
+      if (receipt.status !== 'saved') throw Error('source write rejected: ' + receipt.status + ' ' + JSON.stringify(receipt));
+      window.Native.onCardsChanged(JSON.stringify({[snapshot.cardId]: {revision: receipt.revision, source}}));
+      return receipt;
+    };
     window.__state = () => {
       const frame = document.querySelector('#cardLivePreview iframe');
       const doc = frame?.contentDocument;
@@ -668,6 +679,48 @@ try {
     assert(readingExport.exported.includes('第四段是屏幕刷新后的新内容'), 'stale reading export missed current library version');
     assert(readingExport.screen.includes('第四段是屏幕刷新后的新内容'), 'reading screen was not refreshed before export');
     report.scenarios.push({name:'export-reading-refreshes-stale-screen'});
+    await page.close();
+  }
+  {
+    const {page, cdp} = await openCard();
+    await focusText(page, '第三段原有文字', {offset: 0});
+    await cdp.send('Input.insertText', {text: '我在写'});
+    await pageDelay(60);
+    await page.evaluate(() => window.__sourceWrite(source =>
+      source.replace('<p>第四段保持不动。</p>', '<p>第四段助手来源。</p>'),
+      {kind: 'assistant', label: '整理卡片任务'}));
+    await waitFor(page, () => window.__state().marks.length === 1 &&
+      window.__state().dom.includes('第四段助手来源'), 'assistant source mark');
+    const assistantMark = await page.evaluate(() => window.__state().marks[0].title);
+    assert(assistantMark.startsWith('助手改过 · 整理卡片任务 · '), 'assistant source label missing: ' + assistantMark);
+    await page.evaluate(() => window.__sourceWrite(source =>
+      source.replace('<p>第五段原来是任务旧内容。</p>', '<p>第五段设备来源。</p>'),
+      {kind: 'device', label: '我的手机'}));
+    await waitFor(page, () => window.__state().marks.length === 2, 'device source mark');
+    const marksWithDevice = await page.evaluate(() => window.__state().marks.map(mark => mark.title));
+    assert(marksWithDevice.some(title => title.startsWith('我的手机改过 · ')), 'device source label missing: ' + JSON.stringify(marksWithDevice));
+    await page.evaluate(() => window.__assistantWrite(source =>
+      source.replace('<td>原值</td>', '<td>旧记录来源</td>')));
+    await waitFor(page, () => window.__state().marks.length === 3, 'legacy mark');
+    const allMarks = await page.evaluate(() => window.__state().marks.map(mark => mark.title));
+    assert(allMarks.some(title => title.startsWith('在别处改过 · ')), 'old record without source must stay unknown: ' + JSON.stringify(allMarks));
+    await waitFor(page, () => window.__state().source === window.__state().library, 'source merge saved');
+    await page.evaluate(async () => {
+      const cards = await import('/js/features/cards/cards.js');
+      cards.back();
+      cards.openDocument({kind: 'card', name: 'card-main'});
+    });
+    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.cardReady === true);
+    await page.evaluate(() => window.__sourceWrite(source =>
+      source.replace('<td>旧记录来源</td>', '<td>阅读来源</td>'),
+      {kind: 'assistant', label: '阅读任务'}));
+    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('阅读来源'));
+    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.contentDocument?.querySelector('.card-change-mark'));
+    const readingMark = await page.evaluate(() => document.querySelector('#cardBody iframe').contentDocument
+      .querySelector('.card-change-mark')?.title || '');
+    assert(readingMark.startsWith('助手改过 · 阅读任务 · '), 'reading source label missing: ' + readingMark);
+    report.scenarios.push({name:'change-source-labels-and-unknown-old-record', assistantMark, readingMark});
+    await cdp.detach();
     await page.close();
   }
 

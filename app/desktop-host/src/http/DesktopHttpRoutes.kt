@@ -108,6 +108,8 @@ internal class DesktopHttpRoutes(
         conversation.reloadPersonalMessages()
         memos.onChange()
         appearance.onChange()
+        if (result.cards.isNotEmpty())
+            cards.recordChangeSource(result.cards, com.mindtravel.reduction.plugin.standard.cards.CardChangeSource.device(result.device))
         cards.onChange("")
         if (result.conflicts.isNotEmpty()) page.onPersonalConflict(result.conflicts.size)
     }

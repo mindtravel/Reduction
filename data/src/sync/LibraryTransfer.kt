@@ -9,8 +9,8 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** The phone drives both directions. Metadata uses the existing three-way merge and committed sequence receipts. */
-internal class LibraryTransfer(private val store: PersonalStore) {
-    private val exchange = PersonalExchange(store)
+internal class LibraryTransfer(private val store: PersonalStore, deviceName: String = "") {
+    private val exchange = PersonalExchange(store, deviceName)
 
     /** Reset only the desktop's old phone transfer history, inside the pairing transaction. */
     fun resetPhoneReceipts() = store.transaction {

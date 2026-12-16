@@ -230,6 +230,23 @@ class SyncExchangeTest {
         assertSame(Record.Deleted, desktop.snapshot().cards[id])
     }
 
+    @Test fun exchangeReportsThePeerDeviceAndChangedCardsForAttribution() {
+        val desktopCard = CardId.new()
+        val phoneCard = CardId.new()
+        desktop.transaction { put(Card(desktopCard, "desktop card", document = "desktop edit")) }
+        phone.transaction { put(Card(phoneCard, "phone card", document = "phone edit")) }
+        val pending = PersonalExchange(phone, "我的手机").begin(desktop.libraryId, pairing.identity, peer)
+        val accepted = PersonalExchange(desktop, "书房电脑").accept(pending.request)
+        assertEquals("我的手机", accepted.device)
+        assertTrue(phoneCard.value in accepted.cards)
+        assertFalse(desktopCard.value in accepted.cards)
+        val applied = PersonalExchange(phone, "我的手机").finish(pending, accepted.payload) { true }
+        assertEquals("书房电脑", applied.device)
+        assertTrue(desktopCard.value in applied.cards)
+        assertFalse(phoneCard.value in applied.cards)
+        assertEquals("desktop edit", phone.card(desktopCard)?.document)
+    }
+
     @Test fun mismatchedIdentityAndStaleReplyCannotChangeTheClientsStore() {
         roundTrip()
         val pending = begin()

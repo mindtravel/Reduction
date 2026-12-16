@@ -15,7 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /** One long-term pairing key authenticates relay access, encrypts packets, orders them and signs updates. */
-class SealedPersonalExchange(private val store: PersonalStore, private val now: () -> Long = System::currentTimeMillis) {
+class SealedPersonalExchange(private val store: PersonalStore, private val deviceName: String = "", private val now: () -> Long = System::currentTimeMillis) {
     class ReplayException(message: String) : IllegalArgumentException(message)
 
     data class Pairing internal constructor(val library: LibraryId, val phone: String, internal val secret: String) {
@@ -51,7 +51,7 @@ class SealedPersonalExchange(private val store: PersonalStore, private val now: 
 
     fun health(): JSONObject = JSONObject().put("protocol", PersonalWire.PROTOCOL).put("library", store.libraryId.value)
 
-    private val transfers = LibraryTransfer(store)
+    private val transfers = LibraryTransfer(store, deviceName)
 
     /** Verified originals are in local staging. Only a returned exchange has committed them. */
     data class DownloadProgress(val verifiedOriginals: Int, val totalOriginals: Int)

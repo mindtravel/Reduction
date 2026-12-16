@@ -147,7 +147,8 @@ class AppCore private constructor(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioQueue = AudioQueue(AudioTrackSink()) { callback -> mainHandler.post(callback) }
     private val pcmPlayer = PcmPlayer(context, audioQueue, scope, audioSessions)
-    private val sealedExchange = SealedPersonalExchange(personalStore)
+    private val sealedExchange = SealedPersonalExchange(personalStore,
+        "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim())
     private val sshGateway: PcGateway = SshPcClient(context)
     private val relayClient = com.mindtravel.reduction.platform.android.sync.PhoneRelayClient()
     private val computer = com.mindtravel.reduction.platform.android.sync.ComputerGateway(
@@ -530,6 +531,9 @@ class AppCore private constructor(private val context: Context) {
     internal val phoneSync: PhoneSync = PhoneSync(
         sealedExchange, pcGateway, settingsRepository, scope,
         onApplied = { result ->
+            if (result.cards.isNotEmpty())
+                cardRepository.recordChangeSource(result.cards,
+                    com.mindtravel.reduction.plugin.standard.cards.CardChangeSource.device(result.device))
             cardRepository.onChange("")
             devices.afterExchange(memoStore)
             conversation.reloadPersonalMessages()
