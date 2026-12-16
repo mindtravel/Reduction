@@ -199,6 +199,8 @@ stateDiagram-v2
     direction LR
     state "与卡库一致" as Clean
     state "有未保存修改" as Dirty
+    state "组词中，尚未提交" as Composing
+    state "保存请求已发出" as Saving
     state "保存被拒，草稿保留" as Rejected
     [*] --> Clean
     Clean --> Dirty: CS01 用户改字或点撤销
@@ -211,6 +213,15 @@ stateDiagram-v2
     Rejected --> Rejected: CS07 点看分歧
     Rejected --> Clean: CS08 点用卡库里的，旧稿进撤销栈
     Rejected --> Clean: CS09 点用我的并保存成功
+    Clean --> Composing: CS11 开始拼音组词
+    Dirty --> Composing: CS12 已有改动时开始拼音组词
+    Composing --> Composing: CS13 组词中自动保存延后且不重画
+    Composing --> Dirty: CS14 组词提交为新草稿
+    Composing --> Composing: CS15 组词中别处改动只提示不换字
+    Dirty --> Saving: CS16 发出带基线版本的保存
+    Saving --> Clean: CS17 自己的保存回执按版本更新基线且不重写编辑区
+    Saving --> Dirty: CS18 保存回执回来前又有输入，保留新草稿
+    Saving --> Rejected: CS19 保存被拒且草稿保留
 ```
 
 | 边 | 从实际界面和卡库读到的证据 |
@@ -222,6 +233,10 @@ stateDiagram-v2
 | CS06 | 基线不符的保存被拒绝，草稿留在本机，自动保存停止，出现「看分歧」「用我的」「用卡库里的」三个按钮 |
 | CS10 | 冲突后刷新并重进编辑，本机草稿、屏幕上的字、卡库正文和版本都不变，三个按钮仍在；静置超过自动保存间隔没有新写入，连续刷新两次结果相同 |
 | CS07、CS08、CS09 | 「看分歧」只打开对照；「用卡库里的」把屏幕换成卡库正文并把旧稿放进撤销栈、不写入卡库；「用我的」以卡库当前版本为基线写回成功；重开后的冲突状态同样可用 |
+| CS11、CS12、CS13、CS14 | 拼音组词进行到自动保存时刻仍不写入卡库、不换编辑区节点；组词提交后成为本机草稿，结束组词后再保存 |
+| CS15 | 组词中卡库被别处改动，只出现「这张卡在别处被改过」，编辑区里的组词和正文保持不变 |
+| CS16、CS17、CS18 | 保存请求带上基线版本；自己的回执按版本更新基线，不重写编辑区，即使卡库把正文整理成了另一种写法；回执回来前又输入的新文字留在草稿里，继续成为下一次保存 |
+| CS19 | 保存因基线不符被拒，屏幕和草稿保留，出现三个处理按钮；卡库保留别处写入的版本 |
 
 ## 约定
 
