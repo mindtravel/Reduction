@@ -26,6 +26,8 @@ export function htmlFields(source, commit, undo, tables) {
   const preview = doc.cloneNode(true);
   const nonce = crypto.randomUUID();
   const sourceElements = [...doc.body.querySelectorAll('*')];
+  const sourcesById = new Map(sourceElements.map((element, index) => [nonce + ':' + index, element]));
+  let nextSourceId = sourceElements.length;
   [...preview.body.querySelectorAll('*')].forEach((element, index) => element.setAttribute(SOURCE_ID, nonce + ':' + index));
   const bindCopyTargets = prepareEditorCopyTargets(doc, preview, source);
   const excluded = SOURCE + ',[data-pdf-group],[data-pdf-translation],script,style,template,noscript,svg,math,iframe,object,form,a,button,select,textarea,audio,video,[hidden],[aria-hidden="true"],[contenteditable="false"]';
@@ -92,17 +94,99 @@ export function htmlFields(source, commit, undo, tables) {
         element.spellcheck = false;
       }
 
+      const trackedSources = new Set();
       function blockFor(node) {
         const element = node?.nodeType === 1 ? node : node?.parentElement;
         return element?.closest?.(BLOCK) ?? null;
       }
-      function sourceFor(block) {
-        const id = block?.getAttribute?.(SOURCE_ID) ?? block?.closest?.(`[${SOURCE_ID}]`)?.getAttribute(SOURCE_ID);
-        const index = id?.startsWith(nonce + ':') ? Number(id.slice(nonce.length + 1)) : NaN;
-        return Number.isInteger(index) ? sourceElements[index] : null;
+      function leafBlocks() {
+        const blocks = [...frame.body.querySelectorAll(BLOCK)].filter(block => !block.closest(NONEDITABLE));
+        return blocks.filter(block => !blocks.some(other => other !== block && block.contains(other)));
       }
-      function syncBlock(block) {
-        const source = sourceFor(block);
+      function sourceOf(block) {
+        if (!block) return null;
+        const source = sourcesById.get(block.getAttribute(SOURCE_ID));
+        return source?.isConnected ? source : null;
+      }
+      function sourceParent(block) {
+        for (let element = block.parentElement; element && element !== frame.body; element = element.parentElement) {
+          const source = sourcesById.get(element.getAttribute(SOURCE_ID));
+          if (source?.isConnected) return source;
+        }
+        return doc.body;
+      }
+      function previousSource(block, parent) {
+        for (let sibling = block.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+          const candidates = sibling.matches(BLOCK) ? [sibling] : [];
+          const nested = [...sibling.querySelectorAll(BLOCK)].filter(node => !node.closest(NONEDITABLE));
+          candidates.push(...nested.filter(node => !nested.some(other => other !== node && node.contains(other))));
+          for (let index = candidates.length - 1; index >= 0; index--) {
+            const source = sourceOf(candidates[index]);
+            if (source?.parentElement === parent) return source;
+          }
+          const source = sourceOf(sibling);
+          if (source?.parentElement === parent) return source;
+        }
+        return null;
+      }
+      function nextSource(block, parent) {
+        for (let sibling = block.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+          const candidates = sibling.matches(BLOCK) ? [sibling] : [];
+          const nested = [...sibling.querySelectorAll(BLOCK)].filter(node => !node.closest(NONEDITABLE));
+          candidates.push(...nested.filter(node => !nested.some(other => other !== node && node.contains(other))));
+          for (const candidate of candidates) {
+            const source = sourceOf(candidate);
+            if (source?.parentElement === parent) return source;
+          }
+          const source = sourceOf(sibling);
+          if (source?.parentElement === parent) return source;
+        }
+        return null;
+      }
+      function insertSource(block, source) {
+        const parent = sourceParent(block);
+        const before = previousSource(block, parent), after = nextSource(block, parent);
+        if (before) before.after(source);
+        else if (after) parent.insertBefore(source, after);
+        else parent.append(source);
+      }
+      function reconcile() {
+        const entries = [];
+        const claimed = new Set();
+        let structural = false;
+        for (const block of leafBlocks()) {
+          const id = block.getAttribute(SOURCE_ID);
+          let source = sourcesById.get(id);
+          if (!source || !source.isConnected || claimed.has(source)) {
+            source = doc.createElement(block.localName);
+            const shell = cleanElement(block.cloneNode(false));
+            for (const attribute of [...shell.attributes]) source.setAttribute(attribute.name, attribute.value);
+            const nextId = nonce + ':' + nextSourceId++;
+            block.setAttribute(SOURCE_ID, nextId);
+            sourcesById.set(nextId, source);
+            insertSource(block, source);
+            structural = true;
+          }
+          claimed.add(source);
+          entries.push([block, source]);
+        }
+        for (const source of [...trackedSources]) {
+          if (claimed.has(source)) continue;
+          if (source.isConnected) source.remove();
+          trackedSources.delete(source);
+          structural = true;
+        }
+        for (const source of claimed) trackedSources.add(source);
+        return {entries, structural};
+      }
+      function rememberBlocks() {
+        for (const block of leafBlocks()) {
+          const source = sourceOf(block);
+          if (source) trackedSources.add(source);
+        }
+      }
+      rememberBlocks();
+      function syncBlock(block, source = sourceOf(block)) {
         if (!source) return;
         if (!block.isConnected) {
           source.remove();
@@ -126,7 +210,9 @@ export function htmlFields(source, commit, undo, tables) {
         return blocksIn(selection.getRangeAt(0));
       }
       function syncSelection(blocks = selectedBlocks(), persist = true) {
-        for (const block of blocks) syncBlock(block);
+        const {entries, structural} = reconcile();
+        if (structural) for (const [block, source] of entries) syncBlock(block, source);
+        else for (const block of blocks) syncBlock(block);
         for (const table of frame.querySelectorAll('table[data-chart]')) drawChart(table);
         if (persist) commit(serialize(doc));
       }
@@ -142,7 +228,17 @@ export function htmlFields(source, commit, undo, tables) {
         return cleanElement(holder).innerHTML;
       }
 
+      let composing = false;
+      const finishComposition = () => { if (!composing) return; composing = false; tables?.composing?.(false); };
+      frame.addEventListener('compositionstart', () => { composing = true; tables?.composing?.(true); });
+      frame.addEventListener('compositionend', () => {
+        finishComposition();
+        syncSelection();
+      });
       frame.addEventListener('beforeinput', event => {
+        if (!event.isComposing) finishComposition();
+        const current = frame.getSelection();
+        tables?.input?.({type:event.inputType, replaced:Boolean(current?.rangeCount && !current.isCollapsed)});
         if (event.inputType !== 'insertText' || event.isComposing) return;
         const value = range();
         if (!value || !event.data) return;
@@ -159,14 +255,15 @@ export function htmlFields(source, commit, undo, tables) {
         syncSelection(blocks);
       });
       frame.addEventListener('input', event => {
+        if (!event.isComposing) finishComposition();
+        tables?.input?.({type:event.inputType || 'input'});
         const blocks = new Set(selectedBlocks());
         const target = blockFor(event.target) ?? blockFor(frame.getSelection()?.anchorNode);
         if (target) blocks.add(target);
         const result = blocks.size ? [...blocks]
           : [...frame.body.querySelectorAll(BLOCK)].map(blockFor).filter(Boolean);
-        syncSelection(result, !event.isComposing);
+        syncSelection(result, !event.isComposing && !composing);
       });
-      frame.addEventListener('compositionend', () => syncSelection());
       frame.addEventListener('copy', event => {
         if (event.defaultPrevented || !event.clipboardData) return;
         const value = range();
@@ -187,6 +284,7 @@ export function htmlFields(source, commit, undo, tables) {
         const selection = frame.getSelection();
         selection.removeAllRanges();
         selection.addRange(value);
+        tables?.input?.({type:'deleteByCut', explicitDelete:true});
         syncSelection(blocks);
       });
 
