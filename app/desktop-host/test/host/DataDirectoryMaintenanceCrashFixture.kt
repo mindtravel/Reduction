@@ -8,7 +8,7 @@ object DataDirectoryMaintenanceCrashFixture {
         val data = File(args[0])
         val now = args[1].toLong()
         var moves = 0
-        val maintenance = DataDirectoryMaintenance(data, clock = { now }, onMoved = {
+        val maintenance = DataDirectoryMaintenance(data, clock = { now }, libraryOpened = { true }, onMoved = {
             moves++
             if (moves >= 1) Runtime.getRuntime().halt(77)
         })

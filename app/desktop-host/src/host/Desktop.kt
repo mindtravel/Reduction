@@ -237,6 +237,8 @@ class Desktop(
     private val scope = CoroutineScope(SupervisorJob() + main.asCoroutineDispatcher())
 
     private val page: PageLink = PageLink(playingId = { speech.playingId })
+    /** Set by the one open path below; cleanup reads only this flag. */
+    private val libraryHealth = LibraryHealth()
     private val dataMaintenance = DataDirectoryMaintenance(data,
         activePaths = {
             listOf("library-core", "directory-lock", "chat-context", "personal-log", "library-snapshots", "library-recovery")
@@ -244,12 +246,7 @@ class Desktop(
                 .map { File(data, it.trimEnd('/')).toPath().toAbsolutePath().normalize() }.toSet()
         },
         activeTraceIds = { diagnosticLog.activeTraceIds() },
-        // The library was opened successfully before this object exists. A pending recovery folder or a
-        // missing/empty database means no cleanup at all, so the empty-library guard keeps its evidence.
-        libraryHealthy = {
-            File(data, DataDirectoryManifest.entry("library-core").paths.first()).let { it.isFile && it.length() > 0L } &&
-                !File(data, DataDirectoryManifest.entry("library-recovery").paths.first().trimEnd('/')).exists()
-        })
+        libraryOpened = { libraryHealth.isOpen })
     private val diagnosticLog = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
         build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
         recoveryExecutor = java.util.concurrent.Executor { task ->
@@ -275,7 +272,7 @@ class Desktop(
     }
     private val personalStore = data.let { directory ->
         com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE)) }
-    }
+    }.also { libraryHealth.confirmOpened(data) }
     private val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)
     private val settings = DesktopSettings(configDir, librarySettings)
     private val settingsEditLock = Any()

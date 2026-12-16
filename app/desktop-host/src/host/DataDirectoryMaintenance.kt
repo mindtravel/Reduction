@@ -59,8 +59,11 @@ class DataDirectoryMaintenance(
     private val clock: () -> Long = System::currentTimeMillis,
     private val activePaths: () -> Set<Path> = { emptySet() },
     private val activeTraceIds: () -> Set<String> = { emptySet() },
-    /** False when the personal library is missing, empty, being restored or otherwise unsafe. */
-    private val libraryHealthy: () -> Boolean = { true },
+    /**
+     * True only after this launch opened the personal library through its one open path. The host
+     * sets it there ([LibraryHealth]); cleanup never opens or inspects the library to decide.
+     */
+    private val libraryOpened: () -> Boolean,
     private val onMoved: (String) -> Unit = {},
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
@@ -119,9 +122,10 @@ class DataDirectoryMaintenance(
     fun cleanup(): JSONObject {
         val now = clock()
         if (closed.get()) return JSONObject().put("status", "closed").put("at", now)
-        // No cleanup at all while the personal library is missing, empty, restoring or otherwise
-        // not demonstrably healthy: moving old markers away would weaken its empty-library guard.
-        if (!libraryHealthy()) return JSONObject().put("status", "library_unhealthy").put("at", now)
+        // No cleanup at all unless this launch opened the personal library through its own open
+        // path (integrity, recovery and migration already ran there): moving old markers away would
+        // weaken the empty-library guard.
+        if (!libraryOpened()) return JSONObject().put("status", "library_unhealthy").put("at", now)
         val root = data.toPath().toRealPath()
         val stateDirectory = ensureDirectory(root, stateRelative)
         val currentState = readState(root)

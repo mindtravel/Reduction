@@ -122,9 +122,8 @@ class DataDirectoryMaintenanceTest {
     private fun skipped(receipt: JSONObject): Set<String> =
         receipt.getJSONArray("skipped").let { array -> (0 until array.length()).map { array.getJSONObject(it).let { row -> row.getString("class") + ":" + row.getString("reason") } }.toSet() }
 
-    private fun healthy(root: File): () -> Boolean = {
-        File(root, "personal.sqlite3").let { it.isFile && it.length() > 0L } && !File(root, "personal-library-recovery").exists()
-    }
+    /** The real flag the host sets after a completed open; tests never fake it from the files. */
+    private fun opened(root: File): () -> Boolean = LibraryHealth().also { it.confirmOpened(root) }.let { health -> { health.isOpen } }
 
     private fun batch(root: File, date: String, movedAt: Long, content: String = "old") {
         file(root, "retired/$date/.batch.json", JSONObject().put("schema", 1).put("movedAt", movedAt).toString())
@@ -228,7 +227,7 @@ class DataDirectoryMaintenanceTest {
         batch(root, "2020-01-01", now - 3000 * day, "ancient")
 
         val maintenance = DataDirectoryMaintenance(root, policy, clock = { clock },
-            activeTraceIds = { setOf("active-trace") }, libraryHealthy = healthy(root))
+            activeTraceIds = { setOf("active-trace") }, libraryOpened = opened(root))
         return cardId to maintenance
     }
 
@@ -307,10 +306,10 @@ class DataDirectoryMaintenanceTest {
 
         // Second distinct run day: the old batch still needs one more later successful run.
         DataDirectoryMaintenance(root, clock = { now + day }, activeTraceIds = { setOf("active-trace") },
-            libraryHealthy = healthy(root)).cleanup()
+            libraryOpened = opened(root)).cleanup()
         assertTrue("a single later run is not enough", File(root, "retired/2020-01-01").isDirectory)
         val third = DataDirectoryMaintenance(root, clock = { now + 2 * day }, activeTraceIds = { setOf("active-trace") },
-            libraryHealthy = healthy(root)).cleanup()
+            libraryOpened = opened(root)).cleanup()
         assertFalse(third.getBoolean("firstRun"))
         assertEquals(1, actions(third).getValue("retired").getInt("count"))
         assertFalse(File(root, "retired/2020-01-01").exists())
@@ -326,7 +325,7 @@ class DataDirectoryMaintenanceTest {
             file(root, "chat_history.json", "legacy-chat")
             file(root, "memos.json", "old-memos")
             file(root, "backup-before-personal/memos.json", "backup")
-            val result = DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+            val result = DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
             assertEquals("library_unhealthy", result.getString("status"))
             assertEquals("legacy-agent", File(root, "agent-runs.json").readText())
             assertEquals("legacy-chat", File(root, "chat_history.json").readText())
@@ -340,7 +339,7 @@ class DataDirectoryMaintenanceTest {
         File(recovering, "personal-library-recovery/session").mkdirs()
         file(recovering, "agent-runs.json", "legacy-agent")
         assertEquals("library_unhealthy",
-            DataDirectoryMaintenance(recovering, clock = { now }, libraryHealthy = healthy(recovering)).cleanup().getString("status"))
+            DataDirectoryMaintenance(recovering, clock = { now }, libraryOpened = opened(recovering)).cleanup().getString("status"))
         assertEquals("legacy-agent", File(recovering, "agent-runs.json").readText())
     }
 
@@ -348,15 +347,15 @@ class DataDirectoryMaintenanceTest {
         val root = temporary.newFolder("clock")
         card(root, "卡片")
         file(root, "agent-runs.json", "one")
-        DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+        DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
         assertTrue(File(root, "retired/$date/.batch.json").isFile)
         // A forward jump of 40 days is one run, not two later days, so the batch stays.
-        val jumped = DataDirectoryMaintenance(root, clock = { now + 40 * day }, libraryHealthy = healthy(root)).cleanup()
+        val jumped = DataDirectoryMaintenance(root, clock = { now + 40 * day }, libraryOpened = opened(root)).cleanup()
         assertTrue(File(root, "retired/$date/legacy/agent-runs.json").isFile)
         assertFalse(actions(jumped).containsKey("retired"))
         // Two successful runs on two later days may delete it.
-        DataDirectoryMaintenance(root, clock = { now + 55 * day }, libraryHealthy = healthy(root)).cleanup()
-        val third = DataDirectoryMaintenance(root, clock = { now + 56 * day }, libraryHealthy = healthy(root)).cleanup()
+        DataDirectoryMaintenance(root, clock = { now + 55 * day }, libraryOpened = opened(root)).cleanup()
+        val third = DataDirectoryMaintenance(root, clock = { now + 56 * day }, libraryOpened = opened(root)).cleanup()
         assertEquals(1, actions(third).getValue("retired").getInt("count"))
         assertFalse(File(root, "retired/$date").exists())
     }
@@ -365,8 +364,8 @@ class DataDirectoryMaintenanceTest {
         val root = temporary.newFolder("foreign-retired")
         card(root, "卡片")
         write(File(root, "retired/2020-01-01/legacy/ancient.txt"), "ancient", now - 3000 * day)
-        DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
-        val second = DataDirectoryMaintenance(root, clock = { now + day }, libraryHealthy = healthy(root)).cleanup()
+        DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
+        val second = DataDirectoryMaintenance(root, clock = { now + day }, libraryOpened = opened(root)).cleanup()
         assertEquals("ancient", File(root, "retired/2020-01-01/legacy/ancient.txt").readText())
         assertTrue(skipped(second).contains("retired:no_receipt"))
     }
@@ -383,7 +382,7 @@ class DataDirectoryMaintenanceTest {
         val lock = lockedChannel.tryLock()
         assertNotNull(lock)
         try {
-            val result = DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+            val result = DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
             assertTrue(secret.isFile && secret.readText() == "outside-content")
             assertTrue(Files.isSymbolicLink(symlink.toPath()))
             assertTrue(locked.isFile && locked.readText() == "locked")
@@ -402,7 +401,7 @@ class DataDirectoryMaintenanceTest {
         orchestrator(root, listOf(ticket("ticket-outside", outside.absolutePath, Instant.ofEpochMilli(now - 10 * day).toString(),
             JSONObject().put("state", "ready").put("summary", "").put("at", Instant.ofEpochMilli(now - 11 * day).toString()), outsideDeliverables)),
             mapOf("report-deliverables:ticket-outside:${Instant.ofEpochMilli(now - 11 * day)}" to outsideDeliverables))
-        val refused = DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+        val refused = DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
         assertEquals("outside-target", outsideFile.readText())
         assertTrue(skipped(refused).contains("task-work:outside"))
     }
@@ -414,7 +413,7 @@ class DataDirectoryMaintenanceTest {
         val readOnly = File(root, "personal.sqlite3.before-ro-0")
         assertTrue(readOnly.setWritable(false))
         try {
-            val result = DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+            val result = DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
             assertFalse(skipped(result).contains("migration-backup:in_use"))
             assertFalse(readOnly.exists())
             assertTrue(File(root, "retired/$date/migration-backup/personal.sqlite3.before-ro-0").isFile)
@@ -435,7 +434,7 @@ class DataDirectoryMaintenanceTest {
         File(traces, "active-trace").apply { mkdirs() }
         write(File(traces, "active-trace/0000000000000001-seg.jsonl"), "x".repeat(40), now - 20 * day)
         val result = DataDirectoryMaintenance(root, policy, clock = { now }, activeTraceIds = { setOf("active-trace") },
-            libraryHealthy = healthy(root)).cleanup()
+            libraryOpened = opened(root)).cleanup()
         assertFalse(Files.exists(traces.resolve("trace-1").toPath()))
         assertTrue(Files.exists(traces.resolve("active-trace").toPath()))
         assertTrue(result.getJSONArray("actions").toString().contains("diagnostics-trace"))
@@ -444,7 +443,7 @@ class DataDirectoryMaintenanceTest {
     @Test fun emptyFirstRunWritesStateAndReceiptAndLaterEmptyRunUpdatesTime() {
         val root = temporary.newFolder("empty")
         card(root, "卡片")
-        val first = DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+        val first = DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
         assertTrue(first.getBoolean("firstRun"))
         assertEquals(0, first.getJSONArray("actions").length())
         val receipt = receiptLines(root).single()
@@ -453,7 +452,7 @@ class DataDirectoryMaintenanceTest {
         assertTrue(state.getBoolean("initialized"))
         assertEquals(now, state.getLong("lastCleanupAt"))
         val later = now + 2 * day
-        val second = DataDirectoryMaintenance(root, clock = { later }, libraryHealthy = healthy(root)).cleanup()
+        val second = DataDirectoryMaintenance(root, clock = { later }, libraryOpened = opened(root)).cleanup()
         assertFalse(second.getBoolean("firstRun"))
         assertEquals(0, second.getJSONArray("actions").length())
         assertEquals(2, receiptLines(root).size)
@@ -481,7 +480,7 @@ class DataDirectoryMaintenanceTest {
         assertTrue(File(root, "agent-workflow.json").isFile)
         assertTrue(File(root, "harness.sqlite3").isFile)
         assertFalse("interrupted first run writes no receipt", File(root, ".data-maintenance/receipts.jsonl").exists())
-        val completed = DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+        val completed = DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
         assertTrue(completed.getBoolean("firstRun"))
         assertFalse(File(root, "agent-workflow.json").exists())
         assertFalse(File(root, "harness.sqlite3").exists())
@@ -498,14 +497,14 @@ class DataDirectoryMaintenanceTest {
         write(File(trace, "0000000000000001-seg.jsonl"), "x", now - 20 * day)
         val report = File(root, "diagnostics/v2/reports/half-trace").apply { mkdirs() }
         write(File(report, "report.json"), "{}", now - 20 * day)
-        DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+        DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
         // Simulate a kill between the trace and its report: put only the trace back in place.
         val retiredTrace = File(root, "retired/$date/diagnostics-trace/half-trace")
         assertTrue(retiredTrace.isDirectory)
         assertTrue(File(root, "retired/$date/diagnostics-report/half-trace").isDirectory)
         trace.mkdirs()
         write(File(trace, "0000000000000001-seg.jsonl"), "x", now - 20 * day)
-        val second = DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+        val second = DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
         assertFalse(trace.exists())
         assertTrue(File(root, "retired/$date/diagnostics-trace/half-trace-1").isDirectory)
         assertEquals(1, actions(second).getValue("diagnostics-trace").getInt("count"))
@@ -517,7 +516,7 @@ class DataDirectoryMaintenanceTest {
         val backups = temporary.newFolder("reduction-backups").also { write(File(it, "backup.bin"), "backup") }
         val work = temporary.newFolder("reduction-work").also { write(File(it, "run.txt"), "work") }
         file(root, "agent-runs.json", "one")
-        DataDirectoryMaintenance(root, clock = { now }, libraryHealthy = healthy(root)).cleanup()
+        DataDirectoryMaintenance(root, clock = { now }, libraryOpened = opened(root)).cleanup()
         assertEquals("backup", File(backups, "backup.bin").readText())
         assertEquals("work", File(work, "run.txt").readText())
     }
@@ -531,14 +530,14 @@ class DataDirectoryMaintenanceTest {
         val dc01Root = temporary.newFolder("dc01")
         card(dc01Root, "卡片")
         file(dc01Root, "agent-runs.json", "one")
-        val dc01 = DataDirectoryMaintenance(dc01Root, clock = { now }, libraryHealthy = healthy(dc01Root)).cleanup()
+        val dc01 = DataDirectoryMaintenance(dc01Root, clock = { now }, libraryOpened = opened(dc01Root)).cleanup()
         assertTrue(dc01.getBoolean("firstRun"))
         assertTrue(File(dc01Root, "retired/$date/legacy/agent-runs.json").isFile)
         traces += trace(listOf("DC01" to "Ready"))
 
         val dc02Root = temporary.newFolder("dc02")
         card(dc02Root, "卡片")
-        val dc02 = DataDirectoryMaintenance(dc02Root, clock = { now }, libraryHealthy = healthy(dc02Root)).cleanup()
+        val dc02 = DataDirectoryMaintenance(dc02Root, clock = { now }, libraryOpened = opened(dc02Root)).cleanup()
         assertTrue(dc02.getBoolean("firstRun"))
         assertEquals(0, dc02.getJSONArray("actions").length())
         traces += trace(listOf("DC02" to "Ready"))
@@ -549,7 +548,7 @@ class DataDirectoryMaintenanceTest {
         file(dc03Root, "agent-workflow.json", "two")
         crash(dc03Root, now)
         assertFalse(File(dc03Root, ".data-maintenance/state.json").exists())
-        val dc03 = DataDirectoryMaintenance(dc03Root, clock = { now }, libraryHealthy = healthy(dc03Root)).cleanup()
+        val dc03 = DataDirectoryMaintenance(dc03Root, clock = { now }, libraryOpened = opened(dc03Root)).cleanup()
         assertTrue(dc03.getBoolean("firstRun"))
         assertTrue(File(dc03Root, "retired/$date/legacy/agent-workflow.json").isFile)
         traces += trace(listOf("DC03" to "Fresh", "DC01" to "Ready"))
@@ -557,12 +556,12 @@ class DataDirectoryMaintenanceTest {
         val dc04Root = temporary.newFolder("dc04")
         card(dc04Root, "卡片")
         file(dc04Root, "agent-runs.json", "one")
-        DataDirectoryMaintenance(dc04Root, clock = { now }, libraryHealthy = healthy(dc04Root)).cleanup()
+        DataDirectoryMaintenance(dc04Root, clock = { now }, libraryOpened = opened(dc04Root)).cleanup()
         file(dc04Root, "agent-workflow.json", "two")
         batch(dc04Root, "2020-01-01", now - 3000 * day)
-        DataDirectoryMaintenance(dc04Root, clock = { now + day }, libraryHealthy = healthy(dc04Root)).cleanup()
+        DataDirectoryMaintenance(dc04Root, clock = { now + day }, libraryOpened = opened(dc04Root)).cleanup()
         file(dc04Root, "review-question.json", "three")
-        val dc04 = DataDirectoryMaintenance(dc04Root, clock = { now + 2 * day }, libraryHealthy = healthy(dc04Root)).cleanup()
+        val dc04 = DataDirectoryMaintenance(dc04Root, clock = { now + 2 * day }, libraryOpened = opened(dc04Root)).cleanup()
         assertFalse(dc04.getBoolean("firstRun"))
         assertEquals(1, actions(dc04).getValue("legacy").getInt("count"))
         assertEquals(1, actions(dc04).getValue("retired").getInt("count"))
@@ -570,8 +569,8 @@ class DataDirectoryMaintenanceTest {
 
         val dc05Root = temporary.newFolder("dc05")
         card(dc05Root, "卡片")
-        DataDirectoryMaintenance(dc05Root, clock = { now }, libraryHealthy = healthy(dc05Root)).cleanup()
-        val dc05 = DataDirectoryMaintenance(dc05Root, clock = { now + day }, libraryHealthy = healthy(dc05Root)).cleanup()
+        DataDirectoryMaintenance(dc05Root, clock = { now }, libraryOpened = opened(dc05Root)).cleanup()
+        val dc05 = DataDirectoryMaintenance(dc05Root, clock = { now + day }, libraryOpened = opened(dc05Root)).cleanup()
         assertEquals(0, dc05.getJSONArray("actions").length())
         assertEquals(now + day, JSONObject(File(dc05Root, ".data-maintenance/state.json").readText()).getLong("lastCleanupAt"))
         traces += trace(listOf("DC02" to "Ready", "DC05" to "Ready"))
@@ -579,24 +578,24 @@ class DataDirectoryMaintenanceTest {
         val dc06Root = temporary.newFolder("dc06")
         card(dc06Root, "卡片")
         file(dc06Root, "harness.sqlite3", "first")
-        DataDirectoryMaintenance(dc06Root, clock = { now }, libraryHealthy = healthy(dc06Root)).cleanup()
+        DataDirectoryMaintenance(dc06Root, clock = { now }, libraryOpened = opened(dc06Root)).cleanup()
         file(dc06Root, "agent-runs.json", "one")
         file(dc06Root, "agent-workflow.json", "two")
         crash(dc06Root, now)
         assertTrue(JSONObject(File(dc06Root, ".data-maintenance/state.json").readText()).getBoolean("initialized"))
         assertTrue(File(dc06Root, "agent-workflow.json").isFile)
-        val dc06 = DataDirectoryMaintenance(dc06Root, clock = { now }, libraryHealthy = healthy(dc06Root)).cleanup()
+        val dc06 = DataDirectoryMaintenance(dc06Root, clock = { now }, libraryOpened = opened(dc06Root)).cleanup()
         assertFalse(dc06.getBoolean("firstRun"))
         assertTrue(File(dc06Root, "retired/$date/legacy/agent-workflow.json").isFile)
         traces += trace(listOf("DC01" to "Ready", "DC06" to "Ready", "DC04" to "Ready"))
 
         val dc07Root = temporary.newFolder("dc07")
         card(dc07Root, "卡片")
-        DataDirectoryMaintenance(dc07Root, clock = { now }, libraryHealthy = healthy(dc07Root)).cleanup()
+        DataDirectoryMaintenance(dc07Root, clock = { now }, libraryOpened = opened(dc07Root)).cleanup()
         val target = temporary.newFile("dc07-outside").apply { writeText("keep") }
         Files.createSymbolicLink(File(dc07Root, "agent-workflow.json").toPath(), target.toPath())
         file(dc07Root, "unknown.bin", "unknown")
-        val dc07 = DataDirectoryMaintenance(dc07Root, clock = { now + day }, libraryHealthy = healthy(dc07Root)).cleanup()
+        val dc07 = DataDirectoryMaintenance(dc07Root, clock = { now + day }, libraryOpened = opened(dc07Root)).cleanup()
         assertTrue(skipped(dc07).contains("legacy:outside_or_symlink"))
         assertEquals("unknown", File(dc07Root, "unknown.bin").readText())
         assertEquals("keep", target.readText())
@@ -604,9 +603,9 @@ class DataDirectoryMaintenanceTest {
 
         val dc08Root = temporary.newFolder("dc08")
         card(dc08Root, "卡片")
-        DataDirectoryMaintenance(dc08Root, clock = { now }, libraryHealthy = healthy(dc08Root)).cleanup()
+        DataDirectoryMaintenance(dc08Root, clock = { now }, libraryOpened = opened(dc08Root)).cleanup()
         file(dc08Root, "harness.sqlite3", "manual")
-        val dc08 = DataDirectoryMaintenance(dc08Root, clock = { now + day }, libraryHealthy = healthy(dc08Root)).cleanup()
+        val dc08 = DataDirectoryMaintenance(dc08Root, clock = { now + day }, libraryOpened = opened(dc08Root)).cleanup()
         assertTrue(dc08.has("actions") && dc08.has("skipped") && dc08.has("retainedWork"))
         assertFalse(dc08.getBoolean("firstRun"))
         traces += trace(listOf("DC02" to "Ready", "DC08" to "Ready"))
@@ -614,7 +613,7 @@ class DataDirectoryMaintenanceTest {
         val dc09Root = temporary.newFolder("dc09")
         file(dc09Root, "personal.sqlite3", "")
         file(dc09Root, "agent-runs.json", "kept")
-        val dc09 = DataDirectoryMaintenance(dc09Root, clock = { now }, libraryHealthy = healthy(dc09Root)).cleanup()
+        val dc09 = DataDirectoryMaintenance(dc09Root, clock = { now }, libraryOpened = opened(dc09Root)).cleanup()
         assertEquals("library_unhealthy", dc09.getString("status"))
         assertTrue(File(dc09Root, "agent-runs.json").isFile)
         assertFalse(File(dc09Root, ".data-maintenance").exists())
@@ -623,8 +622,8 @@ class DataDirectoryMaintenanceTest {
         val dc10Root = temporary.newFolder("dc10")
         card(dc10Root, "卡片")
         file(dc10Root, "agent-runs.json", "one")
-        DataDirectoryMaintenance(dc10Root, clock = { now }, libraryHealthy = healthy(dc10Root)).cleanup()
-        val dc10 = DataDirectoryMaintenance(dc10Root, clock = { now + 40 * day }, libraryHealthy = healthy(dc10Root)).cleanup()
+        DataDirectoryMaintenance(dc10Root, clock = { now }, libraryOpened = opened(dc10Root)).cleanup()
+        val dc10 = DataDirectoryMaintenance(dc10Root, clock = { now + 40 * day }, libraryOpened = opened(dc10Root)).cleanup()
         assertTrue(File(dc10Root, "retired/$date/legacy/agent-runs.json").isFile)
         assertFalse(actions(dc10).containsKey("retired"))
         traces += trace(listOf("DC01" to "Ready", "DC10" to "Ready"))
@@ -636,6 +635,36 @@ class DataDirectoryMaintenanceTest {
         val process = ProcessBuilder("node", script.path, evidence.path).directory(repoRoot()).redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().use { it.readText() }
         assertEquals(output, 0, process.waitFor())
+    }
+
+    /** The old health check only looked at the files; this launch never opened the library. */
+    @Test fun cleanupRunsOnlyAfterThisLaunchOpenedTheLibrary() {
+        val root = temporary.newFolder("not-opened")
+        card(root, "卡片")
+        file(root, "agent-runs.json", "legacy-agent")
+        val result = DataDirectoryMaintenance(root, clock = { now }, libraryOpened = { false }).cleanup()
+        assertEquals("library_unhealthy", result.getString("status"))
+        assertEquals("legacy-agent", File(root, "agent-runs.json").readText())
+        assertFalse(File(root, ".data-maintenance").exists())
+        assertFalse(File(root, "retired").exists())
+    }
+
+    @Test fun openFlagNeedsAFinishedLibrary() {
+        val root = temporary.newFolder("open-flag")
+        val health = LibraryHealth()
+        assertFalse(health.isOpen)
+        health.confirmOpened(root)
+        assertFalse("a missing database is not an open", health.isOpen)
+        File(root, "personal.sqlite3").writeText("")
+        health.confirmOpened(root)
+        assertFalse("an empty database is not an open", health.isOpen)
+        File(root, "personal.sqlite3").writeText("sqlite")
+        File(root, "personal-library-recovery/session").mkdirs()
+        health.confirmOpened(root)
+        assertFalse("a pending recovery is not an open", health.isOpen)
+        File(root, "personal-library-recovery").deleteRecursively()
+        health.confirmOpened(root)
+        assertTrue(health.isOpen)
     }
 
     private fun repoRoot(): File {
