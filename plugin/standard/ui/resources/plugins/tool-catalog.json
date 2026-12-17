@@ -592,6 +592,7 @@
     "description": "DeepSeek Harness 官方的电脑操作：模型写一小段程序，一次完成读窗口、点击、输入和滚动，默认在后台进行。",
     "setupUrl": "https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/computer-use/cua-mcp",
     "exclusiveGroup": "computer-use",
+    "usage": "使用须知：\n- cua_get_api_reference 只在第一次用之前调一次。\n- 一件事尽量写进一段程序里做完。看界面先用控件文字，文字不够才截图。\n- 做完用控件文字或窗口标题核对一次就够，不要用命令行去操作或核对界面。",
     "tools": [
       "cua_get_api_reference",
       "cua_run_code",
