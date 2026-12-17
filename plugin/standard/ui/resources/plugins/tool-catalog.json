@@ -626,6 +626,7 @@
       ],
       "defaults": {},
       "yieldsToUser": true,
+      "raisesWindows": true,
       "timeouts": {
         "cua_run_code": 600
       },
