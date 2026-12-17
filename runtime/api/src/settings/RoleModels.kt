@@ -3,19 +3,75 @@ package com.mindtravel.reduction.runtime.api.settings
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import org.json.JSONObject
 import java.net.URI
+import java.util.Locale
+
+/**
+ * How a custom entry reaches its endpoint: the wire protocol (an installed adapter id), fixed
+ * request headers, and a header valued with one id per model session. Catalogue providers declare
+ * these in their preset row instead, so only a custom entry may leave the defaults.
+ */
+data class ModelEndpoint(val protocol: String = DEFAULT_PROTOCOL, val headers: Map<String, String> = emptyMap(),
+                         val sessionHeader: String = "") {
+    init {
+        require(protocolName.matches(protocol)) { "模型接口协议无效" }
+        require(headers.size <= MAX_HEADERS) { "自定义请求头过多" }
+        for ((name, value) in headers) {
+            require(validHeaderName(name)) { "自定义请求头名称无效或由程序管理：$name" }
+            require(headerValue.matches(value)) { "自定义请求头的值无效：$name" }
+        }
+        require(headers.keys.map { it.lowercase(Locale.ROOT) }.distinct().size == headers.size) { "自定义请求头重复" }
+        require(sessionHeader.isEmpty() || validHeaderName(sessionHeader) &&
+            headers.keys.none { it.equals(sessionHeader, ignoreCase = true) }) { "会话请求头名称无效或与自定义请求头重复" }
+    }
+
+    val isDefault: Boolean get() = protocol == DEFAULT_PROTOCOL && headers.isEmpty() && sessionHeader.isEmpty()
+
+    // A header value may be a credential, so it is never rendered.
+    override fun toString() = "ModelEndpoint(protocol=$protocol)"
+
+    companion object {
+        const val DEFAULT_PROTOCOL = "completions"
+        const val MAX_HEADERS = 16
+        internal val KEYS = setOf("protocol", "headers", "sessionHeader")
+        private val protocolName = Regex("[a-z][a-z0-9-]{0,31}")
+        private val headerName = Regex("[A-Za-z][A-Za-z0-9_-]{0,63}")
+        private val headerValue = Regex("[\\x20-\\x7E]{1,2048}")
+        // The transport owns credentials, framing and connection handling.
+        private val reserved = setOf("authorization", "proxy-authorization", "host", "content-length", "content-type",
+            "transfer-encoding", "connection", "keep-alive", "upgrade", "te", "trailer", "accept-encoding", "expect", "cookie")
+
+        fun validHeaderName(name: String) = headerName.matches(name) && name.lowercase(Locale.ROOT) !in reserved
+
+        internal fun read(json: JSONObject): ModelEndpoint {
+            val headers = if (json.has("headers")) json.getJSONObject("headers").let { raw ->
+                raw.keys().asSequence().toList().associateWith { name ->
+                    raw.get(name) as? String ?: throw IllegalArgumentException("自定义请求头的值需要字符串：$name")
+                }
+            } else emptyMap()
+            return ModelEndpoint(if (json.has("protocol")) json.modelText("protocol") else DEFAULT_PROTOCOL, headers,
+                if (json.has("sessionHeader")) json.modelText("sessionHeader") else "")
+        }
+    }
+}
 
 data class ModelApi(val baseUrl: String = "", val model: String = "", val key: String = "",
-                    val pluginOptions: ModelPluginOptions = ModelPluginOptions()) {
+                    val pluginOptions: ModelPluginOptions = ModelPluginOptions(),
+                    val endpoint: ModelEndpoint = ModelEndpoint()) {
+    // A default endpoint field is left out, so an entry that uses none stays readable by a release
+    // that predates these fields.
     fun toJson() = JSONObject().put("baseUrl", baseUrl).put("model", model).put("key", key).apply {
         pluginOptions.provider?.let { put("pluginOptions", pluginOptions.fieldsFor(it)) }
+        if (endpoint.protocol != ModelEndpoint.DEFAULT_PROTOCOL) put("protocol", endpoint.protocol)
+        if (endpoint.headers.isNotEmpty()) put("headers", JSONObject().apply { endpoint.headers.forEach { (name, value) -> put(name, value) } })
+        if (endpoint.sessionHeader.isNotEmpty()) put("sessionHeader", endpoint.sessionHeader)
     }
     override fun toString() = "ModelApi(model=$model)"
 
     companion object {
         fun read(json: JSONObject, provider: String): ModelApi {
-            require(json.keys().asSequence().all { it in setOf("baseUrl", "model", "key", "pluginOptions") })
+            require(json.keys().asSequence().all { it in setOf("baseUrl", "model", "key", "pluginOptions") || it in ModelEndpoint.KEYS })
             val options = if (json.has("pluginOptions")) ModelPluginOptions(provider, json.getJSONObject("pluginOptions")) else ModelPluginOptions()
-            return ModelApi(json.modelText("baseUrl"), json.modelText("model"), json.modelText("key"), options)
+            return ModelApi(json.modelText("baseUrl"), json.modelText("model"), json.modelText("key"), options, ModelEndpoint.read(json))
                 .also { validateBase(it.baseUrl) }
         }
         fun validateBase(base: String) {
@@ -34,6 +90,7 @@ data class RoleModelProfile(val plugin: String, val apis: Map<String, ModelApi>)
             require(validId(id)) { "模型配置标识无效" }
             val provider = ModelPlugins.profile(id)?.provider?.id
             require(provider == null || api.pluginOptions.provider == null || api.pluginOptions.provider == provider) { "模型配置与插件扩展不匹配：$id" }
+            require(api.endpoint.isDefault || ModelPlugins.custom(id) != null) { "只有自定义接口可以设置协议和请求头：$id" }
         }
     }
 

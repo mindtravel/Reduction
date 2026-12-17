@@ -23,7 +23,7 @@ object ModelProfileResolver {
         require(role in setOf("", "assistant", "orchestrator", "worker")) { "未知模型角色" }
         val installed = ModelPlugins.profile(profile.plugin)
         val api = profile.apis[profile.plugin] ?: ModelApi()
-        val provider = installed?.provider ?: ModelPlugins.custom(profile.plugin)
+        val provider = installed?.provider ?: ModelPlugins.custom(profile.plugin, api.endpoint)
         val model = installed?.model ?: api.model
         val reason = when {
             provider == null -> "not_installed"
@@ -57,8 +57,13 @@ object ModelProfileResolver {
         val draft = JSONObject(raw)
         val plugin = draft.getString("plugin")
         val selected = draft.optJSONObject(plugin)
+        // Only the protocol changes a resolution; headers are checked when the form is saved.
+        val endpoint = runCatching {
+            if (ModelPlugins.custom(plugin) == null) ModelEndpoint()
+            else ModelEndpoint(selected?.optString("protocol").orEmpty().ifBlank { ModelEndpoint.DEFAULT_PROTOCOL })
+        }.getOrDefault(ModelEndpoint())
         val api = ModelApi(selected?.optString("baseUrl").orEmpty(), selected?.optString("model").orEmpty(),
-            selected?.optString("key").orEmpty())
+            selected?.optString("key").orEmpty(), endpoint = endpoint)
         return resolve(RoleModelProfile(plugin, mapOf(plugin to api)), role, paired).toJson().toString()
     }
 }

@@ -72,7 +72,7 @@ class DiagnosticChatGateway(private val delegate: ChatGateway) : ModelSessionGat
         val content = StringBuilder()
         val context = try {
             request.cancellation.ensureActive()
-            val adapter = adapterIdentity(((delegate as? RoutingChatGateway)?.gatewayFor(request.modelPlugin) ?: delegate).javaClass)
+            val adapter = adapterIdentity(((delegate as? RoutingChatGateway)?.gatewayFor(request.modelPlugin, request.endpoint) ?: delegate).javaClass)
             val preparedContext = parent.child("model", JSONObject(identity.toString())
                 .put("providerVersion", "unknown").put("versionStatus", "not_observed")
                 .put("adapterVersion", adapter.getString("version")).put("adapterVersionScope", adapter.getString("scope"))

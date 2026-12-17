@@ -169,7 +169,8 @@ class WorkspaceRoleModels(
                 diagnostics.register(api?.key.orEmpty(), context)
                 val request = ChatRequest(api?.key.orEmpty(), selected.model(), emptyList(), emptyList(), modelPlugin = selected.plugin,
                     apiBase = api?.baseUrl.orEmpty(), toolLifetime = ToolLifetime.Run(),
-                    pluginOptions = api?.pluginOptions ?: ModelPluginOptions(), diagnostic = context)
+                    pluginOptions = api?.pluginOptions ?: ModelPluginOptions(),
+                    endpoint = api?.endpoint ?: com.mindtravel.reduction.runtime.api.settings.ModelEndpoint(), diagnostic = context)
                 gateway.openModelSession(request)
             }
             wrap(model, context)

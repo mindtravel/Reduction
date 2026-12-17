@@ -233,7 +233,8 @@ class AppCore private constructor(private val context: Context) {
         routingGateway.openModelSession(com.mindtravel.reduction.runtime.model.ChatRequest(
             apiKey = cfg.assistantApi?.key.orEmpty(), model = cfg.assistantModel, messages = emptyList(), tools = emptyList(),
             modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
-            pluginOptions = cfg.assistantApi?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions()))
+            pluginOptions = cfg.assistantApi?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions(),
+            endpoint = cfg.assistantApi?.endpoint ?: com.mindtravel.reduction.runtime.api.settings.ModelEndpoint()))
     }
     val cardJobs = com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs(cardSessions, settingsRepository::load) { id, result -> ui.onCardJobDone(id, result) }
 

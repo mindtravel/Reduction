@@ -100,11 +100,14 @@ object ModelPlugins {
     fun profile(id: String): Profile? = catalog.profiles[id]
 
     /**
-     * Any address the catalogue does not name is a custom OpenAI-compatible endpoint: the role's
-     * saved address, key and model are enough. Keys are optional unless the endpoint is OpenAI's own.
+     * Any id the catalogue does not name is a custom endpoint: the role's saved address, key and
+     * model are enough, and its saved [endpoint] picks the adapter and session header a catalogue
+     * row would declare. Keys are optional unless the endpoint is OpenAI's own.
      */
-    fun custom(id: String): Provider? = if (id.isNotBlank() && profile(id) == null && provider(id) == null)
-        Provider(id, adapter = "completions", credential = Credential.OPENAI_HOST) else null
+    fun custom(id: String, endpoint: ModelEndpoint = ModelEndpoint()): Provider? =
+        if (id.isNotBlank() && profile(id) == null && provider(id) == null)
+            Provider(id, adapter = endpoint.protocol, credential = Credential.OPENAI_HOST,
+                sessionHeader = endpoint.sessionHeader) else null
 
     fun hostedModels(provider: String): Map<String, String> = catalog.profiles.values
         .filter { it.provider.id == provider && it.model != null }

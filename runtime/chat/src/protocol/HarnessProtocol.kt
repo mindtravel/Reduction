@@ -58,7 +58,8 @@ object HarnessProtocol {
         }
         val request = ChatRequest(api?.key.orEmpty(), profile.model(), messages, if (choice == "none") emptyList() else tools,
             modelPlugin = profile.plugin, apiBase = api?.baseUrl.orEmpty(), cancellation = cancellation,
-            requireTool = choice == "required", pluginOptions = ModelPluginOptions(provider, defaults))
+            requireTool = choice == "required", pluginOptions = ModelPluginOptions(provider, defaults),
+            endpoint = api?.endpoint ?: com.mindtravel.reduction.runtime.api.settings.ModelEndpoint())
         return gateway.openModelSession(request).use { session ->
             for ((i, msg) in messages.withIndex()) {
                 if (!rows[i].has("continuation")) continue

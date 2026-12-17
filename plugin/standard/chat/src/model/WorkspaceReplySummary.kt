@@ -21,7 +21,8 @@ fun summarizeWorkspaceReply(model: ChatGateway, settings: AppSettings, request: 
     val text = StringBuilder()
     model.stream(ChatRequest(settings.assistantApi?.key.orEmpty(), settings.assistantModel, messages,
         emptyList(), modelPlugin = settings.assistantProfile, apiBase = settings.assistantApi?.baseUrl.orEmpty(),
-        pluginOptions = settings.assistantApi?.pluginOptions ?: ModelPluginOptions(), diagnostic = diagnostic, cancellation = cancellation,
+        pluginOptions = settings.assistantApi?.pluginOptions ?: ModelPluginOptions(),
+        endpoint = settings.assistantApi?.endpoint ?: com.mindtravel.reduction.runtime.api.settings.ModelEndpoint(), diagnostic = diagnostic, cancellation = cancellation,
         diagnosticSources = DiagnosticMaterials.snapshot(messages, "orchestrator_delivery_summary_assembly",
             diagnostic?.businessRefs?.optString("deliveryId")?.takeIf(String::isNotBlank) ?: "assistant/orchestrator-summary"))) {
         when (it) {
