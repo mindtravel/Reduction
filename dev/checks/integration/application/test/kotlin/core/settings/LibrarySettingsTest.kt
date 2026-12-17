@@ -424,9 +424,11 @@ class LibrarySettingsTest {
         assertNotEquals(encrypted, currentEncrypted)
         assertFalse(currentDevice.has("pcProject"))
         val retiredOpenCode = setOf("opencodeSessionId", "opencodeEnabled", "opencodeWriteEnabled")
-        assertEquals(legacy.keySet() - "pcProject" - "roleModels" - retiredOpenCode, currentDevice.keySet())
+        val addedSince151 = setOf("summaryBeforeCut", "summaryFolder")
+        assertEquals(legacy.keySet() - "pcProject" - "roleModels" - retiredOpenCode + addedSince151, currentDevice.keySet())
         val expectedDevice = JSONObject(legacy.toString()).apply {
             remove("pcProject"); remove("roleModels"); retiredOpenCode.forEach(::remove)
+            put("summaryBeforeCut", true); put("summaryFolder", "助手记忆")
         }
         assertTrue(expectedDevice.similar(currentDevice))
         assertEquals(encrypted, reopenedStore.transaction { meta("settings.migration.device-models.v1") })
@@ -468,7 +470,8 @@ class LibrarySettingsTest {
         put("opencodeSessionId", "ses_retired_151")
         put("opencodeEnabled", true)
         put("opencodeWriteEnabled", true)
-        listOf("assistantName", "wakePhrase", "voice", "autoSpeak", "promptLibrary").forEach(::remove)
+        listOf("assistantName", "wakePhrase", "voice", "autoSpeak", "promptLibrary",
+            "summaryBeforeCut", "summaryFolder").forEach(::remove)
         val roles = getJSONObject("roleModels")
         for (name in listOf("assistant", "orchestrator", "worker")) {
             val role = roles.getJSONObject(name)
