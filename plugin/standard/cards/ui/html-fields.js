@@ -189,7 +189,9 @@ export function htmlFields(source, commit, undo, tables) {
         const shell = cleanElement(element.cloneNode(false));
         for (const name of [...(shell.classList ?? [])]) if (/^(card|reduction)-/.test(name)) shell.classList.remove(name);
         if (shell.classList?.length === 0) shell.removeAttribute('class');
-        return new Map([...shell.attributes].map(attribute => [attribute.name, attribute.value]));
+        // Selection and accessibility state is the editor's, not the author's.
+        return new Map([...shell.attributes].filter(attribute => !/^(aria-|role$|draggable$)/.test(attribute.name))
+          .map(attribute => [attribute.name, attribute.value]));
       }
       function rememberScreen() {
         const shown = new Set();
@@ -220,11 +222,13 @@ export function htmlFields(source, commit, undo, tables) {
         const follow = (anchor, out) => {
           for (const node of followers.get(anchor) ?? []) { out.push(node); placed.add(node); }
         };
-        function children(screenParent, sourceParent) {
+        // `wrapper`: a layer the program put around authored content; only authored elements inside it count.
+        function children(screenParent, sourceParent, wrapper = false) {
           const out = [];
           if (sourceParent) follow(sourceParent, out);
           for (const node of screenParent.childNodes) {
-            if (node.nodeType === 3) { if (node.data) out.push(doc.createTextNode(node.data)); continue; }
+            if (node.nodeType === 3) { if (node.data && !wrapper) out.push(doc.createTextNode(node.data)); continue; }
+            if (node.nodeType === 8) { if (!wrapper) out.push(doc.createComment(node.data)); continue; }
             if (node.nodeType !== 1 || node.matches(RUNTIME)) continue;
             if (node.hasAttribute('data-reduction-field')) { out.push(...children(node, null)); continue; }
             const id = node.getAttribute(SOURCE_ID);
@@ -232,8 +236,8 @@ export function htmlFields(source, commit, undo, tables) {
             if (source && (claimed.has(source) || source.localName !== node.localName)) source = null;
             if (!source) {
               if (node.matches(ADDED_UI)) continue;
-              if (addedAtBind.has(node) || WRAPPERS.some(name => node.classList.contains(name))) {
-                out.push(...children(node, null));
+              if (addedAtBind.has(node) || WRAPPERS.some(name => node.classList.contains(name)) || wrapper) {
+                if (node.querySelector('[' + SOURCE_ID + ']')) out.push(...children(node, null, true));
                 continue;
               }
               source = doc.createElement(node.localName);

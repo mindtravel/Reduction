@@ -153,6 +153,34 @@ const scenarios = {
     assert.ok(text.includes(SCRIPT) && text.includes('<!--note-->'), 'deleting a paragraph does not delete what followed it unseen: ' + text);
     await page.close();
   },
+  async 'what the program puts on screen is not saved'() {
+    const table = '<table id="t"><tbody><tr><td>格一</td><td>格二</td></tr></tbody></table>';
+    const {page} = await openCard(card.replace('<p id="c">', table + '<p id="c">'));
+    const before = await inFrame(page, () => {
+      const doc = window.__frame.contentDocument;
+      // Everything on screen without an authored identity was put there by the program.
+      const added = [...doc.body.querySelectorAll('*')].filter(node => !node.hasAttribute('data-reduction-source-id') &&
+        !node.querySelector('[data-reduction-source-id]') && !node.closest('[data-reduction-field]') && !node.matches('[data-reduction-field]'));
+      for (const node of added) if (!node.children.length) node.textContent = '程序提示';
+      doc.getElementById('t')?.setAttribute('aria-label', '表格选区');
+      (doc.querySelector('table') ?? doc.body).setAttribute('aria-label', '表格选区');
+      doc.body.insertBefore(doc.createComment('later'), doc.querySelectorAll('p')[2]);
+      const p = doc.querySelector('p');
+      const w = doc.createTreeWalker(p, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) if (t.data) break;
+      const range = doc.createRange(); range.setStart(t, t.data.length); range.collapse(true);
+      doc.getSelection().removeAllRanges(); doc.getSelection().addRange(range); doc.body.focus();
+      return added.length;
+    });
+    await page.keyboard.type('改');
+    await settle(page, () => window.__cards['主卡'].text.includes('甲乙丙改'));
+    const text = await saved(page);
+    assert.ok(before > 0, 'the editor did add its own elements to the screen');
+    assert.ok(!text.includes('程序提示'), 'text the program shows is not saved: ' + text);
+    assert.ok(!text.includes('aria-label'), 'selection state is not saved: ' + text);
+    assert.ok(text.includes('<!--later-->'), 'a comment that arrived on screen later is kept: ' + text);
+    assert.ok(/<table id="t"><tbody><tr><td>格一<\/td><td>格二<\/td><\/tr><\/tbody><\/table>/.test(text), 'the table is saved as authored: ' + text);
+    await page.close();
+  },
   async 'opening without editing saves nothing'() {
     const {page} = await openCard(card);
     await page.waitForTimeout(1500);
