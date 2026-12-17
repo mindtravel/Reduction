@@ -32,6 +32,8 @@ class ComputerGateway(
     private val exchange: SealedPersonalExchange,
     private val phoneIdentity: () -> String,
 ) : PcGateway {
+    internal var now: () -> Long = System::currentTimeMillis
+    @Volatile private var directRetryAt = 0L
     override val requiresPairedHostKey: Boolean get() = ssh.requiresPairedHostKey
 
     fun profile(legacy: PcProfile): PcProfile =
@@ -73,12 +75,14 @@ class ComputerGateway(
             check(pairedLibrary() != null) { "请先扫码连接电脑" }
             return
         }
+        if (!direct(profile)) return
         try {
             ssh.connect(profile, cancellation)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             cancellation.ensureActive()
             if (pairedLibrary() == null) throw error
+            directLost()
         }
     }
 
@@ -92,17 +96,29 @@ class ComputerGateway(
 
     override fun sendToPinnedHost(profile: PcProfile, hostKey: String, command: String, input: ByteArray,
                                   cancellation: CancelSignal?): String {
-        if (profile != PROFILE) {
+        if (direct(profile)) {
             try {
                 return ssh.sendToPinnedHost(profile, hostKey, command, input, cancellation)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 cancellation?.ensureActive()
                 if ((error !is PcTransportException && error !is PcCommandFailed) || pairedLibrary() == null) throw error
+                if (error is PcTransportException) directLost()
             }
         }
         return relayCommand(command, input, cancellation)
     }
+
+    /**
+     * Whether to try the direct host first. After it could not be reached, a paired phone goes straight
+     * to the relay for a while: otherwise every request pays for a connection that is known to fail.
+     */
+    private fun direct(profile: PcProfile): Boolean {
+        if (profile == PROFILE) return false
+        return pairedLibrary() == null || ssh.isConnectedTo(profile) || now() >= directRetryAt
+    }
+
+    private fun directLost() { directRetryAt = now() + DIRECT_RETRY }
 
     private fun relayCommand(command: String, input: ByteArray, cancellation: CancelSignal?): String {
         val url = command.substringAfterLast(' ')
@@ -115,18 +131,25 @@ class ComputerGateway(
 
     override fun executePinned(profile: PcProfile, hostKey: String, command: String, input: ByteArray,
                                cancellation: CancelSignal?): PcCommandResult {
-        if (profile != PROFILE) {
+        if (direct(profile)) {
             try {
-                return ssh.executePinned(profile, hostKey, command, input, cancellation)
+                val direct = ssh.executePinned(profile, hostKey, command, input, cancellation)
+                // The direct host answered but its command failed, as when the computer behind it is gone:
+                // the relay may still reach the computer.
+                if (direct.exitCode == 0 || pairedLibrary() == null || !relayed(command)) return direct
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 cancellation?.ensureActive()
                 if (error !is PcTransportException || pairedLibrary() == null) throw error
+                directLost()
             }
         }
         if (command.contains(PhoneUpdateRoutes.MANIFEST)) return relayManifest(cancellation)
         return PcCommandResult(0, sendToPinnedHost(profile, hostKey, command, input, cancellation), "")
     }
+
+    private fun relayed(command: String): Boolean = command.contains(PhoneUpdateRoutes.MANIFEST) ||
+        PhoneBackendEndpoint.relayAction(command.substringAfterLast(' ')) != null
 
     private fun relayManifest(cancellation: CancelSignal?): PcCommandResult {
         val raw = try {
@@ -150,13 +173,15 @@ class ComputerGateway(
 
     override fun receivePinned(profile: PcProfile, hostKey: String, command: String, destination: File,
                                append: Boolean, cancellation: CancelSignal?): PcCommandResult {
-        if (profile != PROFILE) {
+        if (direct(profile)) {
             try {
-                return ssh.receivePinned(profile, hostKey, command, destination, append, cancellation)
+                val direct = ssh.receivePinned(profile, hostKey, command, destination, append, cancellation)
+                if (direct.exitCode == 0 || pairedLibrary() == null) return direct
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 cancellation?.ensureActive()
                 if (error !is PcTransportException || pairedLibrary() == null) throw error
+                directLost()
             }
         }
         return relayDownload(command, destination, append, cancellation)
@@ -238,6 +263,7 @@ class ComputerGateway(
 
     companion object {
         val PROFILE = PcProfile("", 443, "reduction-sync")
+        private const val DIRECT_RETRY = 60_000L
         private const val CHUNK_SIZE = 512 * 1024L
     }
 }
