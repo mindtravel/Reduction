@@ -357,6 +357,24 @@ internal class DesktopMcp(
         if (item.has("idempotent")) item.getBoolean("idempotent") else null
     private fun emptySchema() = JSONObject().put("type", "object").put("properties", JSONObject())
     private fun mayCommit(item: JSONObject): Boolean = item.optBoolean("mayCommit", false)
+    /**
+     * The manifest may name the parameters the model is told about (`params`: name to description). The
+     * service's other parameters keep their defaults and are not sent to the model; required ones always stay.
+     * An empty description drops the service's own text for that parameter.
+     */
+    private fun offered(item: JSONObject, schema: JSONObject): JSONObject {
+        val params = item.optJSONObject("params") ?: return schema
+        val properties = schema.optJSONObject("properties") ?: return schema
+        val required = schema.optJSONArray("required")?.let { list -> (0 until list.length()).map(list::optString) }.orEmpty()
+        val kept = JSONObject()
+        for (name in properties.keySet().sorted()) {
+            if (!params.has(name) && name !in required) continue
+            val entry = JSONObject(properties.get(name).toString())
+            if (params.has(name)) params.optString(name).trim().let { if (it.isEmpty()) entry.remove("description") else entry.put("description", it) }
+            kept.put(name, entry)
+        }
+        return JSONObject(schema.toString()).put("properties", kept)
+    }
     private fun schemaFor(plugin: JSONObject, item: JSONObject, schema: JSONObject, risk: CapabilityRisk): JSONObject {
         val scope = plugin.optJSONObject("mcpServer")?.optString("consentScope")?.trim().orEmpty()
         if (!mayCommit(item) && (scope.isEmpty() || risk == CapabilityRisk.READ)) return schema
@@ -436,7 +454,7 @@ internal class DesktopMcp(
                 val name = names.getString(index)
                 val item = methods.getJSONObject(name)
                 val declaration = declared(server, item.getString("method"), item, serviceTools)
-                val schema = schemaFor(plugin, item, serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema(), declaration.risk)
+                val schema = schemaFor(plugin, item, offered(item, serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema()), declaration.risk)
                 guard(tool(server, name, item, schema, declaration, signal, interactive, task, name == carrier) { permits(name) })
             }
         }

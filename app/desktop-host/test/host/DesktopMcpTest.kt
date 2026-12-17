@@ -178,7 +178,8 @@ class DesktopMcpTest {
 
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
-                        approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null, yieldsToUser: Boolean = false, timeouts: JSONObject? = null): FakeMcp {
+                        approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null, yieldsToUser: Boolean = false, timeouts: JSONObject? = null,
+                        richParams: JSONObject? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -202,7 +203,7 @@ const tools = [
   {name:'delete_note', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{destructiveHint:true}},
   {name:'bare_tool', inputSchema:{type:'object',properties:{note:{type:'string'}}}},
   {name:'slow', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:true}},
-  {name:'rich_tool', inputSchema:{type:'object', additionalProperties:false, properties:{flag:{type:'boolean'}, amount:{type:'number'}, tags:{type:'array', items:{type:'string'}}, target:{type:'object', additionalProperties:false, properties:{name:{type:'string'}, count:{type:'integer'}}, required:['name']}, mode:{type:'string', enum:['one','two']}}, required:['flag','amount','tags','target','mode']}, annotations:{readOnlyHint:true, idempotentHint:true}}
+  {name:'rich_tool', inputSchema:{type:'object', additionalProperties:false, properties:{flag:{type:'boolean'}, amount:{type:'number'}, tags:{type:'array', items:{type:'string'}}, target:{type:'object', additionalProperties:false, properties:{name:{type:'string'}, count:{type:'integer'}}, required:['name']}, mode:{type:'string', enum:['one','two']}, hint:{type:'string', description:'service words'}, extra:{type:'string', description:'rarely used'}}, required:['flag','amount','tags','target','mode']}, annotations:{readOnlyHint:true, idempotentHint:true}}
 ];
 function record(value) { appendFileSync(log, JSON.stringify(value) + '\n'); }
 function write(value) { process.stdout.write(JSON.stringify(value) + '\n'); }
@@ -286,7 +287,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
                 .put("bare_tool", tool("bare_tool", "bare_tool", "没有声明"))
                 .put("read_override", tool("read_override", "write_note", "清单覆盖为只读", "read", true))
                 .put("slow_tool", tool("slow_tool", "slow", "不会回应"))
-                .put("rich_tool", tool("rich_tool", "rich_tool", "完整参数", "read", true)))
+                .put("rich_tool", tool("rich_tool", "rich_tool", "完整参数", "read", true).apply { if (richParams != null) put("params", richParams) }))
             .put("mcpServer", JSONObject()
                 .put("methods", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool").put("slow").put("rich_tool"))
                 .put("defaults", JSONObject())
@@ -318,7 +319,8 @@ if (process.argv.includes('--session')) session(); else oneShot();
               "tags":{"type":"array","items":{"type":"string"}},
               "target":{"type":"object","additionalProperties":false,
                 "properties":{"name":{"type":"string"},"count":{"type":"integer"}},"required":["name"]},
-              "mode":{"type":"string","enum":["one","two"]}},
+              "mode":{"type":"string","enum":["one","two"]},
+              "hint":{"type":"string","description":"service words"},"extra":{"type":"string","description":"rarely used"}},
              "required":["flag","amount","tags","target","mode"]}
         """.trim())
         val declared = rich.spec.toJson().getJSONObject("function").getJSONObject("parameters")
@@ -642,6 +644,22 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals(queries, fake.log().count { it.optString("kind") == "query" })
         println("MCP_COMMIT_TRACE commitRejected T02=Confirm T06=Denied")
         mcp.closeTask(signal)
+    }
+
+    @Test fun theManifestChoosesWhichParametersTheModelIsToldAbout() {
+        val fake = fakeMcp(richParams = JSONObject().put("flag", "开关").put("hint", ""))
+        val signal = CancelSignal()
+        val rich = fake.desktop.tools(signal, true, { it }, { true }).single { it.spec.name == "rich_tool" }
+        val properties = rich.spec.toJson().getJSONObject("function").getJSONObject("parameters").getJSONObject("properties")
+        assertEquals("named parameters and required ones stay, the rest is not sent",
+            setOf("flag", "amount", "tags", "target", "mode", "hint"), properties.keySet())
+        assertEquals("开关", properties.getJSONObject("flag").getString("description"))
+        assertFalse("an empty description drops the service's own words", properties.getJSONObject("hint").has("description"))
+        val valid = """"flag":true,"amount":1,"tags":[],"target":{"name":"a"},"mode":"one""""
+        assertTrue(rich.execute("{$valid,\"hint\":\"h\"}").isNotEmpty())
+        assertTrue("a parameter the model was not told about is refused by name",
+            assertThrows(Exception::class.java) { rich.execute("{$valid,\"extra\":\"x\"}") }.message.orEmpty().contains("extra"))
+        fake.desktop.closeTask(signal)
     }
 
     @Test fun mcpConfirmationAppearsInPendingListAndFirstAnswerWins() {
