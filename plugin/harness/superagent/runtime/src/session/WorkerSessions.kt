@@ -53,6 +53,10 @@ interface NativeSessionsHost {
     /** Receives actual input/response/tool observations; credentials never enter these values. */
     fun observe(info: SessionInfo, type: String, data: JSONObject) {}
     fun modelRequest(info: SessionInfo, input: ModelInput) {}
+    /** Runs the summary model for this session; null keeps the plain recent-turns cut. */
+    fun summaryModel(info: SessionInfo): SummaryModel? = null
+    /** User-visible card storage for session summaries; null keeps summaries out of the card library. */
+    fun summaryCards(info: SessionInfo): SummaryCardStore? = null
 }
 
 data class SessionToolIntent(val executionId: String, val requestId: String, val call: ToolCall)
