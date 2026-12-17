@@ -2,6 +2,7 @@ package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -35,7 +36,14 @@ class ShellPreparationTest {
                 when (id) {
                     "start" -> assertEquals("completed", view.getString("status"))
                     "stop" -> assertEquals("SJ12", "cancelled", view.getString("status"))
-                    "fail" -> assertEquals("SJ13", "permission", view.getJSONObject("result").getString("error"))
+                    "fail" -> {
+                        val result = view.getJSONObject("result")
+                        assertEquals("SJ13", "permission", result.getString("error"))
+                        val text = result.getString("output")
+                        assertTrue(text, text.startsWith(ModelText.text("runtime/tool/failure/prefix")))
+                        assertTrue(text, text.contains("revoked"))
+                        assertTrue(text, text.contains("没有执行"))
+                    }
                 }
             }
             assertTrue(queue.isEmpty())

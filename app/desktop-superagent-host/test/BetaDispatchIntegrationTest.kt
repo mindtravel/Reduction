@@ -1788,7 +1788,7 @@ class BetaDispatchIntegrationTest {
             }
             assertEquals(2, reportCalls)
             assertTrue(history.any { it.optString("role") == "tool" &&
-                it.optString("content").startsWith("工具 orchestrator_report 的参数不符合声明：") })
+                it.optString("content").startsWith("工具执行失败：") && it.optString("content").contains("summary") && it.optString("content").contains("没有执行") })
             assertEquals("completed", JSONObject(runtime.inbox.state(workerSessionId(ticket.id), "turn-status")!!).getString("state"))
         }
     }

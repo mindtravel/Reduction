@@ -198,6 +198,8 @@ class BetaHarnessToolsTest {
         val master = betaHarnessTools(session(SessionRole.orchestrator), RecordingTools(upstream))
         val missing = master.execute(ToolCall("reply", SubmitReplyTool.NAME, "{}"), "reply", "turn")
         assertFalse(missing.succeeded)
+        assertTrue(missing.text, missing.text.startsWith(ModelText.text("runtime/tool/failure/prefix")))
+        assertTrue(missing.text, missing.text.contains("没有执行"))
         assertTrue(missing.text.contains(SubmitReplyTool.NAME))
         val empty = master.execute(ToolCall("empty", SubmitReplyTool.NAME,
             JSONObject().put(StructuredReply.SUMMARY, " ").put(StructuredReply.SPOKEN, "口播").toString()), "empty", "turn")

@@ -2,6 +2,9 @@ package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.model.ToolFailureCause
+import com.mindtravel.reduction.runtime.api.model.ToolFailureEffect
+import com.mindtravel.reduction.runtime.api.model.ToolFailures
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerJob
@@ -35,7 +38,8 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
             }
             HarnessToolResult(answer,true)
         } catch (error: ToolProblem) {
-            HarnessToolResult(error.message.orEmpty(),false,error.code)
+            val schema = ToolFailures.schemaOf(WorkspaceToolPolicy.JOB_TOOLS.firstOrNull { it.name == call.name })
+            HarnessToolResult(ToolFailures.textFor(error, call.name, schema),false,error.code)
         }
     }
 
@@ -44,6 +48,8 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
         val owner: String,
         val assignment: String?,
         val label: String,
+        val tool: String,
+        val schema: JSONObject?,
         val authorize: () -> Unit,
         val notify: (JSONObject) -> CompletionStage<Unit>,
         val trace: (String, JSONObject) -> Unit
@@ -70,11 +76,13 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
         turn: CancelSignal, authorize: () -> Unit, record: (HarnessToolResult) -> Unit,
         notify: (JSONObject) -> CompletionStage<Unit>,
         trace: (String, JSONObject) -> Unit = { _, _ -> },
+        tool: String = "shell",
+        schema: JSONObject? = null,
         run: (CancelSignal, () -> Unit) -> HarnessToolResult
     ): HarnessToolResult {
         turn.ensureActive()
         authorize()
-        val job = Job(id, owner, assignment, label, authorize, notify, trace)
+        val job = Job(id, owner, assignment, label, tool, schema, authorize, notify, trace)
         synchronized(monitor) {
             check(!closed && owner !in releasedOwners) { "Shell jobs are shutting down for this session" }
             check(jobs.putIfAbsent(id, job) == null) { "Shell job was already dispatched" }
@@ -86,7 +94,8 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
             try {
                 io.execute { runJob(job, run) }
             } catch (failure: RuntimeException) {
-                finish(job, HarnessToolResult("Shell executor is unavailable", false, "executor_unavailable"))
+                finish(job, HarnessToolResult(ToolFailures.text(tool, ToolFailureCause.Reason("Shell executor is unavailable"),
+                ToolFailureEffect.NOT_EXECUTED, schema), false, "executor_unavailable"))
             }
             // One foreground budget includes queueing, authorization and input preparation.
             // A slow start stays owned by the registry until a terminal receipt arrives.
@@ -120,11 +129,12 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
                 .put("output", result.stdout + result.stderr).put("cancelRequested", true).toString(),
                 false, "cancelled")
         } catch (_: CancellationException) {
-            HarnessToolResult("Shell job stopped", false, "cancelled")
+            HarnessToolResult(ToolFailures.text(job.tool, ToolFailureCause.Reason("Shell job stopped"),
+                ToolFailureEffect.POSSIBLY_PARTIAL, job.schema), false, "cancelled")
         } catch (failure: ToolProblem) {
-            HarnessToolResult(failure.message.orEmpty(), false, failure.code)
+            HarnessToolResult(ToolFailures.textFor(failure, job.tool, job.schema), false, failure.code)
         } catch (failure: Exception) {
-            HarnessToolResult(failure.message.orEmpty(), false, "tool_failure")
+            HarnessToolResult(ToolFailures.textFor(failure, job.tool, job.schema), false, "tool_failure")
         }
         finish(job, outcome)
     }

@@ -4,6 +4,7 @@ import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
@@ -349,6 +350,12 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals("unavailable", refused.code)
         assertTrue("the tool's own reason reaches the model: ${refused.message}",
             refused.message.orEmpty().contains("target window is not in the foreground"))
+        val executed = com.mindtravel.reduction.runtime.tool.registry.ToolRegistry(listOf(rich))
+            .executeWithOutcome("rich_tool", """{"flag":true,"amount":2,"tags":[],"target":{"name":"refused"},"mode":"two"}""")
+        assertEquals("unavailable", executed.errorCode)
+        assertTrue(executed.text, executed.text.startsWith(ModelText.text("runtime/tool/failure/prefix")))
+        assertTrue(executed.text, executed.text.contains("target window is not in the foreground"))
+        assertTrue(executed.text, executed.text.contains("可能已部分执行"))
         val stalled = assertThrows(ToolProblem::class.java) {
             rich.execute("""{"flag":true,"amount":2,"tags":[],"target":{"name":"stalled"},"mode":"two"}""") }
         assertTrue("a timeout is named as one: ${stalled.message}", stalled.message.orEmpty().contains("限定时间"))

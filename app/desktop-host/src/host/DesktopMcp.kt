@@ -756,7 +756,7 @@ internal class DesktopMcp(
                 val detail = json.optString("detail").trim()
                 throw ToolProblem("unavailable", when {
                     detail == "timeout" -> "工具在限定时间内没有返回"
-                    detail.isNotEmpty() -> "工具报告失败：" + detail
+                    detail.isNotEmpty() -> detail
                     else -> "工具没有返回内容"
                 })
             }

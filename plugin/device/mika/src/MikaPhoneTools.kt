@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolFailures
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import java.io.IOException
@@ -79,11 +80,7 @@ class MikaPhoneTools(private val transport: MikaTransport) {
     private fun checkId(id: String) = require(uuid.matches(id)) { "需要 Mika 的小写 UUID" }
 
     private fun call(taskId: String?, receipt: Boolean = false, request: () -> JSONObject): ToolExecution =
-        try {
-            complete(request(), taskId, receipt)
-        } catch (problem: ToolProblem) {
-            failure(problem.code, problem.message ?: "Mika 请求失败", taskId)
-        }
+        complete(request(), taskId, receipt)
 
     private fun complete(response: JSONObject, taskId: String?, receipt: Boolean): ToolExecution {
         val error = response.optJSONObject("error")?.optString("code")?.takeIf(String::isNotBlank)
@@ -122,7 +119,12 @@ class MikaPhoneTools(private val transport: MikaTransport) {
             // The desktop chat registry adds a user-facing summary to every built-in tool.
             args.remove("summary")
             require(args.keySet().all { key -> declaration.parameters.any { it.name == key } }) { "未知的 Mika 参数" }
-            return execute(args)
+            return try {
+                execute(args)
+            } catch (problem: ToolProblem) {
+                ToolExecution(ToolFailures.textFor(problem, declaration.name, ToolFailures.schemaOf(declaration)),
+                    status = ToolExecution.Status.FAILED, errorCode = problem.code)
+            }
         }
     }
 }

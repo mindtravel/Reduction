@@ -14,7 +14,7 @@ import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolAuthority
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 import com.mindtravel.reduction.runtime.tool.ToolCatalog
 import com.mindtravel.reduction.runtime.tool.ToolContext
-import com.mindtravel.reduction.runtime.tool.ToolFailures
+import com.mindtravel.reduction.runtime.api.model.ToolFailures
 import com.mindtravel.reduction.runtime.tool.ToolInvocation
 import com.mindtravel.reduction.runtime.tool.ToolInvocationAborted
 import com.mindtravel.reduction.runtime.tool.ToolProvider
@@ -185,6 +185,7 @@ class ToolRegistry(
         return try {
             val result = if (context != null) observe(name, argumentsJson, trace) { raw -> perform(name, raw, trace) }
                 else perform(name, argumentsJson, trace)
+            if (result.status == ToolExecution.Status.SUCCEEDED) ToolFailures.reset(name)
             trace?.event("tool.returned", JSONObject().put("text",result.text).put("status",result.status.name)
                 .put("errorCode",result.errorCode).put("elapsedNs",System.nanoTime()-started)
                 .put("awaitingNotification",result.awaitingNotification).put("notificationProject",result.notificationProject)
@@ -206,7 +207,9 @@ class ToolRegistry(
             }
             trace?.failure("tool.exception",error)
             trace?.failure("tool.failed",error,JSONObject().put("elapsedNs",System.nanoTime()-started))
-            val failure = ToolFailures.resultFor(error)
+            val failure = ToolExecution(
+                ToolFailures.textFor(error, name, ToolFailures.schemaOf(dispatcher.find(name)?.declaration)),
+                status = ToolExecution.Status.FAILED, errorCode = ToolFailures.codeFor(error))
             trace?.event("tool.returned", JSONObject().put("text",failure.text).put("status",failure.status.name)
                 .put("errorCode",failure.errorCode).put("elapsedNs",System.nanoTime()-started)
                 .put("awaitingNotification",failure.awaitingNotification).put("notificationProject",failure.notificationProject)

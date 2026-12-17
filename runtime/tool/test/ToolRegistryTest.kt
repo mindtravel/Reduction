@@ -8,6 +8,7 @@ import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
@@ -105,7 +106,7 @@ class ToolRegistryTest {
         val result = ToolRegistry(listOf(Echo())).executeWithOutcome("missing", "{}")
         assertEquals(ToolExecution.Status.FAILED, result.status)
         assertEquals("unknown_tool", result.errorCode)
-        assertEquals("未知工具：missing", result.text)
+        assertEquals(ModelText.text("runtime/tool/failure/prefix") + "未知工具：missing。没有执行", result.text)
     }
 
 }

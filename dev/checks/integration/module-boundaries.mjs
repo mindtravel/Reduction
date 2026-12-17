@@ -564,6 +564,45 @@ export function toolNameAuthorizationProblems(report) {
   return issues;
 }
 
+// Every model-visible tool failure text comes from the shared component. Other production
+// code must not assemble the prefix itself or turn a caught ToolProblem into model text.
+export const toolFailureTextOwner = 'runtime/api/src/model/ToolFailures.kt';
+function catchBodies(code, type) {
+  const bodies = [];
+  const pattern = new RegExp('catch\\s*\\(\\s*[A-Za-z_]\\w*\\s*:\\s*' + escaped(type) + '\\s*\\)\\s*\\{', 'g');
+  let match;
+  while ((match = pattern.exec(code))) {
+    const open = match.index + match[0].length - 1;
+    let depth = 0, end = -1;
+    for (let index = open; index < code.length; index++) {
+      if (code[index] === '{') depth++;
+      else if (code[index] === '}' && --depth === 0) { end = index; break; }
+    }
+    if (end > open) bodies.push(code.slice(open + 1, end));
+  }
+  return bodies;
+}
+export function toolFailureTextProblems(report) {
+  const root = portable(fs.realpathSync(report.repository));
+  const issues = [];
+  for (const owner of report.sourceOwners ?? []) {
+    for (const source of owner.sourceFiles ?? []) {
+      const file = portable(path.relative(root, source));
+      if (file === toolFailureTextOwner) continue;
+      const raw = fs.readFileSync(source, 'utf8');
+      if (kotlinCode(raw, true).includes('工具执行失败'))
+        issues.push({file, reason: 'assembles the tool failure prefix directly'});
+      const code = kotlinCode(raw);
+      for (const body of catchBodies(code, 'ToolProblem')) {
+        if (/\bToolFailures\b/.test(body)) continue;
+        if (/\b(?:HarnessToolResult|ToolExecution)\s*\(/.test(body) || /\.message\b/.test(body))
+          issues.push({file, reason: 'builds a model-visible failure after catching ToolProblem'});
+      }
+    }
+  }
+  return issues;
+}
+
 export function verifyReport(report) {
   if(report.schema!==1 || !Array.isArray(report.modules) || !Array.isArray(report.sourceOwners) ||
      !report.sourceOwners.length) fail('BM00','invalid Gradle boundary report or missing compiler source ownership');
@@ -747,9 +786,11 @@ export function verifyReport(report) {
   if (toolNames.length) fail('BM14', toolNames[0].file + ' declares ' + toolNames[0].declaration + ' as a second tool-name authorization list');
   const vendorReferences = codexReferenceProblems(report);
   if (vendorReferences.length) fail('BM15', vendorReferences[0].owner + ' references a Codex identifier in ' + vendorReferences[0].file);
+  const toolFailures = toolFailureTextProblems(report);
+  if (toolFailures.length) fail('BM16', toolFailures[0].file + ' ' + toolFailures[0].reason);
   return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length+applicationClasses.length,
     pluginClasses:classFiles.length,applicationClasses:applicationClasses.length,checkedReferences:references,
-    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12','BM13','BM14','BM15']};
+    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12','BM13','BM14','BM15','BM16']};
 }
 
 export function writeBoundaryDiagnostics(report, directory) {

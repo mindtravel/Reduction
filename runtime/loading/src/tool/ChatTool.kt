@@ -9,7 +9,13 @@ data class CardOperationProof(val record: com.mindtravel.reduction.runtime.api.m
 data class ToolReceipt(val kind: String, val ref: String, val revision: String = "", val cardAction: CardOperationProof? = null,
                        val cardTitle: String? = null, val previousRevision: String? = null)
 
-class ToolProblem(val code: String, message: String) : IllegalStateException(message)
+class ToolProblem(
+    override val code: String,
+    message: String,
+    override val effect: com.mindtravel.reduction.runtime.api.model.ToolFailureEffect =
+        com.mindtravel.reduction.runtime.api.model.ToolFailureEffect.fromCode(code),
+    override val problem: com.mindtravel.reduction.runtime.api.model.ToolFailureCause? = null
+) : IllegalStateException(message), com.mindtravel.reduction.runtime.api.model.ToolFailureProblem
 
 data class ToolExecution(
     val text: String,

@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.tool.registry.Capability
@@ -57,7 +58,8 @@ class CapabilityDispatcherTest {
         val result = dispatcher(capability("known") { ToolExecution("must not run") }).dispatch("known", "{")
         assertEquals(ToolExecution.Status.FAILED, result.status)
         assertEquals("invalid_arguments", result.errorCode)
-        assertTrue(result.text.contains("known"))
+        assertTrue(result.text, result.text.startsWith(ModelText.text("runtime/tool/failure/prefix")))
+        assertTrue(result.text, result.text.contains("没有执行"))
     }
 
     @Test fun anInvalidArgumentBatchIsReportedPerCallForTheModelLoop() {
@@ -70,7 +72,9 @@ class CapabilityDispatcherTest {
         val readable = ToolExecution(invalid.single().failure.message.orEmpty(), status = ToolExecution.Status.FAILED,
             errorCode = "invalid_arguments")
         assertEquals("invalid_arguments", readable.errorCode)
-        assertTrue(readable.text.contains("needs"))
+        assertTrue(readable.text, readable.text.startsWith(ModelText.text("runtime/tool/failure/prefix")))
+        assertTrue(readable.text, readable.text.contains("value"))
+        assertTrue(readable.text, readable.text.contains("没有执行"))
     }
 
     @Test fun aValidArgumentBatchPassesValidation() {
