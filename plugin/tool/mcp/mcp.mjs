@@ -8,7 +8,6 @@ import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {getDefaultEnvironment, StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {contentPictures} from './media.mjs';
-import {programs} from './program.mjs';
 const adapters = new Map();
 async function adapter(name) {
   if (!adapters.has(name)) adapters.set(name, (await import('./adapters/' + name + '.mjs')).default);
@@ -213,29 +212,16 @@ async function list(request, config) {
 }
 async function sessionMain() {
   const cache = new Map(), input = createInterface({input: process.stdin, crlfDelay: Infinity});
-  let queue = Promise.resolve(), asked = 0;
-  // A program asks the host for each tool it uses; the answers come back between the queued requests.
-  const runner = programs(), waiting = new Map();
+  let queue = Promise.resolve();
   input.on('line', line => {
-    let early;
-    try { early = JSON.parse(line); } catch { early = null; }
-    if (early && early.answer !== undefined) { const resolve = waiting.get(early.answer); waiting.delete(early.answer); resolve?.(early); return; }
     queue = queue.then(async () => {
-      let document = early;
-      if (!document) { process.stdout.write(JSON.stringify({ok: false, code: 'invalid_request'}) + '\n'); return; }
+      let document;
+      try { document = JSON.parse(line); } catch { process.stdout.write(JSON.stringify({ok: false, code: 'invalid_request'}) + '\n'); return; }
       const request = document.request || {}, config = document.config || {}, id = document.id;
       const send = (value, code = 0) => process.stdout.write(JSON.stringify({...value, ...(id === undefined ? {} : {id})}) + '\n');
       try {
         if (request.action === 'query') { const result = await queryResult(request, config, cache); send(result.value, result.code); }
         else if (request.action === 'tools') { const result = await listResult(request, config, cache); send(result.value, result.code); }
-        else if (request.action === 'program') {
-          const call = (tool, given) => new Promise(resolve => {
-            const need = ++asked; waiting.set(need, resolve);
-            process.stdout.write(JSON.stringify({need, for: id, tool, arguments: given}) + '\n');
-          });
-          send({ok: true, ...(await runner.run(String(request.owner || ''), String(request.code || ''), call, {timeout: (Number(request.timeout) || 60) * 1000}))});
-        }
-        else if (request.action === 'forget') { runner.drop(String(request.owner || '')); send({ok: true}); }
         else if (request.action === 'close') {
           await closeAll(cache);
           await new Promise(resolve => process.stdout.write(JSON.stringify({id, ok: true}) + '\n', resolve));
