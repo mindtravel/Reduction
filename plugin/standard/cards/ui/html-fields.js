@@ -743,7 +743,19 @@ export function htmlFields(source, commit, undo, tables) {
       bindTextFormat(frame, () => syncSelection());
       bindImagePaste(frame, doc, originals, [...doc.body.querySelectorAll('img,svg')], index => commit(serialize(doc),index));
       bindPictures(frame, doc, () => commit(serialize(doc)), undo);
-      bindPrivacyControls(frame, privacyTargets, () => commit(serialize(doc)));
+      // A privacy group is made on the screen and in the original at once; the two are one authored element.
+      bindPrivacyControls(frame, privacyTargets, () => {
+        for (const node of frame.querySelectorAll('card-private:not([' + SOURCE_ID + '])')) {
+          const inside = [...node.children].find(child => child.hasAttribute(SOURCE_ID));
+          const source = sourcesById.get(inside?.getAttribute(SOURCE_ID))?.parentElement;
+          if (source?.localName !== 'card-private') continue;
+          const nextId = nonce + ':' + nextSourceId++;
+          node.setAttribute(SOURCE_ID, nextId);
+          registerSourceId(source, nextId);
+          baseline.set(nextId, authoredAttributes(node));
+        }
+        commit(serialize(doc));
+      });
       rememberScreen();
       // Runtime controls may have been added by the binders above.
       for (const element of frame.body.querySelectorAll(NONEDITABLE)) {
