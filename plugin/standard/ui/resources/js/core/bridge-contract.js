@@ -6,6 +6,7 @@ export const bridgeMethods = {
     mikaPhoneSettings: ['string', 'string'],
     loadSettings: ['string'],
     saveSettings: ['string', 'string'],
+    settingsGuideBlocked: ['void', 'boolean'],
     modelSettingsConflict: ['string', 'string'],
     loadHistory: ['string'],
     setPointerContext: ['void', 'string'],
@@ -114,7 +115,7 @@ export const desktopOnlyMethods = [
     'agentActivity', 'agentActivityHistory', 'agentActivityDetail',
     'setPointerContext', 'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
     'readCardSource', 'saveCardSource', 'showCardSource', 'revealCardPath',
-    'dataUsage', 'cleanupDataNow', 'openExportsFolder',
+    'dataUsage', 'cleanupDataNow', 'openExportsFolder', 'settingsGuideBlocked',
 ];
 /** Android capabilities with no equivalent desktop action. */
 export const androidOnlyMethods = [

@@ -269,6 +269,36 @@ html.desktop-client #phoneInvitationForm { display:none; }
 }
 .catalog-card:has(+ .catalog-card)::after { opacity:.45; }
 .catalog-card:last-child::after { display:none; }
+
+/* 连接账号：设置页顶部的紧凑横向列表；每行只给状态和一个主操作。 */
+.connect-accounts { flex:none; padding:2px 20px 6px; min-width:0; }
+.connect-accounts[hidden] { display:none; }
+.connect-accounts h2 { margin:0 0 6px; font-size:.9rem; font-weight:700; }
+.connect-account-list { display:flex; gap:8px; overflow-x:auto; padding:0 0 4px; min-width:0; max-width:100%; }
+.connect-account {
+  flex:0 0 auto; display:grid; gap:4px; min-width:200px; max-width:260px; padding:8px 10px;
+  border:var(--field-border-width) var(--field-border-style) var(--field-border);
+  border-radius:6px; background:var(--field-surface); color:var(--text);
+}
+.connect-account[data-located="true"] { outline:2px solid var(--field-focus,currentColor); outline-offset:-2px; }
+.connect-account-main { min-width:0; }
+.connect-account-name { margin:0; font-size:.85rem; line-height:1.35; font-weight:650; overflow-wrap:anywhere; }
+.connect-account-purpose { margin:2px 0 0; color:var(--muted); font-size:.74rem; line-height:1.4; }
+.connect-account-status { margin:4px 0 0; font-size:.75rem; line-height:1.4; }
+.connect-account-actions { display:flex; gap:6px; }
+.connect-account-steps { font-size:.74rem; line-height:1.45; color:var(--muted); }
+.connect-account-steps[hidden] { display:none; }
+.connect-account-steps p { margin:2px 0; }
+.connect-account-steps ol { margin:2px 0 0; padding-left:18px; }
+.connect-command { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:2px; }
+.connect-command code { padding:1px 6px; border-radius:4px; background:var(--panel-2); font-family:ui-monospace,monospace; color:var(--text); }
+.connect-copied { color:var(--muted); font-size:.72rem; }
+.connect-hint {
+  display:block; width:auto; margin:8px 16px 0; padding:8px 12px; text-align:left;
+  border:var(--field-border-width) var(--field-border-style) var(--field-border);
+  border-radius:6px; background:var(--panel); color:var(--text); font:inherit; font-size:.82rem; cursor:pointer;
+}
+.connect-hint.hidden { display:none; }
 .data-usage-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:4px 16px; margin:6px 0 8px; }
 .data-usage-list > div { display:flex; justify-content:space-between; gap:12px; padding:3px 0; border-bottom:1px solid var(--border); }
 .data-usage-list dt { color:var(--muted); }

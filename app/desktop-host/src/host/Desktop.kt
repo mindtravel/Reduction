@@ -237,6 +237,8 @@ class Desktop(
     private val scope = CoroutineScope(SupervisorJob() + main.asCoroutineDispatcher())
 
     private val page: PageLink = PageLink(playingId = { speech.playingId })
+    /** The page says when its Settings form is saving or resolving a conflict. */
+    private val settingsGuideBlocked = java.util.concurrent.atomic.AtomicBoolean(false)
     /** Set by the one open path below; cleanup reads only this flag. */
     private val libraryHealth = LibraryHealth()
     private val dataMaintenance = DataDirectoryMaintenance(data,
@@ -610,7 +612,11 @@ class Desktop(
                 { page.onTasksChanged() },
                 memoTool = MemoTool(memos, page),
                 pendingConfirmations = { toolPlugins.pendingConfirmations() },
-                answerConfirmation = { id, decision -> toolPlugins.answerConfirmation(id, decision) })
+                answerConfirmation = { id, decision -> toolPlugins.answerConfirmation(id, decision) },
+                openSettings = { target ->
+                    if (settingsGuideBlocked.get()) false
+                    else { page.onOpenSettings(target); true }
+                })
         },
         cardsThroughWorkspace = true,
         journal = personalLog,
@@ -951,7 +957,8 @@ class Desktop(
             startupNotice = { startupNotice },
             dataUsage = ::dataUsage,
             cleanupDataNow = ::cleanupDataNow,
-            openExportsFolder = ::openExportsFolder
+            openExportsFolder = ::openExportsFolder,
+            settingsGuideBlocked = { blocked -> settingsGuideBlocked.set(blocked) }
         )
     }
     private val http by lazy {

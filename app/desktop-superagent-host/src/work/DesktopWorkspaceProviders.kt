@@ -168,7 +168,10 @@ fun workspaceToolFactory(
             discoveryEnabled = { allowed("alphaxiv_discover") },
             organizeEnabled = { binding.grants().personal && binding.grants().permitsTool("organize_cards") },
             memoTool = memoTool,
-            memoEnabled = { binding.grants().permitsTool("todo") })
+            memoEnabled = { binding.grants().permitsTool("todo") },
+            settingsGuide = if (binding.main) binding.openSettings?.let { open ->
+                com.mindtravel.reduction.app.desktopsuperagent.host.SettingsGuideTool(open)
+            } else null)
     ) { current -> registerBusiness(current, context.signal, context.binding.task) }
 }
 

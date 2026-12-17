@@ -7,6 +7,13 @@ const general=document.createElement('section');
 general.append(...body.children);
 const devices=general.querySelector('#settingsPc')?.closest('fieldset');
 if (devices) devices.append(...general.querySelectorAll('[data-phone-audio],[data-audio-computer]'));
+const connectAccounts=document.createElement('section');
+connectAccounts.id='connectAccounts';
+connectAccounts.className='connect-accounts';
+connectAccounts.hidden=true;
+connectAccounts.setAttribute('aria-labelledby','connectAccountsTitle');
+connectAccounts.innerHTML=`<h2 id="connectAccountsTitle">连接账号</h2>
+  <div class="connect-account-list" role="list" data-connect-list></div>`;
 const plugins=document.createElement('section');
 const authors=document.createElement('section');
 plugins.innerHTML=`<fieldset class="catalog-switch" aria-label="插件分类">
@@ -69,16 +76,16 @@ plugins.querySelector('.catalog-switch').onchange=event=>{
   for(const group of catalogGroups)group.hidden=selected!=='all' && group.dataset.catalogGroup!==selected;
 };
 plugins.querySelector('[data-phone-plugins]').hidden=desktop;
-const refreshPlugins=bindToolPlugins(plugins,research,desktop);
+const refreshPlugins=bindToolPlugins(plugins,research,desktop,connectAccounts);
 if (!desktop) bindPhoneAudio(general,sheet);
 if (desktop) {
   const syncHarness=()=>{
     if(sheet.classList.contains('hidden'))return;
-    if(!plugins.hidden)refreshPlugins();
+    if(!plugins.hidden||desktop)refreshPlugins();
     else if(!general.hidden)readWorkspaceHarnesses();
   };
   window.addEventListener('reduction-task-harness-changed',()=>{
-    resetHarnessReads();
+    resetHarnessReads(true);
     syncHarness();
   });
   window.addEventListener('focus',syncHarness);
@@ -185,7 +192,7 @@ const pages = cameraDebug ? [general, plugins, cameraDebug, authors] : [general,
 const labels = cameraDebug ? ['常规', '插件', '摄像头调试', '作者'] : ['常规', '插件', '作者'];
 const tabs=document.createElement('nav');
 tabs.className='settings-page-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','设置页面');
-body.before(tabs);body.append(...pages);
+body.before(tabs);tabs.before(connectAccounts);body.append(...pages);
 const buttons=pages.map((page,i)=>{
   const tab=document.createElement('button');
   tab.type='button';tab.id='settings-page-tab-'+i;tab.textContent=labels[i];
@@ -206,7 +213,7 @@ function select(index){
 new MutationObserver(()=>{
   if(sheet.classList.contains('hidden')){resetHarnessReads();return;}
   if(!plugins.hidden)refreshPluginPage();
-  else if(desktop && !general.hidden)readWorkspaceHarnesses();
+  else if(desktop && !general.hidden){refreshPlugins();readWorkspaceHarnesses();}
 }).observe(sheet,{attributes:true,attributeFilter:['class']});
 tabs.onkeydown=event=>{
   const i=buttons.indexOf(event.target);

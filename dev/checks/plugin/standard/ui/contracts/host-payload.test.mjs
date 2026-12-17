@@ -129,6 +129,13 @@ test('saving settings at phone and desktop widths never requests or publishes th
       await page.evaluateOnNewDocument(initial => {
         let saved = initial;
         window.settingsEdits = [];
+        const nativeFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+          if (url.pathname === '/chief/tool-plugins') return Response.json({plugins: []});
+          if (url.pathname === '/task-harness' && init?.method === 'POST') return Response.json({kind: 'selected', active: null, providers: []});
+          return nativeFetch(input, init);
+        };
         window.Android = {
           loadSettings:() => JSON.stringify(saved),
           loadHistory:() => '[]',

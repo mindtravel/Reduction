@@ -40,6 +40,7 @@ try {
     },{desktop,settings:JSON.stringify(previewSettings()),activity:previewTaskActivity()});
     await page.route('**/capture/v2/microphones',r=>r.fulfill({json:{selected:'system',devices:[{id:'system',name:'系统默认'}]}}));
     await page.route('**/tool-plugins',r=>r.fulfill({json:{plugins:[]}}));
+    await page.route('**/task-harness',r=>r.fulfill({json:{providers:[]}}));
     await page.goto(preview.origin,{waitUntil:'networkidle'});
     await page.locator('#splash').waitFor({state:'hidden'});
     await page.click('#settingsBtn');

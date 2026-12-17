@@ -58,7 +58,8 @@ internal class DesktopBridge(
     private val startupNotice: () -> String? = { null },
     private val dataUsage: () -> String = { "" },
     private val cleanupDataNow: () -> String = { "" },
-    private val openExportsFolder: () -> Boolean = { false }
+    private val openExportsFolder: () -> Boolean = { false },
+    private val settingsGuideBlocked: (Boolean) -> Unit = {}
 ) {
     fun handle(exchange: HttpExchange, body: ByteArray) {
         val path = exchange.requestURI.path
@@ -196,6 +197,7 @@ internal class DesktopBridge(
         "dataUsage" -> dataUsage()
         "cleanupDataNow" -> cleanupDataNow()
         "openExportsFolder" -> openExportsFolder()
+        "settingsGuideBlocked" -> { settingsGuideBlocked(args.getBoolean(0)); null }
         // Sound and microphone belong to this machine when it has them; the page asks before using its own.
         "nativeAudio" -> nativeAudio()
         "requestMicPermission" -> page.onMicPermission(true)

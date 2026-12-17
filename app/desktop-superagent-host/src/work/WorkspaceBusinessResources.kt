@@ -14,5 +14,7 @@ class WorkspaceBusinessResources(
     val organizeEnabled: () -> Boolean = { true },
     /** The desk's to-do tool; null means this host keeps no to-dos and workers are not offered `todo`. */
     val memoTool: ChatTool? = null,
-    val memoEnabled: () -> Boolean = { true }
+    val memoEnabled: () -> Boolean = { true },
+    /** The main session's read-only settings guide tool; null keeps workers without it. */
+    val settingsGuide: ChatTool? = null
 )
