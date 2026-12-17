@@ -126,6 +126,9 @@ object ToolArguments {
             "integer" -> item is Number && item.toDouble().isFinite() && item.toString().toBigDecimal().stripTrailingZeros().scale() <= 0
             else -> throw ModelFailure(ModelFailureKind.UNSUPPORTED, "工具参数类型尚不支持：$type")
         }
+        // The first reason found is the deepest one; it is told to the model so one retry can fix the call.
+        var why: String? = null
+        fun no(reason: String): Boolean { if (why == null) why = reason; return false }
         fun check(rule: Any, item: Any?, depth: Int): Boolean {
             if (depth > 128) return false
             if (rule is Boolean) return rule
@@ -141,7 +144,7 @@ object ToolArguments {
                 val type = s.get("type")
                 val matches = if (type is JSONArray) (0 until type.length()).any { typed(type.getString(it), item) }
                     else typed(type as? String ?: return false, item)
-                if (!matches) return false
+                if (!matches) return no("类型应为 $type")
             }
             s.optJSONArray("enum")?.let { choices -> if ((0 until choices.length()).none { same(choices.get(it), item) }) return false }
             if (s.has("const") && !same(s.get("const"), item)) return false
@@ -152,7 +155,7 @@ object ToolArguments {
             if (s.has("not") && check(s.get("not"), item, depth + 1)) return false
             if (item is JSONObject) {
                 if (s.has("minProperties") && item.length() < s.getInt("minProperties") || s.has("maxProperties") && item.length() > s.getInt("maxProperties")) return false
-                s.optJSONArray("required")?.let { required -> for (i in 0 until required.length()) if (!item.has(required.getString(i))) return false }
+                s.optJSONArray("required")?.let { required -> for (i in 0 until required.length()) if (!item.has(required.getString(i))) return no("缺少必填字段 ${required.getString(i)}") }
                 s.optJSONObject("dependentRequired")?.let { dependencies -> dependencies.keys().forEach { key ->
                     if (item.has(key)) { val required = dependencies.getJSONArray(key); for (i in 0 until required.length()) if (!item.has(required.getString(i))) return false }
                 } }
@@ -160,12 +163,12 @@ object ToolArguments {
                 val patterns = s.optJSONObject("patternProperties") ?: JSONObject()
                 for (name in item.keys()) {
                     var matched = properties.has(name)
-                    if (matched && !check(properties.get(name), item.get(name), depth + 1)) return false
+                    if (matched && !check(properties.get(name), item.get(name), depth + 1)) { why = "字段 $name：${why ?: "值不符合声明"}".take(200); return false }
                     for (pattern in patterns.keys()) if (Regex(pattern).containsMatchIn(name)) {
                         matched = true
                         if (!check(patterns.get(pattern), item.get(name), depth + 1)) return false
                     }
-                    if (!matched && s.has("additionalProperties") && !check(s.get("additionalProperties"), item.get(name), depth + 1)) return false
+                    if (!matched && s.has("additionalProperties") && !check(s.get("additionalProperties"), item.get(name), depth + 1)) return no("不认识的字段 $name")
                 }
             }
             if (item is JSONArray) {
@@ -173,7 +176,7 @@ object ToolArguments {
                 val prefix = s.optJSONArray("prefixItems")
                 for (i in 0 until item.length()) {
                     val ruleAt = if (prefix != null && i < prefix.length()) prefix.get(i) else s.opt("items")
-                    if (ruleAt != null && !check(ruleAt, item.get(i), depth + 1)) return false
+                    if (ruleAt != null && !check(ruleAt, item.get(i), depth + 1)) { why = "第 ${i + 1} 项：${why ?: "不符合声明"}".take(200); return false }
                     if (s.optBoolean("uniqueItems")) for (earlier in 0 until i) if (same(item.get(earlier), item.get(i))) return false
                 }
                 if (s.has("contains")) {
@@ -199,6 +202,7 @@ object ToolArguments {
             }
             return true
         }
-        if (!check(schema, value, 0)) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具 $tool 的参数不符合声明")
+        if (!check(schema, value, 0)) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT,
+            "工具 $tool 的参数不符合声明" + (why?.let { "：$it" } ?: ""))
     }
 }

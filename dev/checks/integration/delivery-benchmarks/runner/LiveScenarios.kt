@@ -508,13 +508,12 @@ internal object LiveScenarios {
                 return fail(FailureCategory.BEHAVIOR,
                     "卡片上指着说 / 卡片恢复：卡片正文没有恢复为初始内容", facts)
             }
+            // What the person asked for is the original text back. Whether the worker got there by the
+            // undo operation or by writing the old text again is its choice; the record is kept as a fact.
             val undo = chain.cards.assistantUndoRecord(card.id.value)
             facts.put("undoRecord", undo)
-            if (undo == null || !undo.optBoolean("undone") ||
-                undo.optString("afterRevision") == undo.optString("beforeRevision") ||
-                undo.optString("beforeRevision") != initialRevision) {
-                return fail(FailureCategory.BEHAVIOR,
-                    "卡片上指着说 / 卡片恢复：没有读到先改动再由撤销恢复的记录（$undo）", facts)
+            if (undo == null) {
+                return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 卡片恢复：卡片从头到尾没有被改动过", facts)
             }
         } else if (check.unchanged) {
             if (finalDocument != initialDocument || finalRevision != initialRevision) {

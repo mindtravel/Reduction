@@ -429,12 +429,15 @@ internal class DesktopMcp(
             val names = plugin.getJSONArray("tools")
             val server = id.removePrefix("mcp-")
             val serviceTools = serviceTools(server, signal)
+            // The plugin's usage notes are sent once, on the first tool the model may call, not on every tool.
+            val all = (0 until names.length()).map(names::getString)
+            val carrier = all.firstOrNull(permits) ?: all.firstOrNull()
             (0 until names.length()).map { index ->
                 val name = names.getString(index)
                 val item = methods.getJSONObject(name)
                 val declaration = declared(server, item.getString("method"), item, serviceTools)
                 val schema = schemaFor(plugin, item, serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema(), declaration.risk)
-                guard(tool(server, name, item, schema, declaration, signal, interactive, task) { permits(name) })
+                guard(tool(server, name, item, schema, declaration, signal, interactive, task, name == carrier) { permits(name) })
             }
         }
     fun groups(filter: (JSONObject) -> Boolean = { true }): Set<String> =
@@ -485,10 +488,11 @@ internal class DesktopMcp(
     }
     private fun requiresAccount(server: String): Boolean = server(server)?.optJSONObject("account")?.optString("mode") == "login"
     private fun tool(server: String, name: String, item: JSONObject, schema: JSONObject, declared: DeclaredTool,
-             signal: CancelSignal, interactive: Boolean, task: ToolTask?, allowed: () -> Boolean): ChatTool {
+             signal: CancelSignal, interactive: Boolean, task: ToolTask?, carriesUsage: Boolean = true,
+             allowed: () -> Boolean): ChatTool {
         val method = item.getString("method")
         return object : ChatTool {
-            val usage = catalog.firstOrNull { it.optString("id") == "mcp-$server" }?.optString("usage")?.trim().orEmpty()
+            val usage = if (!carriesUsage) "" else catalog.firstOrNull { it.optString("id") == "mcp-$server" }?.optString("usage")?.trim().orEmpty()
             override val spec = ToolSpec.fromDeclaration(JSONObject().put("type", "function").put("function",
                 JSONObject().put("name", name)
                     .put("description", item.getString("description") + if (usage.isEmpty()) "" else "\n" + usage)
@@ -994,7 +998,7 @@ internal class DesktopMcp(
         const val ACTING_WINDOW_SECONDS = 30L
         const val TAKEN_OVER = "用户按了停止，已停下。等用户再开口后继续，这之前不要用任何办法操作界面。"
         const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
-        const val COMMITS_DESCRIPTION = "这一步会不会发送消息、保存文件、删除内容，或者关闭有未保存内容的窗口？会就填 true，不会就填 false。填 false 执行后也要读回实际结果；如果出现没声明的发送、保存、删除或关闭未保存窗口变化，立刻停下说明。"
+        const val COMMITS_DESCRIPTION = "必填。这一步或这一批里有没有发送、保存、删除，或关闭未保存的窗口？有填 true（会先向用户预告），没有填 false。"
         fun windows(data: File, sandbox: () -> WorkspaceSandbox,
                     approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null,
                     approvalResolved: ((String, String) -> Unit)? = null,

@@ -556,14 +556,13 @@ if (process.argv.includes('--session')) session(); else oneShot();
     }
 
     @Test fun mcpToolUsageAndGenericParameterDescriptionsReachTheModel() {
-        val usage = "使用须知：\n- 插件自己的使用说明，原样附在每个工具说明后面。"
+        val usage = "使用须知：\n- 插件自己的使用说明，只随第一个工具的说明发一次。"
         val fake = fakeMcp(consentScope = "note", mayCommit = true, pluginUsage = usage)
         val mcp = fake.desktop
         val signal = CancelSignal()
         val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
-        for (tool in tools.values) {
-            assertTrue(tool.spec.name + " must carry the plugin usage verbatim", tool.spec.description.endsWith("\n" + usage))
-        }
+        assertEquals("the plugin usage is sent once, not once per tool", 1, tools.values.count { it.spec.description.contains(usage) })
+        assertTrue("the first tool carries the plugin usage verbatim", mcp.tools(signal, true, { it }, { true }).first().spec.description.endsWith("\n" + usage))
         val write = tools.getValue("write_note").spec.toJson().getJSONObject("function").getJSONObject("parameters")
         val note = write.getJSONObject("properties").getJSONObject("note").getString("description")
         assertTrue(note.contains("同意范围"))
@@ -573,7 +572,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals("read tools do not ask for a consent scope", null, read.optJSONObject("properties")?.optJSONObject("note")?.opt("description"))
         val commits = write.getJSONObject("properties").getJSONObject("commits").getString("description")
         assertEquals(DesktopMcp.COMMITS_DESCRIPTION, commits)
-        for (word in listOf("发送", "保存", "删除", "关闭", "读回", "停下")) assertTrue("missing $word in $commits", commits.contains(word))
+        for (word in listOf("发送", "保存", "删除", "关闭")) assertTrue("missing $word in $commits", commits.contains(word))
         for (generic in listOf(DesktopMcp.CONSENT_SCOPE_DESCRIPTION, DesktopMcp.COMMITS_DESCRIPTION)) {
             assertFalse("generic text must not name the plugin: $generic", generic.contains("Cua"))
         }
@@ -600,7 +599,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals("boolean", commits.getString("type"))
         assertTrue(schema.getJSONArray("required").toList().contains("commits"))
         val description = commits.getString("description")
-        for (word in listOf("发送", "保存", "删除", "关闭", "读回", "停下")) assertTrue("missing $word in $description", description.contains(word))
+        for (word in listOf("发送", "保存", "删除", "关闭")) assertTrue("missing $word in $description", description.contains(word))
 
         val queriesBefore = fake.log().count { it.optString("kind") == "query" }
         assertThrows(Exception::class.java) { tool.execute("""{"note":"alpha"}""") }
