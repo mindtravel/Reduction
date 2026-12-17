@@ -1120,6 +1120,7 @@ partial class Pet {
 
   [STAThread] static void Main(string[] args) {
     if (args.Length > 0 && args[0] == "--deliver") { Environment.Exit(WindowInput.Run(args)); return; }
+    if (args.Length > 0 && args[0] == "--allow-front") { Environment.Exit(WindowInput.AllowFront()); return; }
     if (args.Length > 0 && args[0] == "--read") {
       // Looked up by name: the reader needs Windows Runtime references that other builds of this file do not carry.
       var reader = typeof(Pet).GetNestedType("WindowText", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
@@ -1178,6 +1179,24 @@ partial class Pet {
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Each each, IntPtr l);
     [StructLayout(LayoutKind.Sequential)] struct Threads { public int Size, Flags; public IntPtr Active, Focus, Capture, Menu, Move, Caret; public Box CaretBox; }
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref Threads info);
+    [StructLayout(LayoutKind.Sequential)] struct Key { public ushort Code, Scan; public uint Flags, Time; public IntPtr Extra; public uint Pad1, Pad2; }
+    [StructLayout(LayoutKind.Sequential)] struct Sent { public uint Kind; public Key Key; }
+    [DllImport("user32.dll")] static extern uint SendInput(uint count, Sent[] inputs, int size);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
+    /**
+     * Windows refuses to let a background program bring a window forward while the person has
+     * just been typing. A program that sent the last key may, and may pass that on: this sends
+     * Alt with a key that means nothing in between, so no menu opens, then lets any program
+     * bring its window forward until the next input.
+     */
+    public static int AllowFront() {
+      Func<ushort, bool, Sent> key = (code, up) => new Sent { Kind = 1, Key = new Key { Code = code, Flags = up ? 2u : 0u } };
+      var keys = new[] { key(0x12, false), key(0xE8, false), key(0xE8, true), key(0x12, true) };
+      uint sent = SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(Sent)));
+      bool allowed = AllowSetForegroundWindow(-1);
+      Console.WriteLine("{\"allowed\":" + (allowed && sent == keys.Length ? "true" : "false") + "}");
+      return 0;
+    }
     /** Many programs draw in a child window; a message for a place goes to the innermost one there. */
     static IntPtr Under(IntPtr window, int x, int y) {
       IntPtr found = window; long least = long.MaxValue;

@@ -580,6 +580,8 @@ internal class DesktopMcp(
                     return deliver(raw, reply)
                 }
                 if (takenOver) throw ToolProblem("denied", TAKEN_OVER)
+                // A plugin that brings windows forward itself is refused by Windows from the background; the helper lets it.
+                if (server(server)?.optBoolean("raisesWindows") == true) helper(listOf("--allow-front"))
                 actedNs.set(System.nanoTime()); acting.incrementAndGet()
                 var straight = false
                 val reply = try {
