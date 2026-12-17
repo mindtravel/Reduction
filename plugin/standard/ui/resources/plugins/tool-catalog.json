@@ -566,6 +566,14 @@
       "consentScope": "pid",
       "yieldsToUser": true,
       "observeAfter": {"method": "get_window_state", "require": ["pid", "window_id"], "carry": ["pid", "window_id", "session"], "arguments": {"since": "latest"}, "unless": ["observe"], "own": {"run_steps": {"observe": {"include_screenshot": true}}}, "settleMillis": 400},
+      "direct": {"when": {"delivery_mode": "foreground"}, "window": "window_id",
+        "frame": {"window": "window_id", "scale": "frame_scale", "bounds": "window_bounds"},
+        "methods": {
+          "scroll": {"action": "scroll", "pass": ["direction", "amount", "by"], "placed": ["x", "y"], "unless": ["element_token", "target"]},
+          "click": {"action": "click", "placed": ["x", "y"], "unless": ["element_token", "target", "button", "count", "modifier", "action"]},
+          "type_text": {"action": "text", "pass": ["text"], "unless": ["element_token", "target"]},
+          "press_key": {"action": "key", "pass": ["key"], "unless": ["element_token", "target", "modifiers"]}},
+        "batch": {"method": "run_steps", "steps": "steps", "tool": "tool", "arguments": "args", "delay": "delay_ms"}},
       "timeouts": {"run_steps": 180, "run_script": 180},
       "includeStructured": true,
       "launch": {
