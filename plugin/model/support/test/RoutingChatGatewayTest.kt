@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.model.support
 
 import com.mindtravel.reduction.runtime.model.RoutingChatGateway
+import com.mindtravel.reduction.runtime.api.settings.ModelEndpoint
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
@@ -86,7 +87,7 @@ class RoutingChatGatewayTest {
             override fun gateway(provider: String, context: PluginContext): ChatGateway = CompletionsEndpointGateway()
         }
         val gateway = RoutingChatGateway.installed(listOf(plugin))
-        fun observe(selection: String, model: String): Map<String, String> =
+        fun observe(selection: String, model: String, endpoint: ModelEndpoint = ModelEndpoint()): Map<String, String> =
             ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
                 val served = FutureTask {
                     server.accept().use { client ->
@@ -104,7 +105,7 @@ class RoutingChatGatewayTest {
                 }
                 Thread(served, "fixture-generic-endpoint").apply { isDaemon = true }.start()
                 gateway.stream(ChatRequest("fixture-key", model, listOf(ChatMessage(Role.USER, "fixture")), emptyList(),
-                    modelPlugin = selection, apiBase = "http://127.0.0.1:${server.localPort}/v1")) {}
+                    modelPlugin = selection, apiBase = "http://127.0.0.1:${server.localPort}/v1", endpoint = endpoint)) {}
                 served.get(5, TimeUnit.SECONDS)
             }
         val withHeader = ModelPlugins.providers.single { it.sessionHeader.isNotEmpty() }
@@ -114,6 +115,15 @@ class RoutingChatGatewayTest {
         org.junit.Assert.assertTrue(subscription.getValue(withHeader.sessionHeader).matches(Regex("[0-9a-f-]{36}")))
         org.junit.Assert.assertFalse("A provider that asks for no session header gets none",
             observe(withoutHeader.id, withoutHeader.defaultModel).containsKey(withHeader.sessionHeader))
+        // A custom entry declares for itself what a catalogue row would.
+        val plain = observe("ws-custom", "fixture-model")
+        assertEquals("Bearer fixture-key", plain["authorization"])
+        org.junit.Assert.assertFalse(plain.containsKey(withHeader.sessionHeader))
+        val custom = observe("ws-custom", "fixture-model",
+            ModelEndpoint(headers = mapOf("X-Tenant" to "blue"), sessionHeader = "x-fixture-session"))
+        assertEquals("Bearer fixture-key", custom["authorization"])
+        assertEquals("blue", custom["x-tenant"])
+        org.junit.Assert.assertTrue(custom.getValue("x-fixture-session").matches(Regex("[0-9a-f-]{36}")))
     }
 
     @Test fun changingASelectionWithinOneRunFailsBeforeAnotherTransportCall() {

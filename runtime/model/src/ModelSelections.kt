@@ -69,7 +69,8 @@ class ModelSelections(private val plugins: List<ModelPlugin>) : RoleModelSelecto
             require(reasoningEffort==null) { "This hosted adapter does not expose a reasoning-effort option" }
             return RoleModelProfile(profile.id,current.apis)
         }
-        val declared=profile?.provider ?: requireNotNull(ModelPlugins.custom(provider)) {
+        val declared=profile?.provider ?: requireNotNull(ModelPlugins.custom(provider,
+            current.apis[provider]?.endpoint ?: com.mindtravel.reduction.runtime.api.settings.ModelEndpoint())) {
             "Workspace model provider is not installed or has no matching profile: "+provider
         }
         val id=profile?.id ?: declared.id

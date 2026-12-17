@@ -50,6 +50,7 @@
 | `plugin/device/tailscale/.../Plugin` | `TailscalePlugin` |
 | `plugin/model/completions/.../Plugin` | `CompletionsPlugin` |
 | `plugin/model/deepseek/.../Plugin` | `DeepSeekPlugin` |
+| `plugin/model/messages/.../Plugin` | `MessagesPlugin` |
 | `plugin/standard/cards/.../Plugin` | `CardsPlugin` |
 | `plugin/standard/chat/.../Plugin` | `ChatPlugin` |
 | `plugin/standard/settings/.../Plugin` | `SettingsPlugin` |

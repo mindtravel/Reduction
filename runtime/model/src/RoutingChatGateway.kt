@@ -8,6 +8,7 @@ import com.mindtravel.reduction.runtime.api.model.ModelSession
 
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.settings.ModelEndpoint
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 
 /**
@@ -18,13 +19,14 @@ class RoutingChatGateway(gateways: Map<String, ChatGateway>) : ModelSessionGatew
     private val installed = gateways.toMap()
 
     /** The gateway that serves [profile], for diagnostics that record which code handled a request. */
-    fun gatewayFor(profile: String): ChatGateway? = runCatching { ModelPlugins.profile(profile) }.getOrNull()
-        ?.provider?.let { provider -> installed[provider.id] ?: installed[provider.adapter] }
-        ?: ModelPlugins.custom(profile)?.let { provider -> installed[provider.id] ?: installed[provider.adapter] }
+    fun gatewayFor(profile: String, endpoint: ModelEndpoint = ModelEndpoint()): ChatGateway? =
+        runCatching { ModelPlugins.profile(profile) }.getOrNull()
+            ?.provider?.let { provider -> installed[provider.id] ?: installed[provider.adapter] }
+            ?: ModelPlugins.custom(profile, endpoint)?.let { provider -> installed[provider.id] ?: installed[provider.adapter] }
 
     override fun openModelSession(request: ChatRequest): ModelSession {
         val selection = ModelPlugins.profile(request.modelPlugin)
-            ?: ModelPlugins.custom(request.modelPlugin)?.let {
+            ?: ModelPlugins.custom(request.modelPlugin, request.endpoint)?.let {
                 ModelPlugins.Profile(request.modelPlugin, it, null)
             }
             ?: throw ApiException("未知模型插件：" + request.modelPlugin)

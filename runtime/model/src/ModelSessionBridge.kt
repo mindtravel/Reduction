@@ -29,6 +29,9 @@ fun modelBinding(request: ChatRequest): ModelBinding {
     val model = profile?.model ?: request.model
     val configuration = JSONObject().put("profile", request.modelPlugin).put("base", request.apiBase)
         .put("credential", request.apiKey).put("options", request.pluginOptions.fieldsFor(provider))
+    // Left out at the defaults so an existing entry keeps the binding its saved continuations carry.
+    if (!request.endpoint.isDefault) configuration.put("endpoint", JSONObject().put("protocol", request.endpoint.protocol)
+        .put("headers", JSONObject(request.endpoint.headers)).put("sessionHeader", request.endpoint.sessionHeader))
     return ModelBinding(provider, model, CanonicalJson.digest(CanonicalJson.canonical(configuration).toByteArray(Charsets.UTF_8)))
 }
 

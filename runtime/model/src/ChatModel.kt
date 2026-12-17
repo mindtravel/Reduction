@@ -11,6 +11,7 @@ import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.api.model.ModelSession
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.settings.ModelEndpoint
 import com.mindtravel.reduction.runtime.config.AppSettings
 
 /** Compatibility owner for one bound model session. Provider state lives in the model module. */
@@ -74,6 +75,8 @@ data class ChatRequest(
     val requireTool: Boolean = false,
     val toolLifetime: ToolLifetime = ToolLifetime.Response,
     val pluginOptions: ModelPluginOptions = ModelPluginOptions(),
+    /** The saved entry's protocol and request headers; only a custom entry leaves the defaults. */
+    val endpoint: ModelEndpoint = ModelEndpoint(),
     val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null,
     val diagnosticSources: org.json.JSONArray = org.json.JSONArray(),
     val diagnosticRequestId: String? = null,
@@ -99,6 +102,7 @@ fun tidyDictation(gateway: ChatGateway, settings: AppSettings, prompt: String, s
         modelPlugin = settings.assistantProfile,
         apiBase = api?.baseUrl.orEmpty(),
         pluginOptions = api?.pluginOptions ?: ModelPluginOptions(),
+        endpoint = api?.endpoint ?: ModelEndpoint(),
         diagnostic = diagnostic,
         diagnosticSources = DiagnosticMaterials.snapshot(messages, "dictation_assembly",
             diagnostic?.traceId ?: "dictation")

@@ -50,6 +50,14 @@
                 <label class="field settings-wide"><span>API 地址</span><input id="assistantBase" type="url" spellcheck="false" /></label>
                 <label class="field"><span>模型 ID</span><input id="assistantModel" spellcheck="false" /></label>
                 <label class="field"><span>API 密钥</span><input id="assistantKey" type="password" autocomplete="off" /></label>
+                <details class="settings-wide" data-model-advanced hidden>
+                  <summary>高级</summary>
+                  <div class="settings-fields">
+                    <label class="field"><span>协议</span><select id="assistantProtocol"><option value="completions">Chat Completions</option><option value="messages">Messages</option></select></label>
+                    <label class="field"><span>会话头名</span><input id="assistantSessionHeader" spellcheck="false" autocomplete="off" placeholder="可留空" /></label>
+                    <label class="field settings-wide"><span>自定义请求头</span><textarea id="assistantHeaders" rows="2" spellcheck="false" placeholder="每行一个：名称: 值"></textarea></label>
+                  </div>
+                </details>
               </div>
             </div>
           </details>
@@ -61,10 +69,18 @@
                 <label class="field settings-wide"><span>API 地址</span><input id="workerBase" type="url" spellcheck="false" /></label>
                 <label class="field"><span>模型 ID</span><input id="workerModel" spellcheck="false" /></label>
                 <label class="field"><span>API 密钥</span><input id="workerKey" type="password" autocomplete="off" /></label>
+                <details class="settings-wide" data-model-advanced hidden>
+                  <summary>高级</summary>
+                  <div class="settings-fields">
+                    <label class="field"><span>协议</span><select id="workerProtocol"><option value="completions">Chat Completions</option><option value="messages">Messages</option></select></label>
+                    <label class="field"><span>会话头名</span><input id="workerSessionHeader" spellcheck="false" autocomplete="off" placeholder="可留空" /></label>
+                    <label class="field settings-wide"><span>自定义请求头</span><textarea id="workerHeaders" rows="2" spellcheck="false" placeholder="每行一个：名称: 值"></textarea></label>
+                  </div>
+                </details>
               </div>
             </div>
           </details>
-          <small class="settings-help">API 兼容 Chat Completions。按服务商要求填写版本路径（如 /v1）。</small>
+          <small class="settings-help">API 兼容 Chat Completions；自定义接口可在“高级”里改用 Messages。按服务商要求填写版本路径（如 /v1）。</small>
         </div>
       </fieldset>
       <details id="advancedSettings" class="settings-more">

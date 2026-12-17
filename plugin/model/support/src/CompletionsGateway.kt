@@ -59,19 +59,25 @@ class CompletionsGateway(private val http: ModelHttp, private val parser: ChatSt
 class CompletionsEndpointGateway(private val shared: ChatGateway? = null,
                                  private val sharedBase: String = "") : ModelSessionGateway {
     override fun openModelSession(request: ChatRequest): ModelSession {
-        val gateway = if (shared != null && request.apiBase == sharedBase) shared
+        val headers = endpointHeaders(request)
+        // The shared client carries no per-entry headers, so an entry that needs any gets its own.
+        val gateway = if (shared != null && request.apiBase == sharedBase && headers.isEmpty()) shared
         else CompletionsGateway(ModelHttp(baseUrl = request.apiBase, optionalKey = true,
-            log = com.mindtravel.reduction.logging.diagnostics.Logs::add, headers = sessionHeaders(request)))
+            log = com.mindtravel.reduction.logging.diagnostics.Logs::add, headers = headers))
         return gateway.openModelSession(request)
     }
     override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)
 }
 
-/** One routing id per opened model session, for a provider whose catalogue entry asks for it. */
-internal fun sessionHeaders(request: ChatRequest): Map<String, String> {
+/**
+ * The request headers one opened model session sends besides its credential: a custom entry's
+ * saved headers, and one routing id when the catalogue row or the custom entry asks for it.
+ */
+fun endpointHeaders(request: ChatRequest): Map<String, String> {
     val provider = runCatching { ModelPlugins.profile(request.modelPlugin)?.provider }.getOrNull()
         ?: runCatching { ModelPlugins.provider(request.modelPlugin) }.getOrNull()
-        ?: runCatching { ModelPlugins.custom(request.modelPlugin) }.getOrNull()
+        ?: runCatching { ModelPlugins.custom(request.modelPlugin, request.endpoint) }.getOrNull()
     val name = provider?.sessionHeader.orEmpty()
-    return if (name.isEmpty()) emptyMap() else mapOf(name to java.util.UUID.randomUUID().toString())
+    return if (name.isEmpty()) request.endpoint.headers
+    else request.endpoint.headers + (name to java.util.UUID.randomUUID().toString())
 }

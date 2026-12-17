@@ -342,7 +342,8 @@ class Desktop(
         routingGateway.openModelSession(ChatRequest(
             apiKey = cfg.assistantApi?.key.orEmpty(), model = cfg.assistantModel, messages = emptyList(), tools = emptyList(),
             modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
-            pluginOptions = cfg.assistantApi?.pluginOptions ?: ModelPluginOptions()))
+            pluginOptions = cfg.assistantApi?.pluginOptions ?: ModelPluginOptions(),
+            endpoint = cfg.assistantApi?.endpoint ?: com.mindtravel.reduction.runtime.api.settings.ModelEndpoint()))
     }
     private val ttsCache = TtsCache(File(data, "tts_cache"))
     private val synthesizer = TtsSynthesizer(audioGateway, ttsCache)
