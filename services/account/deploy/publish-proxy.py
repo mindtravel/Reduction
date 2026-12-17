@@ -32,7 +32,8 @@ def render_account(old):
     check(old.count(anchor) == 1, "Ambiguous account site")
     if fragment in old:
         return old
-    legacy_fragment = b"\n".join(fragment.splitlines()[:-5]) + b"\n"
+    # The relay part is the last six lines: its redirect and its five-line handle block.
+    legacy_fragment = b"\n".join(fragment.splitlines()[:-6]) + b"\n"
     if old.count(legacy_fragment) == 1:
         return old.replace(legacy_fragment, fragment, 1)
     check(all(path.encode() not in old for path in account_paths), "Unrecognized existing account routes")

@@ -4,6 +4,7 @@
             header_up X-Real-IP {remote_host}
         }
     }
+    redir /Reduction/relay /Reduction/relay/ 308
     handle /Reduction/relay/* {
         reverse_proxy 127.0.0.1:18794 {
             header_up X-Real-IP {remote_host}
