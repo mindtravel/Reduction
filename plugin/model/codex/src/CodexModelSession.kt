@@ -103,6 +103,8 @@ class CodexModelSession(
         } catch (failure: Exception) {
             lifetime.ensureActive()
             input.cancellation.ensureActive()
+            // The message for the person stays general; the kind of failure is kept where a developer can find it.
+            System.err.println("Codex subscription request failed: " + failure.javaClass.name)
             try { stopConnection() } catch (cleanup: Throwable) { throw cleanup }
             throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "Codex 订阅请求未完成，请检查 ChatGPT 登录、工具隔离和可用额度")
         } finally {
