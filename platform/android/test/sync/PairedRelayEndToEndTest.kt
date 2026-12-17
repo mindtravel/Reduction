@@ -19,6 +19,7 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.runtime.api.materials.Card
 import com.mindtravel.reduction.runtime.api.materials.CardId
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcCommandResult
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.api.pc.PcTransportException
 import com.mindtravel.reduction.runtime.api.pc.PcTransportPhase
@@ -176,6 +177,8 @@ class PairedRelayEndToEndTest {
                 return directHealth
             }
             override fun info(profile: PcProfile) = PcInfo(hostname = "phone fixture")
+            override fun executePinned(profile: PcProfile, hostKey: String, command: String, input: ByteArray,
+                                       cancellation: CancelSignal?) = PcCommandResult(7, "", "curl: (7) connection refused")
         }
         val relayClient = PhoneRelayClient(serverUrl)
         val computer = ComputerGateway(ssh, relayClient, phoneExchange) { phoneId }
@@ -347,12 +350,37 @@ class PairedRelayEndToEndTest {
         assertEquals(2, directCalls)
         assertTrue(debugState(port).getJSONArray("jobs").length() > jobsBeforeFallback)
         record("DT", "DT01" to "Direct", "DT08" to "Direct", "DT03" to "Checking", "DT04" to "Relay")
+        // While the direct host stays unreachable, the next request does not try it again.
+        var directAttempts = 0
+        val probing = object : TestPcGateway() {
+            override fun publicKey() = phonePublicKey
+            override fun pairedHostKey(profile: PcProfile) = "direct-pin"
+            override fun sendToPinnedHost(profile: PcProfile, hostKey: String, command: String, input: ByteArray,
+                                          cancellation: CancelSignal?): String {
+                directAttempts++
+                throw PcTransportException(PcTransportPhase.CONNECT, false, "direct host refused")
+            }
+        }
+        var retryClock = 0L
+        val patient = ComputerGateway(probing, relayClient, phoneExchange) { phoneId }.apply { now = { retryClock } }
+        repeat(3) { assertTrue(patient.sendToPinnedHost(directProfile, "direct-pin", healthCommand, byteArrayOf(), null).contains(library)) }
+        assertEquals(1, directAttempts)
+        retryClock += 61_000
+        patient.sendToPinnedHost(directProfile, "direct-pin", healthCommand, byteArrayOf(), null)
+        assertEquals(2, directAttempts)
+
         directUp = true
         val jobsBeforeRecover = debugState(port).getJSONArray("jobs").length()
         computer.sendToPinnedHost(directProfile, "direct-pin", healthCommand, byteArrayOf(), null)
         assertEquals(3, directCalls)
         assertEquals(jobsBeforeRecover, debugState(port).getJSONArray("jobs").length())
         record("DT", "DT02" to "Relay", "DT06" to "Direct")
+
+        // The direct host is reachable but the computer behind it is gone: the update check still goes by relay.
+        val manifestByRelay = computer.executePinned(directProfile, "direct-pin",
+            PhoneBackendEndpoint.configured.updateManifestCommand(), byteArrayOf(), null)
+        assertEquals(0, manifestByRelay.exitCode)
+        assertTrue(manifestByRelay.stdout.endsWith("\n200"))
 
         // PR06: replaying or changing any byte of a sealed packet is rejected and business state stays unchanged.
         val beforeReplay = phoneStore.snapshot() to desktopStore.snapshot()

@@ -322,7 +322,16 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         return JSONObject(receipt.toString())
     }
 
-    fun handle(identity: String, payload: JSONObject, size: Int): JSONObject {
+    /** A refusal travels back sealed, so it is also said here: otherwise nothing outside the phone shows why a request failed. */
+    fun handle(identity: String, payload: JSONObject, size: Int): JSONObject = answer(identity, payload, size).also { reply ->
+        val refusal = reply.optString("error")
+        if (refusal.isNotEmpty()) {
+            val name = listOf(payload.opt("operation"), payload.opt("action")).filterIsInstance<String>().joinToString("/").take(60)
+            System.err.println("Phone request $name refused: $refusal")
+        }
+    }
+
+    private fun answer(identity: String, payload: JSONObject, size: Int): JSONObject {
         val response = JSONObject().put("protocol", PROTOCOL)
         val operation = payload.opt("operation")
         val limit = when {
