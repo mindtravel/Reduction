@@ -62,21 +62,21 @@ stateDiagram-v2
 bash dev/release/release.sh try
 ```
 
-它只做三件事：用 `quick --desktop-only` 从当前源码构建一个桌面快速候选（这一步本来就不跑 `:verifyRelease`），把这个候选装进本机 Beta 安装目录，然后在同一份冻结源码上补跑 `:verifyRelease`，把结论写回这次试装的回执 `~/.local/state/reduction/channels/beta/try.json`。快速安装**不**产生封存、**不**写 `<DataDir>/updates/`，`prepare`、`ship` 和手机更新文件仍然只接受跑过门禁并封存的候选。Beta 的格式兼容检查（CH04，“Stable 必须读得了这版写的东西”）照旧在安装前执行，不通过就不装。
+它先用 `quick --desktop-only --channel beta --defer-checks` 从当前源码构建可安装的桌面快速候选：冻结源码、编译桌面分发、生成页面资源和 Windows 安装包，但**不**在安装前跑界面检查（快速界面与安装包 HTTP）和 Windows 真机检查，也不跑 `:verifyRelease`。Beta 的格式兼容检查（CH04，“Stable 必须读得了这版写的东西”）照旧在安装前执行，不通过就不装。安装成功后立刻打印“预览已装好，可以测了”；随后在同一次命令里补跑全部检查：界面检查、Windows 真机检查，以及在同一份冻结源码上的 `:verifyRelease`，并把三组结果和日志路径写回这次试装的回执 `~/.local/state/reduction/channels/beta/try.json`。快速安装**不**产生封存、**不**写 `<DataDir>/updates/`，`prepare`、`ship` 和手机更新文件仍然只接受跑过门禁并封存的候选；`ship`/`internal` 不会把试装回执当作封存证据，同一份源码仍要重新取得界面检查、Windows 真机检查和 `:verifyRelease` 的通过证据，试装检查失败的候选不会被封存。
 
-安装一完成就打印一行“预览已装好，可以测了”，随后门禁继续运行；结束时打印 doctor、quick（含构建、Windows 打包和每项 Windows 检查）、install、gate 的壁钟耗时表和分阶段耗时。快速界面与安装包 HTTP 仍和候选构建并行；Windows 检查里 CARD01、GESTURE01、CAPTURE01、INSTALL01 不改用户桌面，可以并行，SHELL01、WORKSPACEHOST01、REPLY01 共用同一把验收互斥锁而依次执行。Windows 检查回执按整包哈希和检查脚本哈希判断：包中任何字节变化都会让七项检查全部重跑，只改某项检查的脚本时只重跑该项；封存仍然要求同一候选的全部检查通过。
+安装前只做源码冻结、Gradle 桌面构建、Windows 打包和安装；在这台机器上实测，冻结源码的 `source.archive` 原来约 97 秒，现在逐文件并行读取且保留全部内容校验，降到约 15–25 秒（其余构建和安装阶段不变）。安装后的界面检查与 Windows 真机检查并行运行，之后运行 `:verifyRelease`；结束时打印 doctor、quick、install、frontend、windows、gate 的壁钟耗时表和分阶段耗时。Windows 检查里 CARD01、GESTURE01、CAPTURE01、INSTALL01 不改用户桌面，可以并行，SHELL01、WORKSPACEHOST01、REPLY01 共用同一把验收互斥锁而依次执行。Windows 检查回执按整包哈希和检查脚本哈希判断：包中任何字节变化都会让七项检查全部重跑，只改某项检查的脚本时只重跑该项；封存仍然要求同一候选的全部检查通过。
 
-门禁失败不会自动回滚：已装上的快速候选保留，回执和输出写明失败，并给出一行装回该渠道上一个封存版本的 `release.sh install` 命令。`release.sh status` 会读出这份回执，显示“本机装的是未过门禁的候选，门禁结论：未运行 / 通过 / 失败”。试装回执和它记录的 `releaseId` 只在发布状态目录里，不往用户数据（如 `installation.json`）加旧版本读不懂的新字段。
+试装回执 `beta/try.json` 分别记录 `build.outcome`、`install.outcome`，以及 `checks.frontend`、`checks.windows`、`checks.verifyRelease` 各自的结果和日志路径（顶层 `gate` 保留原来的 `task`/`outcome`/`log` 形状，旧回执和旧读者照旧可用）。构建、安装或任意一组装后检查失败时，整次 `try` 以非零退出，输出直接给出失败的任务名或检查编号、第一条断言或报错的原文、日志路径；所有装后检查仍会跑完并写进回执。失败不会自动回滚：已装上的快速候选保留，并给出一行装回该渠道上一个封存版本的 `release.sh install` 命令。`release.sh status` 会读出这份回执，显示“本机装的是未过门禁的候选，门禁结论：未运行 / 通过 / 失败”，有界面和 Windows 真机结果时一并列出；安装失败时显示“试装安装失败，未运行检查”。试装回执和它记录的 `releaseId` 只在发布状态目录里，不往用户数据（如 `installation.json`）加旧版本读不懂的新字段。
 
 ```mermaid
 flowchart LR
-  S["当前工作树"] ==>|TR01 quick --desktop-only| Q["快速候选<br/>未封存 · gate=not-run"]
+  S["当前工作树"] ==>|TR01 quick --desktop-only --defer-checks| Q["快速候选<br/>未封存 · 装前不跑界面/Windows检查<br/>gate=not-run"]
   Q ==>|TR02 安装前存储兼容检查| CH{CH04<br/>Stable 读得了?}
   CH -- 通过 --> I["装入本机 Beta<br/>installation.json 记录 releaseId"]
   CH -.->|TR04 不通过| X["停止<br/>不调用安装器"]
-  I ==>|TR05 写 try.json、打印预览已装好并跑门禁| G{在冻结源码上<br/>:verifyRelease}
-  G ==>|TR06 通过| P["完成<br/>try.json gate=passed<br/>保留未封存安装"]
-  G -.->|TR07 失败| F["保留安装<br/>try.json gate=failed<br/>给出恢复命令"]
+  I ==>|TR05 写 try.json、立即打印预览已装好<br/>再跑界面检查 + Windows 真机检查| G{冻结源码上<br/>三组检查}
+  G ==>|TR06 全部通过| P["完成<br/>try.json checks/gate=passed<br/>保留未封存安装"]
+  G -.->|TR07 任一组失败| F["保留安装<br/>try.json 记录各组结果与日志<br/>输出任务名、断言原文、日志路径"]
   F -.->|TR08 用户运行 install CHANNEL VERSION| R["装回上一个封存版本"]
   Q -.->|TR09 prepare / ship / 手机文件| N["拒绝快速候选<br/>仍只走封存候选"]
   style Q fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
@@ -90,15 +90,15 @@ flowchart LR
 
 | 边 | 从 → 到 | 判断依据（实际证据） |
 | --- | --- | --- |
-| TR01 | 工作树 → 快速候选 | `channels.sh quick --desktop-only --channel beta` 成功；快速候选 `candidate.json` 有 `quick=true`、`channel=beta`、`gate.outcome=not-run`、`windows` 和 `sourceTarSha256` |
+| TR01 | 工作树 → 快速候选 | `channels.sh quick --desktop-only --channel beta --defer-checks` 成功；快速候选 `candidate.json` 有 `quick=true`、`channel=beta`、`gate.outcome=not-run`、`checks.frontend/windows.outcome=not-run`、`windows`、`webAssets` 和 `sourceTarSha256` |
 | TR02 | 快速候选 → 兼容检查 | 读快速候选的 `source.tar` 调用 `formats.refused_for_beta`，与封存 Stable 的声明比较 |
 | TR03 | 兼容检查通过 → 本机安装 | 复用 `install_desktop` 的安装、健康检查和恢复；安装后 `installation.json` 的 `Package.releaseId` 与后端 `runtime-identity.json` 的 `releaseId` 相同 |
 | TR04 | 兼容检查不通过 → 停止 | 安装器一次都没启动；没有 `beta/try.json`；命令非零退出并列出无法读写的格式 |
-| TR05 | 本机安装 → 门禁 | 安装成功后先写 `beta/try.json`（`sealed=false`、`gate.outcome=not-run`），打印“预览已装好，可以测了”，再在快速候选冻结源码上运行 `:verifyRelease`；结束时打印阶段计时表 |
-| TR06 | 门禁通过 → 完成 | `beta/try.json` 的 `gate.outcome=passed`；本机安装仍是该快速候选的 `releaseId` |
-| TR07 | 门禁失败 → 保留安装 | `beta/try.json` 的 `gate.outcome=failed`；安装器没有被第二次调用，也没有 `-Recover`；输出一行 `release.sh install` 恢复命令 |
-| TR08 | 门禁失败/之后 → 装回上一个封存版本 | 用户运行该行 `install CHANNEL VERSION`；该渠道最新 `seal.json` 存在且 ZIP 摘要匹配后才安装 |
-| TR09 | 快速候选 → prepare / ship / 手机文件 | `prepare` 读到 `quick=true` 时在任何构建前拒绝；快速安装不调用 `place_update_files`，`<DataDir>/updates/` 下没有新文件 |
+| TR05 | 本机安装 → 装后检查 | 安装成功后先写 `beta/try.json`（`sealed=false`、`build/install` 结果、`checks.*.outcome=not-run`），打印“预览已装好，可以测了”，再并行运行界面检查与 Windows 真机检查、随后在冻结源码上运行 `:verifyRelease`；三组都写回结果与日志路径；结束时打印阶段计时表 |
+| TR06 | 装后检查通过 → 完成 | `beta/try.json` 的 `checks.frontend/windows/verifyRelease.outcome=passed`、`gate.outcome=passed`；本机安装仍是该快速候选的 `releaseId` |
+| TR07 | 装后检查失败 → 保留安装 | `beta/try.json` 对应组 `outcome=failed` 并记录 `failures` 与日志路径；其余组照常运行；安装器没有被第二次调用，也没有 `-Recover`；输出失败任务名、断言原文、日志路径和一行 `release.sh install` 恢复命令 |
+| TR08 | 装后检查失败/之后 → 装回上一个封存版本 | 用户运行该行 `install CHANNEL VERSION`；该渠道最新 `seal.json` 存在且 ZIP 摘要匹配后才安装 |
+| TR09 | 快速候选 → prepare / ship / 手机文件 | `prepare` 读到 `quick=true` 时在任何构建前拒绝；`ship`/`internal` 不读取试装检查结论，重新运行全部检查后才封存；快速安装不调用 `place_update_files`，`<DataDir>/updates/` 下没有新文件 |
 
 一个版本号只封存一份源码。这个版本已经封存、而当前源码算出的候选与封存里的不同（例如试装之后又改了代码）时，`ship` 在构建之前拒绝，并提示换一个版本号；它不会把旧封存件当作新代码发出去。源码没变时照常从失败阶段继续。
 
@@ -183,7 +183,7 @@ bash dev/release/release.sh stage python-tests --frozen
 | 阶段 | 固定命令 | 完成依据 |
 | --- | --- | --- |
 | 一键发布 | `bash dev/release/release.sh ship beta X.Y.Z` | 依次完成下列阶段；匹配的回执被跳过，失败时给出一行恢复命令 |
-| 先装后测 | `bash dev/release/release.sh try` | 快速候选装入本机 Beta，门禁结论写进 `beta/try.json`；失败不回滚并给出一行恢复命令 |
+| 先装后测 | `bash dev/release/release.sh try` | 快速候选装入本机 Beta 后立即报告“预览已装好”，随后补跑界面、Windows 真机和 `:verifyRelease` 检查并写进 `beta/try.json`；任一组失败非零退出、输出任务名/断言原文/日志路径并给出一行恢复命令 |
 | 查看记录 | `bash dev/release/release.sh status` | 已有渠道与内部候选记录，以及本机是否装着未过门禁的试装候选；不启动构建 |
 | 环境预检 | `bash dev/release/release.sh doctor` | 预检退出码为 0 |
 | 发版前验证 | `bash dev/release/release.sh check` | 工作树干净；内部源码门禁通过并在私有状态里留下可复用的已封存候选 |
@@ -369,7 +369,7 @@ Windows 安装包在 `bundle_windows_cards.py` 的 `stage` 阶段固定执行运
 | 准备失败，尚无封存 | 定位失败后用同版本、同候选重试；没有完整封存就不能发布。Windows 检查失败时保留构建好的包，重试会核对包身份后只补跑缺少有效回执的检查；身份不符就丢弃重建 |
 | 已有封存，候选或渠道不匹配 | 停止并核对本次发布身份。已有版本不可换字节，需要新的发布意图和版本 |
 | 本机安装失败 | 手机更新目录未改动；修复后用同一条 ship 继续，已匹配回执的阶段会跳过 |
-| try 的门禁失败 | 已装的快速候选保留；读 `status` 的试装结论，或用输出给出的 `install` 命令装回上一个封存版本；快速候选不能封存或推给手机 |
+| try 的构建、安装或装后检查失败 | 已装的快速候选保留；读 `beta/try.json` 或 `status` 中各组结果、日志路径和失败原因，或用输出给出的 `install` 命令装回上一个封存版本；快速候选不能封存或推给手机 |
 | 版本号冲突、摘要不匹配、缺失验收 | 保留原证据并报告具体冲突；不改旧封存或检查条件来继续 |
 
 发布在已有且匹配封存时复用封存件，不再构建。安装成功后直接结束，没有后续的公网核验或切换阶段。

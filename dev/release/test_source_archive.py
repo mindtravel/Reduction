@@ -6,10 +6,12 @@ import re
 import shutil
 import subprocess
 import tarfile
+import threading
 from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
+import source_archive
 from source_archive import inventory, manifest_paths, source_paths, unpack_source, write_ci_inputs
 
 
@@ -280,6 +282,25 @@ class SourceArchiveTest(unittest.TestCase):
             path.write_bytes(data)
         self.assertEqual(source_paths(snapshot),
                          [".githooks/pre-commit", "dev/build/assemble.mjs", "runtime/loading/src/Kept.kt"])
+
+    def test_parallel_reads_overlap_independent_files_and_keep_order(self):
+        barrier = threading.Barrier(2, timeout=5)
+
+        def read(name):
+            barrier.wait()
+            return name, name.encode()
+
+        rows = source_archive._map_reads(read, ["b", "a"])
+        self.assertEqual(rows, [("b", b"b"), ("a", b"a")])
+
+    def test_parallel_reads_propagate_the_first_error(self):
+        def read(name):
+            if name == "b":
+                raise ValueError("Input changed: b")
+            return name, b""
+
+        with self.assertRaisesRegex(ValueError, "Input changed: b"):
+            source_archive._map_reads(read, ["a", "b", "c"])
 
     def test_source_manifest_covers_data_sources_and_unregistered_production_files(self):
         # The old hand-written include list matched `data/*/src/**`, never the real `data/src/**`,

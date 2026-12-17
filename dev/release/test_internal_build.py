@@ -531,6 +531,37 @@ class InternalBuildTest(unittest.TestCase):
                 write_source_archive(self.repo, self.root/"raced-dirty.tar", records)
         self.assertFalse((self.root/"raced-dirty.tar").exists())
 
+    def test_internal_ship_reruns_checks_after_a_failed_preview_and_refuses_to_seal(self):
+        candidate = builder.source_id(inventory(self.repo))
+        quick = self.state / "internal" / "quick" / candidate
+        for folder in (self.state, self.state / "internal", self.state / "internal" / "quick", quick):
+            folder.mkdir(mode=0o700, exist_ok=True)
+            os.chmod(folder, 0o700)
+        (quick / "candidate.json").write_text(json.dumps({
+            "candidate": candidate, "quick": True,
+            "gate": {"task": ":verifyRelease", "outcome": "passed"},
+            "checks": {
+                "frontend": {"task": "frontend", "outcome": "failed"},
+                "windows": {"task": "windows-checks", "outcome": "failed"},
+                "verifyRelease": {"task": ":verifyRelease", "outcome": "failed"},
+            }}))
+        called = []
+
+        def failing_frontend(snapshot, distribution, evidence, env):
+            called.append("frontend")
+            raise ValueError("fixture frontend assertion")
+
+        with patch.object(builder, "materialize_inputs", return_value={}), \
+                patch.object(builder, "gradle", side_effect=self.fake_gradle), \
+                patch.object(builder, "verify_android_desktop", return_value="a" * 64), \
+                patch.object(builder, "verify_frontend", side_effect=failing_frontend), \
+                patch("windows_candidate.build_windows", side_effect=self.fake_windows):
+            with self.assertRaisesRegex(ValueError, "fixture frontend assertion"):
+                builder.build_internal(self.repo, self.state)
+        self.assertEqual(called, ["frontend"])
+        self.assertFalse((self.state / "internal" / candidate).exists())
+        self.assertFalse(any((self.state / "beta").glob("*/seal.json")))
+
     def test_only_configured_local_branch_builds(self):
         self.git("checkout", "-b", "other")
         with self.assertRaisesRegex(ValueError, "trusted local"):
