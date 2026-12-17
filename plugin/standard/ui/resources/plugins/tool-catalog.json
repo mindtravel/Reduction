@@ -60,7 +60,7 @@
     "description": "操作 Windows 桌面上的程序和窗口：查看窗口和控件、点击、输入、移动窗口并核对结果。",
     "setupUrl": "https://github.com/trycua/cua",
     "exclusiveGroup": "computer-use",
-    "usage": "使用须知：\n- 先想完整件事，尽量一次调用做完：固定的一串动作用 run_steps（带 observe），要循环或判断的用 run_script；还没出现的界面也能写进同一批，按 role 和 name 指目标。写法见 get_guide（batching）。\n- 一批做完再看一次结果，不用每步都读。\n- 读不到控件的窗口（elements=0，如微信）以截图为准，用 parse_visual_regions 找位置，不估坐标，不看「no change」。\n- 默认后台操作，不抢用户的鼠标和窗口；工具说目标不接受后台输入时，才对那一步改用前台。\n- 认不准目标窗口或出现弹窗时停下说明。",
+    "usage": "使用须知：\n- 先想完整件事，尽量一次调用做完：固定的一串动作用 run_steps（带 observe），要循环或判断的用 run_script；还没出现的界面也能写进同一批，按 role 和 name 指目标。写法见 get_guide（batching）。\n- 动作的结果里已带动作后的截图，不用再读窗口。\n- 读不到控件的窗口（elements=0，如微信）以截图为准，用 parse_visual_regions 找位置，不估坐标，不看「no change」。\n- 默认后台操作，不抢用户的鼠标和窗口；工具说目标不接受后台输入时，才对那一步改用前台。\n- 认不准目标窗口或出现弹窗时停下说明。",
     "tools": [
       "list_windows",
       "get_window_state",
@@ -134,7 +134,7 @@
         "risk": "read",
         "idempotent": false,
         "method": "get_window_state",
-        "description": "读取指定窗口的控件树和位置，可按需附带截图。每次动作后用它读回窗口内容和位置，核对实际结果。"
+        "description": "读取指定窗口的控件树和位置，可按需附带截图。"
       },
       "zoom": {
         "risk": "read",
@@ -152,69 +152,69 @@
         "risk": "mutate",
         "idempotent": true,
         "method": "set_window_frame",
-        "description": "移动或调整指定窗口的位置和大小；要移动窗口时用这个工具。动作后用 get_window_state 读回位置并核对。"
+        "description": "移动或调整指定窗口的位置和大小；要移动窗口时用这个工具。"
       },
       "click": {
         "risk": "mutate",
         "idempotent": false,
         "method": "click",
-        "description": "点击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
+        "description": "点击窗口里的控件或位置。",
         "mayCommit": true
       },
       "double_click": {
         "risk": "mutate",
         "idempotent": false,
         "method": "double_click",
-        "description": "双击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
+        "description": "双击窗口里的控件或位置。",
         "mayCommit": true
       },
       "right_click": {
         "risk": "mutate",
         "idempotent": false,
         "method": "right_click",
-        "description": "右键点击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
+        "description": "右键点击窗口里的控件或位置。",
         "mayCommit": true
       },
       "drag": {
         "risk": "mutate",
         "idempotent": false,
         "method": "drag",
-        "description": "按住拖动选中或移动。动作后用 get_window_state 读回内容和位置并核对。",
+        "description": "按住拖动选中或移动。",
         "mayCommit": true
       },
       "type_text": {
         "risk": "mutate",
         "idempotent": false,
         "method": "type_text",
-        "description": "向窗口或控件输入文字。动作后用 get_window_state 读回文字并核对。",
+        "description": "向窗口或控件输入文字。",
         "mayCommit": true
       },
       "press_key": {
         "risk": "mutate",
         "idempotent": false,
         "method": "press_key",
-        "description": "按一个键。动作后用 get_window_state 读回实际结果并核对。",
+        "description": "按一个键。",
         "mayCommit": true
       },
       "hotkey": {
         "risk": "mutate",
         "idempotent": false,
         "method": "hotkey",
-        "description": "按快捷键组合。动作后用 get_window_state 读回实际结果并核对。",
+        "description": "按快捷键组合。",
         "mayCommit": true
       },
       "set_value": {
         "risk": "mutate",
         "idempotent": true,
         "method": "set_value",
-        "description": "设置控件的值。动作后用 get_window_state 读回实际值并核对。",
+        "description": "设置控件的值。",
         "mayCommit": true
       },
       "scroll": {
         "risk": "mutate",
         "idempotent": false,
         "method": "scroll",
-        "description": "滚动窗口内容。动作后用 get_window_state 读回内容和位置并核对。"
+        "description": "滚动窗口内容。"
       },
       "move_cursor": {
         "risk": "mutate",
@@ -565,6 +565,7 @@
       "defaults": {},
       "consentScope": "pid",
       "yieldsToUser": true,
+      "observeAfter": {"method": "get_window_state", "require": ["pid", "window_id"], "carry": ["pid", "window_id", "session"], "arguments": {"since": "latest"}, "unless": ["observe"], "own": {"run_steps": {"observe": {"include_screenshot": true}}}, "settleMillis": 400},
       "timeouts": {"run_steps": 180, "run_script": 180},
       "includeStructured": true,
       "launch": {

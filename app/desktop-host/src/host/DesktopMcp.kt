@@ -566,6 +566,10 @@ internal class DesktopMcp(
                         throw ToolProblem("denied", "已停止 $name：确认已失效，工具或目标已改变")
                 }
                 if (mayCommit(item)) input.remove("commits")
+                // A tool that can observe by itself is asked to: its own fields, where the call left them out.
+                server(server)?.optJSONObject("observeAfter")?.optJSONObject("own")?.optJSONObject(method)?.let { own ->
+                    for (key in own.keySet()) if (!input.has(key)) input.put(key, JSONObject(own.toString()).get(key))
+                }
                 val yields = risk != CapabilityRisk.READ && server(server)?.optBoolean("yieldsToUser") == true
                 if (!yields) {
                     val reply = (query ?: ::readQuery)(server, method, input, signal)
@@ -584,7 +588,8 @@ internal class DesktopMcp(
                     acting.decrementAndGet(); actedNs.set(System.nanoTime())
                 }
                 active()
-                return deliver(reply)
+                val after = observedAfter(server, input, signal) ?: return deliver(reply)
+                return deliver(McpReply(reply.text + "\n\n" + OBSERVED_AFTER + "\n" + after.text, reply.pictures + after.pictures))
             }
             private fun deliver(reply: McpReply): ToolExecution {
                 val pictures = reply.pictures
@@ -593,6 +598,24 @@ internal class DesktopMcp(
                 return ToolExecution(reply.text, pictures = pictures)
             }
         }
+    }
+    /**
+     * A service may declare `observeAfter`: one read that shows the target after an action. Its result
+     * rides on the action's own result, so the model does not spend a second call to look. Skipped when
+     * the call observes by itself (`own` fills that in per tool), when the target is not named, or when the read fails.
+     */
+    private fun observedAfter(server: String, input: JSONObject, signal: CancelSignal): McpReply? {
+        val rule = server(server)?.optJSONObject("observeAfter") ?: return null
+        fun names(key: String) = rule.optJSONArray(key)?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
+        if (names("unless").any(input::has) || names("require").any { !input.has(it) }) return null
+        val arguments = JSONObject(rule.optJSONObject("arguments")?.toString() ?: "{}")
+        for (name in names("carry")) if (input.has(name)) arguments.put(name, input.get(name))
+        return try {
+            Thread.sleep(rule.optLong("settleMillis", 0L).coerceIn(0L, 2_000L))
+            (query ?: ::readQuery)(server, rule.getString("method"), arguments, signal)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt(); null
+        } catch (_: Exception) { null }
     }
     private fun consentScope(server: String, input: JSONObject): Pair<String, String>? {
         val parameter = server(server)?.optString("consentScope")?.trim().orEmpty()
@@ -1024,6 +1047,7 @@ internal class DesktopMcp(
     companion object {
         const val PROBE_VALUE = "account-isolation"
         const val ACTING_WINDOW_SECONDS = 30L
+        const val OBSERVED_AFTER = "动作后的画面："
         const val TAKEN_OVER = "用户按了停止，已停下。等用户再开口后继续，这之前不要用任何办法操作界面。"
         const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
         const val COMMITS_DESCRIPTION = "只有这一次调用本身会发送消息、保存文件、删除内容或关闭未保存的窗口时填 true（会先向用户预告）；点选、打开、输入文字都填 false。"
