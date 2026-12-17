@@ -43,6 +43,7 @@ class PcController(
     @Volatile
     var onVerified: () -> Unit = {}
     var onConnectionReady: () -> Unit = {}
+    private var wasConnected = false
 
 
     private var connectionAllowed = true
@@ -124,11 +125,15 @@ class PcController(
 
     private fun setState(next: String) {
         if (connectionState == next) return
+        // A routine re-check of a connection that was already up is not a new connection: only a
+        // connection that had been lost, or never made, has anything waiting to be exchanged.
+        val recheck = connectionState == "checking" && wasConnected
         connectionState = next
         if (next == "connected") {
-            onConnectionReady()
+            wasConnected = true
+            if (!recheck) onConnectionReady()
             onVerified()
-        }
+        } else if (next != "checking") wasConnected = false
         emitter.onPcConnection(next)
     }
 
