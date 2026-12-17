@@ -1553,7 +1553,7 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    @Test fun ordinaryReplyCardsComeFromToolReceiptsAndBodyNamesDoNotAddLinks() {
+    @Test fun readingOrSearchingCardsAndBodyNamesDoNotAddLinks() {
         fixture("read-card-links").use { h ->
             val names = listOf("验收/甲", "验收/乙")
             val ids = names.map(h::createCard)
@@ -1581,9 +1581,7 @@ class BetaDispatchIntegrationTest {
             val row = h.assistantRows().single()
             assertEquals("只写卡片名：验收/甲、验收/乙", row.getString("content"))
             assertFalse(row.getString("content").contains("#card="))
-            val cards = row.getJSONArray("cards")
-            assertEquals(names, (0 until cards.length()).map { cards.getJSONObject(it).getString("title") })
-            assertEquals(ids.map { "#card=$it" }, (0 until cards.length()).map { cards.getJSONObject(it).getString("href") })
+            assertFalse("查卡、读卡不算卡片输出，不产生下方链接", row.has("cards"))
             h.gateway.masterTurn = null
             h.gateway.scriptedTurn = { prompt ->
                 when (prompt.optString("text")) {

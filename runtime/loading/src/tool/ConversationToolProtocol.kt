@@ -13,21 +13,20 @@ object ConversationToolProtocol {
         WorkspaceAssistantProtocol.ASK_WORKSPACE,
     ) + cardReadNames
 
-    /** Cards actually returned by one successful card read/search receipt, in receipt order. */
+    /**
+     * Cards one successful tool receipt moved, renamed or wrote and left openable. Looking a
+     * card up or reading it is not card output, so search and read receipts never link.
+     */
     fun receiptCardLinks(toolName: String, result: String): List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link> {
-        if (toolName !in cardReadNames) return emptyList()
+        if (toolName in cardReadNames) return emptyList()
         val value = runCatching { org.json.JSONObject(result) }.getOrNull() ?: return emptyList()
-        val found = ArrayList<com.mindtravel.reduction.runtime.api.card.CardLinks.Link>()
-        fun add(card: org.json.JSONObject?) {
-            val id = card?.optString("id").orEmpty()
-            val name = card?.optString("name").orEmpty()
-            if (id.isNotBlank() && name.isNotBlank())
-                found += com.mindtravel.reduction.runtime.api.card.CardLinks.link(id, name)
-        }
-        add(value.optJSONObject("card"))
-        value.optJSONArray("cards")?.let { cards ->
-            for (index in 0 until cards.length()) add(cards.optJSONObject(index))
-        }
-        return com.mindtravel.reduction.runtime.api.card.CardLinks.distinct(found)
+        // The declared card actions say which receipts change a card; no tool name is matched here.
+        val action = com.mindtravel.reduction.runtime.api.card.CardAction.lifecycle[value.optString("action")]
+            ?: return emptyList()
+        val id = value.optString("cardId")
+        val path = value.optString("toPath")
+        if (action.effect != com.mindtravel.reduction.runtime.api.card.CardEffect.EDIT || id.isBlank() || path.isBlank())
+            return emptyList()
+        return listOf(com.mindtravel.reduction.runtime.api.card.CardLinks.link(id, path))
     }
 }
