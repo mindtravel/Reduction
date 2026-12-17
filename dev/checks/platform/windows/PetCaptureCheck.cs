@@ -17,9 +17,9 @@ static class PetCaptureCheck {
     readonly Dictionary<string,Dictionary<string,object>> captures = new Dictionary<string,Dictionary<string,object>>();
     volatile bool stopped;
     public readonly string Origin;
-    public volatile int Owners, Beginnings, Commits, Closes, CloseRequests, Renews;
-    public volatile string LastPurpose;
-    public volatile bool HoldPrepare, RejectClose, Opening, FailOnRenew, FailOnRelease;
+    public volatile int Owners, Beginnings, Commits, Closes, CloseRequests, Renews, Prepares;
+    public volatile string LastPurpose, LastPreparePurpose;
+    public volatile bool HoldPrepare, RejectClose, Opening, FailOnRenew, FailOnRelease, Streaming;
     public volatile string RejectBegin, FailReason = "SpeakerBusy";
     public readonly ManualResetEvent PrepareArrived = new ManualResetEvent(false);
     public readonly ManualResetEvent ReleasePrepare = new ManualResetEvent(false);
@@ -61,10 +61,11 @@ static class PetCaptureCheck {
             if(RejectBegin!=null){Write(stream,new {error=RejectBegin},400);return;}
             if(closed||++inOwner>128)throw new InvalidOperationException("Owner rotation was not performed");
             LastPurpose=(string)body["purpose"]; Beginnings++;
-            capture=new Dictionary<string,object>{{"id",body["captureId"]},{"state",Opening?"Opening":"Recording"},{"decision","Undecided"}};
+            capture=new Dictionary<string,object>{{"id",body["captureId"]},{"state",Opening?"Opening":"Recording"},{"decision","Undecided"},{"streaming",Streaming}};
             captures.Add((string)body["captureId"],capture);
           } else if(action=="PrepareSend") {
             if(HoldPrepare){PrepareArrived.Set();if(!ReleasePrepare.WaitOne(5000))throw new Exception("Prepare fixture was not released");}
+            Prepares++; LastPreparePurpose=body.ContainsKey("purpose")?(string)body["purpose"]:null;
             capture["state"]="Released";capture["audioReady"]=true;
           }
           else if(action=="CommitSend") {
@@ -97,6 +98,9 @@ static class PetCaptureCheck {
     var timer=Stopwatch.StartNew();
     while(!ready()){if(timer.ElapsedMilliseconds>6000)throw new Exception(why);Thread.Sleep(2);}
   }
+  static void CallFinish(Type type, object client, bool send, bool dictate) {
+    type.GetMethod("Finish",new[]{typeof(bool),typeof(bool)}).Invoke(client,new object[]{send,dictate});
+  }
 
   static void VerifyTerminalFeedback(Type type) {
     using(var server=new Fixture { Opening=true, FailOnRenew=true, FailReason="SpeakerBusy" }) {
@@ -115,7 +119,7 @@ static class PetCaptureCheck {
       using(var client=(IDisposable)Activator.CreateInstance(type,new object[]{server.Origin,new Action<Action>(a=>a()),new Action<string>(m=>{Interlocked.Increment(ref messages);last=m;})})) {
         type.GetMethod("Begin").Invoke(client,new object[]{false});
         Wait(()=>server.Beginnings>0,"Opening capture did not send Begin");
-        type.GetMethod("Finish").Invoke(client,new object[]{true});
+        CallFinish(type,client,true,false);
         Wait(()=>messages>0,"SpeakerBusy on release gave no feedback");
         Wait(()=>!(bool)type.GetProperty("Active").GetValue(client,null),"SpeakerBusy on release stayed active");
         Thread.Sleep(200);
@@ -151,7 +155,7 @@ static class PetCaptureCheck {
       using(var client=(IDisposable)Activator.CreateInstance(type,new object[]{server.Origin,new Action<Action>(a=>a()),new Action<string>(m=>{Interlocked.Increment(ref messages);})})) {
         type.GetMethod("Begin").Invoke(client,new object[]{false});
         Wait(()=>server.Beginnings>0,"Opening capture did not send Begin");
-        type.GetMethod("Finish").Invoke(client,new object[]{true});
+        CallFinish(type,client,true,false);
         Wait(()=>!(bool)type.GetProperty("Active").GetValue(client,null),"early release stayed active");
         Thread.Sleep(200);
         if(messages!=0 || server.Commits!=0) throw new Exception("early release must cancel quietly without committing");
@@ -163,7 +167,7 @@ static class PetCaptureCheck {
         type.GetMethod("Begin").Invoke(client,new object[]{false});
         Wait(()=>(bool)type.GetProperty("Listening").GetValue(client,null),"PrepareSend fixture did not start recording");
         server.HoldPrepare=true;
-        type.GetMethod("Finish").Invoke(client,new object[]{true});
+        CallFinish(type,client,true,false);
         if(!server.PrepareArrived.WaitOne(3000))throw new Exception("PrepareSend was not pending");
         int before; lock(messages)before=messages.Count;
         type.GetMethod("Begin").Invoke(client,new object[]{false});
@@ -185,15 +189,57 @@ static class PetCaptureCheck {
           type.GetMethod("Begin").Invoke(client,new object[]{dictate});
           Wait(()=>(bool)type.GetProperty("Listening").GetValue(client,null),"Voice mode did not start");
           if(server.LastPurpose!=(dictate?"Dictation":"Chat"))throw new Exception("Wrong capture destination for "+(dictate?"dictation":"talk"));
-          type.GetMethod("Finish").Invoke(client,new object[]{true});
-          type.GetMethod("Finish").Invoke(client,new object[]{true});
+          CallFinish(type,client,true,dictate);
+          CallFinish(type,client,true,dictate);
           Wait(()=>!(bool)type.GetProperty("Active").GetValue(client,null),"Voice mode did not finish");
+          if(server.LastPreparePurpose!=(dictate?"Dictation":"Chat"))
+            throw new Exception("Finish lost the voice destination: "+server.LastPreparePurpose);
         }
         Thread.Sleep(100);
         if(server.Beginnings!=2 || server.Commits!=2 || server.Owners<1)throw new Exception("Each voice mode must start once and commit once");
       }
     }
     Console.WriteLine("PASS talk and dictate each start once, commit once and keep their own destination");
+    VerifyPurposeOnFinish(type);
+  }
+  static void VerifyPurposeOnFinish(Type type) {
+    using(var server=new Fixture { Streaming=true }) {
+      var messages=new List<string>();
+      using(var client=(IDisposable)Activator.CreateInstance(type,new object[]{server.Origin,new Action<Action>(a=>a()),new Action<string>(m=>{lock(messages)messages.Add(m);})})) {
+        type.GetMethod("Begin").Invoke(client,new object[]{false});
+        Wait(()=>(bool)type.GetProperty("Listening").GetValue(client,null),"Purpose fixture did not start recording");
+        if(server.LastPurpose!="Chat")throw new Exception("Unexpected Begin purpose "+server.LastPurpose);
+        type.GetMethod("SetDictate").Invoke(client,new object[]{true});
+        lock(messages) {
+          if(messages.Count==0 || !messages[messages.Count-1].Contains("放进剪贴板") || messages[messages.Count-1].Contains("整理成文字"))
+            throw new Exception("Switching to dictation did not show the streaming clipboard notice: "+(messages.Count==0?"":messages[messages.Count-1]));
+        }
+        type.GetMethod("SetDictate").Invoke(client,new object[]{false});
+        lock(messages) {
+          if(messages.Count==0 || !messages[messages.Count-1].Contains("松开发送"))
+            throw new Exception("Switching back to talk did not show the send notice: "+(messages.Count==0?"":messages[messages.Count-1]));
+        }
+        if(server.Beginnings!=1 || server.Prepares!=0 || server.Commits!=0)
+          throw new Exception("Visible mode switch sent a backend command");
+        CallFinish(type,client,true,true);
+        Wait(()=>!(bool)type.GetProperty("Active").GetValue(client,null),"Purpose fixture did not finish");
+        if(server.LastPreparePurpose!="Dictation")
+          throw new Exception("Finish did not send the final dictation purpose: "+server.LastPreparePurpose);
+        if(server.Commits!=1 || server.Beginnings!=1)throw new Exception("Purpose finish did not commit exactly once");
+      }
+    }
+    using(var server=new Fixture()) {
+      using(var client=(IDisposable)Activator.CreateInstance(type,new object[]{server.Origin,new Action<Action>(a=>a()),new Action<string>(m=>{})})) {
+        type.GetMethod("Begin").Invoke(client,new object[]{true});
+        Wait(()=>(bool)type.GetProperty("Listening").GetValue(client,null),"Dictation fixture did not start recording");
+        CallFinish(type,client,true,false);
+        Wait(()=>!(bool)type.GetProperty("Active").GetValue(client,null),"Dictation fixture did not finish");
+        if(server.LastPreparePurpose!="Chat")
+          throw new Exception("Finish did not send the final talk purpose: "+server.LastPreparePurpose);
+        if(server.Commits!=1 || server.Beginnings!=1)throw new Exception("Purpose switch did not commit exactly once");
+      }
+    }
+    Console.WriteLine("PASS visible mode switches stay local and Finish settles the final purpose in PrepareSend");
   }
 
   static int Main(string[] args) {
@@ -204,7 +250,7 @@ static class PetCaptureCheck {
         var client=(IDisposable)Activator.CreateInstance(type,new object[]{server.Origin,new Action<Action>(action=>action()),new Action<string>(message=>{lock(errors)errors.Add(message);})});
         using(client) {
           Action begin=()=>type.GetMethod("Begin").Invoke(client,new object[]{false});
-          Action finish=()=>type.GetMethod("Finish").Invoke(client,new object[]{true});
+          Action finish=()=>CallFinish(type,client,true,false);
           Func<bool> listening=()=> (bool)type.GetProperty("Listening").GetValue(client,null);
           Func<bool> active=()=> (bool)type.GetProperty("Active").GetValue(client,null);
           for(int i=0;i<140;i++){

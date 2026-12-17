@@ -24,7 +24,7 @@ internal class DoubaoStreamingCapture(
     private val error: (CaptureOwner, String, String) -> Unit
 ) : StreamingCapture {
 
-    private class Session(val ownerId: String, val owner: CaptureOwner, val purpose: CapturePurpose, val listen: DoubaoRealtime.Listen)
+    private class Session(val ownerId: String, val owner: CaptureOwner, val listen: DoubaoRealtime.Listen)
     private val sessions = ConcurrentHashMap<String, Session>()
 
     override fun enabled(): Boolean = active()
@@ -33,7 +33,7 @@ internal class DoubaoStreamingCapture(
         val key = credential()
         if (key.isBlank()) throw CaptureFailure("RealtimeCredentialRequired", 422)
         val listen = realtime.listen(key) { finalized, tentative -> partial(owner, finalized, tentative) }
-        sessions[captureId] = Session(ownerId, owner, purpose, listen)
+        sessions[captureId] = Session(ownerId, owner, listen)
         return try {
             recording { bytes ->
                 runCatching { listen.send(bytes) }
@@ -46,14 +46,14 @@ internal class DoubaoStreamingCapture(
         }
     }
 
-    override fun finish(captureId: String, submissionId: String, traceId: String?) {
+    override fun finish(captureId: String, submissionId: String, traceId: String?, purpose: CapturePurpose) {
         val session = sessions.remove(captureId) ?: return
         try {
             val text = session.listen.finish()
             // People speak in runs: have the next connection ready before the next press.
             realtime.prewarm(credential())
             if (text.isBlank()) error(session.owner, captureId, "没有识别到文字")
-            else final(session.owner, session.purpose, captureId, submissionId, text, traceId)
+            else final(session.owner, purpose, captureId, submissionId, text, traceId)
         } catch (failure: Throwable) {
             error(session.owner, captureId, failure.message ?: "实时语音识别失败")
         }

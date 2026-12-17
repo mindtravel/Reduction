@@ -23,6 +23,7 @@ class StreamingCaptureRoutingTest {
     private class FakeStreaming(val wav: ByteArray) : StreamingCapture {
         val calls = mutableListOf<String>()
         val finishes = mutableListOf<Triple<String, String, String?>>()
+        val purposes = mutableListOf<CapturePurpose>()
         var on = true
         override fun enabled() = on
         override fun open(ownerId: String, owner: CaptureOwner, captureId: String, purpose: CapturePurpose): CaptureRecording {
@@ -32,9 +33,10 @@ class StreamingCaptureRoutingTest {
                 override fun release() = wav
             }
         }
-        override fun finish(captureId: String, submissionId: String, traceId: String?) {
+        override fun finish(captureId: String, submissionId: String, traceId: String?, purpose: CapturePurpose) {
             calls += "finish"
             finishes += Triple(captureId, submissionId, traceId)
+            purposes += purpose
         }
         override fun cancel(captureId: String) { calls += "cancel" }
         override fun releaseOwner(owner: String) { calls += "releaseOwner" }

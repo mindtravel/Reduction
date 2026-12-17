@@ -378,6 +378,9 @@ private fun verifyCaptureYieldStateMachine() {
             ready.countDown()
             captureStateIs(pet, id, "Recording")
             trace += step("CAP06", "Held")
+            coordinator.command(pet.request("PrepareSend", id).put("purpose", "Dictation"))
+            check(pet.state(id).getString("purpose") == "Dictation")
+            trace += step("CAP14", "Held")
             pet.send("Discard", id)
             captureStateIs(pet, id, "Released")
             trace += step("CAP08", "Free")
@@ -618,7 +621,7 @@ private fun verifyCaptureYieldStateMachine() {
     val output = check.inputStream.bufferedReader().use { it.readText() }
     check(check.waitFor(30, TimeUnit.SECONDS)) { "capture state machine timed out:\n$output" }
     check(check.exitValue() == 0) { "capture state machine exited ${check.exitValue()}:\n$output" }
-    println("PASS capture yield state machine CAP01-CAP13")
+    println("PASS capture yield state machine CAP01-CAP14")
 }
 
 private fun CaptureClientFixture.holders(coordinator: CaptureCoordinator): List<JSONObject> =
