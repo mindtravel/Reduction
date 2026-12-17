@@ -88,6 +88,16 @@ val verifyWorkspaceNetwork by tasks.registering(Exec::class) {
     workingDir(projectDir)
     commandLine("node", file("dev/checks/platform/wsl/workspace-network.mjs"))
 }
+// Tests in these modules leave receipt files under build/ that later checks read. A test result
+// taken from the build cache restores none of them, so a gate on a fresh copy of the source would
+// find the receipts missing. These tests therefore always run where their receipts are needed.
+val receiptTestProjects = setOf(":app:desktop-host", ":app:desktop-superagent-host", ":platform:android",
+    ":plugin:tool:workspace", ":plugin:standard:cards:format", ":dev:checks:integration:superagent-runtime")
+allprojects {
+    if (path in receiptTestProjects) tasks.withType<Test>().configureEach {
+        outputs.cacheIf("later checks read receipt files this test run writes") { false }
+    }
+}
 val verifyHarnessReceipts by tasks.registering {
     group = "verification"
     description = "Verify dispatch, card delivery, task card links and correction state machines from test receipts."
