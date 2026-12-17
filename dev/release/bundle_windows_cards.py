@@ -356,7 +356,7 @@ PRIVACY_ASSETS = (
 SHELL_FILES = (
     "start-windows.ps1", "windows-release.ps1", "windows-installation.ps1",
 )
-NATIVE_INPUTS = ("pet.cs", "pet-face.cs", "pet-reply.cs", "pet-panel.cs", "pet-capture.cs", "pet-gestures.cs", "pet-gaze.cs", "pet-annotation.cs", "pet-annotation-media.cs", "pet-m6-input.cs", "reduction.ico", "webview2-sdk.lock",
+NATIVE_INPUTS = ("pet.cs", "pet-face.cs", "pet-reply.cs", "pet-panel.cs", "pet-capture.cs", "pet-gestures.cs", "pet-gaze.cs", "pet-annotation.cs", "pet-annotation-media.cs", "pet-m6-input.cs", "pet-window-text.cs", "reduction.ico", "webview2-sdk.lock",
                  "gaze-native.json", "gaze-provider.py", "install-gaze-plugins.ps1")
 SHELL_OUTPUTS = ("ReductionPet.exe", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Wpf.dll",
                  "WebView2Loader.dll", "reduction.ico", "gaze-native.json", "gaze-provider.py", "install-gaze-plugins.ps1")

@@ -1120,6 +1120,11 @@ partial class Pet {
 
   [STAThread] static void Main(string[] args) {
     if (args.Length > 0 && args[0] == "--deliver") { Environment.Exit(WindowInput.Run(args)); return; }
+    if (args.Length > 0 && args[0] == "--read") {
+      // Looked up by name: the reader needs Windows Runtime references that other builds of this file do not carry.
+      var reader = typeof(Pet).GetNestedType("WindowText", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+      Environment.Exit(reader == null ? 4 : (int)reader.GetMethod("Run").Invoke(null, new object[] { args })); return;
+    }
     string snapshot = null, pose = "idle", skin = null, riverArt = null; double at = 3;
     for (int i = 0; i + 1 < args.Length; i += 2) {
       if (args[i] == "--snapshot") snapshot = args[i + 1]; else if (args[i] == "--pose") pose = args[i + 1];

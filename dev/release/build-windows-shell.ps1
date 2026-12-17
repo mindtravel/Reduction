@@ -37,9 +37,13 @@ $framework = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
 $references = @('WPF/PresentationCore.dll','WPF/PresentationFramework.dll','WPF/WindowsBase.dll',
     'System.Xaml.dll','System.Web.Extensions.dll','System.Drawing.dll','System.Windows.Forms.dll') |
     ForEach-Object { '/r:' + (Join-Path $framework $_) }
+# The window reader uses the text recognition that ships with Windows; its metadata is part of every installation.
+$references += @('System.Runtime.dll','System.Runtime.WindowsRuntime.dll') | ForEach-Object { '/r:' + (Join-Path $framework $_) }
+$references += @('Foundation','Graphics','Media','Storage','Globalization') |
+    ForEach-Object { '/r:' + (Join-Path $env:WINDIR "System32/WinMetadata/Windows.$_.winmd") }
 $references += @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll') |
     ForEach-Object { '/r:' + (Join-Path $output $_) }
-$sources = @('pet.cs','pet-face.cs','pet-reply.cs','pet-panel.cs','pet-capture.cs','pet-gestures.cs','pet-gaze.cs','pet-annotation.cs','pet-annotation-media.cs','pet-m6-input.cs') | ForEach-Object { Join-Path $native $_ }
+$sources = @('pet.cs','pet-face.cs','pet-reply.cs','pet-panel.cs','pet-capture.cs','pet-gestures.cs','pet-gaze.cs','pet-annotation.cs','pet-annotation-media.cs','pet-m6-input.cs','pet-window-text.cs') | ForEach-Object { Join-Path $native $_ }
 $defaults = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../runtime/api/resources/desktop-defaults.json')).ProviderPath
 $exe = Join-Path $output 'ReductionPet.exe'
 & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/resource:$defaults,Reduction.desktop-defaults.json" "/win32icon:$(Join-Path $output 'reduction.ico')" @references @sources

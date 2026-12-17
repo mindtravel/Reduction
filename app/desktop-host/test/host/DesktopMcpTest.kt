@@ -181,7 +181,8 @@ class DesktopMcpTest {
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
                         approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null, yieldsToUser: Boolean = false, timeouts: JSONObject? = null,
                         richParams: JSONObject? = null, observeAfter: JSONObject? = null,
-                        direct: JSONObject? = null, straight: ((List<String>) -> JSONObject?)? = null): FakeMcp {
+                        direct: JSONObject? = null, straight: ((List<String>) -> JSONObject?)? = null,
+                        words: ((List<String>) -> String?)? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -302,7 +303,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
                     if (direct != null) put("direct", direct)
                     if (timeouts != null) put("timeouts", timeouts)
                 })
-        val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft, direct = straight,
+        val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft, direct = straight, words = words,
             approval = approval, approvalTimeoutMillis = approvalTimeoutMillis,
             queryTimeoutMillis = queryTimeoutMillis, closeTimeoutMillis = closeTimeoutMillis)
         desktop.configure(listOf(plugin))
@@ -485,6 +486,58 @@ if (process.argv.includes('--session')) session(); else oneShot();
 
         reachable = false
         assertTrue("without the helper the service does it", tools.getValue("write_note").execute("""{"note":"7","words":"x","mode":"front"}""").startsWith("done:write_note"))
+        mcp.closeTask(signal)
+    }
+
+    @Test fun aWindowThatDescribesNoControlsIsGivenAsItsWordsAndWhereTheyAre() {
+        val rule = JSONObject().put("when", JSONObject().put("mode", "front")).put("window", "pane")
+            .put("methods", JSONObject().put("write_note", JSONObject().put("action", "scroll").put("pass", JSONArray().put("way"))))
+            .put("batch", JSONObject().put("method", "bare_tool").put("steps", "steps").put("tool", "tool").put("arguments", "args").put("delay", "wait"))
+            .put("frame", JSONObject().put("window", "pane").put("scale", "shrunk").put("bounds", "sat").put("controls", "controls").put("picture", "picture"))
+        var screen = 0
+        val read = mutableListOf<List<String>>()
+        val sent = mutableListOf<List<String>>()
+        val fake = fakeMcp(yieldsToUser = true, direct = rule,
+            straight = { arguments -> sent += arguments; screen++; JSONObject().put("delivered", true).put("changed", 0.4) },
+            words = { arguments -> read += arguments; "10 20 第${screen}屏\n30 40 一直都在" },
+            approval = { _, callback -> callback(McpApproval.ALLOW_TASK) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        fun text(value: String) = java.util.Base64.getEncoder().encodeToString(value.toByteArray())
+
+        // The fake service echoes its arguments, so the call itself carries what a real one would report.
+        val described = """"pane":7,"shrunk":0.5,"sat":{"x":100,"y":50},"controls":0"""
+        val bare = tools.getValue("read_note").execute("{$described}")
+        assertTrue(bare, bare.contains(DesktopMcp.WORDS_SHOWN) && bare.contains("10 20 第0屏"))
+        assertEquals(listOf("--read", "--window", text("7"), "--scale", text("0.5"), "--left", text("100"), "--top", text("50")), read.single())
+
+        val described2 = """"pane":8,"shrunk":1,"sat":{"x":0,"y":0},"controls":12"""
+        assertFalse("a window that describes its controls is left as the service gave it",
+            tools.getValue("read_note").execute("{$described2}").contains(DesktopMcp.WORDS_SHOWN))
+        assertEquals(1, read.size)
+
+        // Such a window is handed its input straight without being asked to, and a batch brings back what passed by.
+        val batch = tools.getValue("bare_tool").execute(
+            """{"pane":7,"wait":0,"steps":[{"tool":"write_note","args":{"way":"up"}},{"tool":"write_note","args":{"way":"up"}},{"tool":"write_note","args":{"way":"up"}}]}""")
+        assertTrue(batch, batch.startsWith(DesktopMcp.SENT_STRAIGHT) && batch.contains(DesktopMcp.WORDS_PASSED))
+        assertEquals(3, sent.size)
+        assertEquals("each line that stayed on screen is told once", 1, Regex("一直都在").findAll(batch.substringAfter(DesktopMcp.WORDS_PASSED)).count())
+        assertTrue(batch, batch.contains("第1屏") && batch.contains("第2屏"))
+        mcp.closeTask(signal)
+    }
+
+    @Test fun workThePersonCanWatchAndStopIsOnlyAskedAboutWhenItCommits() {
+        val asked = mutableListOf<McpApprovalRequest>()
+        val fake = fakeMcp(yieldsToUser = true, mayCommit = true, approval = { request, callback -> asked += request; callback(McpApproval.ALLOW) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        assertTrue(tools.getValue("write_note").execute("""{"note":"one","commits":false}""").startsWith("done:write_note"))
+        assertTrue("opening, pointing and typing are not asked about: $asked", asked.isEmpty())
+        assertTrue(tools.getValue("write_note").execute("""{"note":"two","commits":true}""").startsWith("done:write_note"))
+        assertEquals("the call the model says sends or saves is", 1, asked.size)
+        assertTrue(asked.single().commits)
         mcp.closeTask(signal)
     }
 
