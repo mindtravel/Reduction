@@ -279,13 +279,17 @@ partial class Pet {
     var bodyStart = body.PointToScreen(new Point(0, 0));
     var petStart = pet.PointToScreen(new Point(0, 0));
     double visibleWidth = body.ActualWidth * .34;
-    double visibleLeft = bodyStart.X + body.ActualWidth * .05 * device.M11;
-    double targetLeft = monitor.Monitor.Right - visibleWidth * device.M11;
-    double clipWidth = (visibleLeft - petStart.X) / device.M11 + visibleWidth;
+    // Tuck into whichever side edge the pet is nearer to; the strip that stays visible is the one facing the screen.
+    double bodyMiddle = bodyStart.X + body.ActualWidth * device.M11 / 2;
+    bool toLeft = bodyMiddle < (monitor.Monitor.Left + monitor.Monitor.Right) / 2.0;
+    double visibleLeft = bodyStart.X + body.ActualWidth * (toLeft ? .61 : .05) * device.M11;
+    double targetLeft = toLeft ? monitor.Monitor.Left : monitor.Monitor.Right - visibleWidth * device.M11;
+    double clipStart = (visibleLeft - petStart.X) / device.M11;
     openPosition = new Point(window.Left, window.Top);
     parked = true;
     recoveredFromTray = false;
-    pet.Clip = new RectangleGeometry(new Rect(0, 0, clipWidth, pet.ActualHeight));
+    pet.Clip = toLeft ? new RectangleGeometry(new Rect(clipStart, 0, Math.Max(0, pet.ActualWidth - clipStart), pet.ActualHeight))
+      : new RectangleGeometry(new Rect(0, 0, clipStart + visibleWidth, pet.ActualHeight));
     window.Left += (targetLeft - visibleLeft) / device.M11;
     double bodyBottom = bodyStart.Y + body.ActualHeight * device.M22;
     double y = Math.Min(monitor.Work.Bottom - bodyBottom, 0);

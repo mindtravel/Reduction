@@ -1026,7 +1026,7 @@ internal class DesktopMcp(
         const val ACTING_WINDOW_SECONDS = 30L
         const val TAKEN_OVER = "用户按了停止，已停下。等用户再开口后继续，这之前不要用任何办法操作界面。"
         const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
-        const val COMMITS_DESCRIPTION = "必填。这一步或这一批里有没有发送、保存、删除，或关闭未保存的窗口？有填 true（会先向用户预告），没有填 false。"
+        const val COMMITS_DESCRIPTION = "只有这一次调用本身会发送消息、保存文件、删除内容或关闭未保存的窗口时填 true（会先向用户预告）；点选、打开、输入文字都填 false。"
         fun windows(data: File, sandbox: () -> WorkspaceSandbox,
                     approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null,
                     approvalResolved: ((String, String) -> Unit)? = null,
