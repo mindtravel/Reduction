@@ -26,7 +26,11 @@ class ModelHttp(
     private val optionalKey: Boolean = false,
     private val log: (String) -> Unit = {},
     /** Provider-required request headers, e.g. a routing session for a subscription gateway. */
-    private val headers: Map<String, String> = emptyMap()
+    private val headers: Map<String, String> = emptyMap(),
+    /** When set, the key is sent bare in this header instead of as a bearer token. */
+    private val keyHeader: String = "",
+    /** The line that ends a stream; a protocol without the `[DONE]` sentinel names its own. */
+    private val endOfStream: (String) -> Boolean = { it.startsWith("data:") && it.substring(5).trim() == "[DONE]" }
 ) {
 
     private val httpClient by lazy { client ?: defaultClient() }
@@ -47,7 +51,7 @@ class ModelHttp(
     }
 
     fun withoutRedirects(): ModelHttp = ModelHttp(httpClient.newBuilder().followRedirects(false)
-        .followSslRedirects(false).build(), baseUrl, optionalKey, log, headers)
+        .followSslRedirects(false).build(), baseUrl, optionalKey, log, headers, keyHeader, endOfStream)
 
     fun postJson(path: String, apiKey: String, body: JSONObject): JSONObject {
         val request = request(path, apiKey)
@@ -162,7 +166,7 @@ class ModelHttp(
                     lineNumber++
                     capture.accept(line)
                     onLine(line)
-                    if (line.startsWith("data:") && line.substring(5).trim() == "[DONE]") { completed = true; break }
+                    if (endOfStream(line)) { completed = true; break }
                 }
             }
         } catch (t: CancellationException) {
@@ -199,8 +203,12 @@ class ModelHttp(
         return Request.Builder()
             .url(baseUrl.trimEnd('/') + path)
             .apply {
-                if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey")
-                for ((name, value) in headers) if (!name.equals("Authorization", ignoreCase = true))
+                if (apiKey.isNotBlank()) {
+                    if (keyHeader.isEmpty()) header("Authorization", "Bearer $apiKey") else header(keyHeader, apiKey)
+                }
+                // A configured header never replaces the credential the transport sends.
+                for ((name, value) in headers) if (!name.equals("Authorization", ignoreCase = true) &&
+                    (keyHeader.isEmpty() || !name.equals(keyHeader, ignoreCase = true)))
                     header(name, value)
             }
     }

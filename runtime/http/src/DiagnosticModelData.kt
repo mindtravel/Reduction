@@ -20,9 +20,14 @@ object DiagnosticModelData {
         context.text(base64, "text/plain", name + ".invalid-base64")
     }
 
+    // Block and delta types that carry a model's reasoning or its signature.
+    private val hiddenTypes = setOf("reasoning", "thinking", "redacted_thinking", "thinking_delta", "signature_delta")
     fun visible(context: DiagnosticSpan, value: Any): Any = when (value) {
-        is JSONObject -> if (value.optString("type") == "reasoning" || value.optString("type").startsWith("response.reasoning")) {
+        is JSONObject -> if (value.optString("type") in hiddenTypes || value.optString("type").startsWith("response.reasoning")) {
             JSONObject().put("type", value.optString("type")).put("diagnosticOmission", "hidden_reasoning")
+        } else if (value.optString("type") == "base64" && value.opt("media_type") is String && value.opt("data") is String) {
+            // A picture sent as a bare base64 source is stored as evidence, like a data URL.
+            JSONObject().put("diagnosticImage", image(context, value.getString("data"), value.getString("media_type"), "model-input"))
         } else JSONObject().apply {
             for (key in value.keys()) put(key, if (key in excluded) JSONObject().put("diagnosticOmission", "hidden_reasoning") else visible(context, value.get(key)))
         }
