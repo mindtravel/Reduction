@@ -171,7 +171,7 @@ class ModelLoopTest {
             when (++requests) {
                 1 -> calls(emit, """{"topic":17}""", id = "bad")
                 2 -> {
-                    assertEquals("工具 lookup 的参数不符合声明", request.messages.single { it.toolCallId == "bad" }.content)
+                    assertEquals("工具 lookup 的参数不符合声明：字段 topic：类型应为 string", request.messages.single { it.toolCallId == "bad" }.content)
                     calls(emit, """{"topic":"one"}""", id = "good")
                 }
                 3 -> {
@@ -205,7 +205,7 @@ class ModelLoopTest {
                     emit(ChatStreamEvent.Finished("tool_calls")); emit(ChatStreamEvent.Done)
                 }
                 2 -> {
-                    assertEquals("工具 lookup 的参数不符合声明", request.messages.single { it.toolCallId == "bad" }.content)
+                    assertEquals("工具 lookup 的参数不符合声明：字段 topic：类型应为 string", request.messages.single { it.toolCallId == "bad" }.content)
                     assertEquals("receipt-good", request.messages.single { it.toolCallId == "good" }.content)
                     emit(ChatStreamEvent.Content("done")); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
                 }
@@ -260,7 +260,7 @@ class ModelLoopTest {
             override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult { effects++; return HarnessToolResult("bad", true) }
         }, seen).run(input())
         assertEquals(ModelLoop.INVALID_CALL_RETRIES + 1, requests)
-        assertEquals("工具 lookup 的参数不符合声明", seen.failure)
+        assertEquals("工具 lookup 的参数不符合声明：字段 topic：类型应为 string", seen.failure)
         assertEquals(0, effects)
     }
 
