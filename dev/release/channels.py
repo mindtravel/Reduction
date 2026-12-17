@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -12,8 +13,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from xml.etree import ElementTree
 from release_state import atomic_json, sync_directory
+
+import release_failure
 
 import build_once
 from android_publish import LIVE_CASES_RECEIPT, LIVE_CASES_REPORT, locked, read, save
@@ -316,7 +320,140 @@ def check_quick_install(channel, candidate_id):
     return entry
 
 
-def run_quick_gate(candidate_id):
+def _write_result(result_path, record):
+    if result_path is None:
+        return
+    path = Path(result_path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    atomic_json(path, record)
+    os.chmod(path, 0o600)
+
+
+@contextmanager
+def _quick_record_lock(folder):
+    from quick_build import quick_root
+    checks = quick_root(STATE) / ".checks" / folder.name
+    checks.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock_path = checks / "update.lock"
+    with lock_path.open("a+b") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield checks
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def update_quick_record(folder, *, changes=None, checks=None):
+    """Merge post-install outcomes into a quick candidate receipt under one lock."""
+    import internal_build as ib
+    from quick_build import quick_root
+    folder = Path(folder)
+    with _quick_record_lock(folder):
+        path = folder / "candidate.json"
+        record = read(path)
+        require(isinstance(record, dict), "Invalid quick candidate receipt")
+        if changes:
+            record.update(changes)
+        if checks:
+            current = record.get("checks") if isinstance(record.get("checks"), dict) else {}
+            current.update(checks)
+            record["checks"] = current
+        ib.atomic_json(path, record)
+        os.chmod(path, 0o400)
+        latest_path = quick_root(STATE) / "latest.json"
+        latest = read(latest_path)
+        if isinstance(latest, dict) and latest.get("candidate") == folder.name:
+            ib.atomic_json(latest_path, record)
+    return record
+
+
+def run_quick_check_group(candidate_id, group, log_path=None, result_path=None):
+    """Run one post-install check group on a quick candidate's frozen source and artifacts."""
+    require(group in ("frontend", "windows"), "Unknown quick check group: " + str(group))
+    import internal_build as ib
+    from quick_build import extract_package_library, quick_root, restore_web_assets, verify_quick_stored
+    folder = quick_root(STATE) / candidate_id
+    entry = verify_quick_stored(folder, read(folder / "candidate.json"))
+    checks_dir = quick_root(STATE) / ".checks" / candidate_id
+    checks_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    work = checks_dir / group
+    if work.exists() or work.is_symlink():
+        require(work.is_dir() and not work.is_symlink(), "Invalid quick check directory")
+        shutil.rmtree(work)
+    work.mkdir(mode=0o700)
+    log = Path(log_path) if log_path is not None else checks_dir / (group + ".log")
+    snapshot = work / "source"
+    snapshot.mkdir()
+    package = folder / entry["windows"]["name"]
+    require(sha(package) == entry["windows"]["sha256"], "Stored quick Windows package is damaged")
+    try:
+        unpack_source(folder / "source.tar", snapshot, entry["sourceTarSha256"])
+        if group == "frontend":
+            ib.materialize_inputs(snapshot, ROOT)
+            distribution = extract_package_library(package, work / "dist")
+            restore_web_assets(folder, entry, snapshot)
+            attempts = quick_root(STATE) / "frontend-evidence" / candidate_id
+            attempts.mkdir(parents=True, mode=0o700, exist_ok=True)
+            attempt = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()),
+                                            dir=attempts))
+            evidence = attempt / "journey"
+            evidence.mkdir(mode=0o700)
+            env = ib.build_environment(work, STATE / "internal")
+            try:
+                frontend_sha, quick_sha = ib.verify_frontend(snapshot, distribution, evidence, env)
+            except Exception as error:
+                npm_log = evidence.parent / "npm.log"
+                chosen = npm_log if npm_log.is_file() and npm_log.stat().st_size else log
+                described = release_failure.describe(chosen, task="frontend", error=str(error))
+                failure = {"task": described["task"] or "frontend", "message": described["message"]}
+                update_quick_record(folder, checks={"frontend": {
+                    "task": "frontend", "outcome": "failed", "log": str(chosen),
+                    "error": str(error)[:500]}})
+                result = {"candidate": candidate_id, "group": "frontend", "task": failure["task"],
+                          "outcome": "failed", "log": str(chosen), "failures": [failure],
+                          "error": str(error)[:500]}
+            else:
+                quick = quick_root(STATE)
+                npm_log = evidence.parent / "npm.log"
+                chosen = npm_log if npm_log.is_file() and npm_log.stat().st_size else log
+                update_quick_record(folder, changes={
+                    "frontendEvidence": evidence.relative_to(quick).as_posix(),
+                    "frontendReportSha256": frontend_sha,
+                    "uiRegressionEvidence": evidence.with_name("ui-regression").relative_to(quick).as_posix(),
+                    "uiRegressionReportSha256": quick_sha,
+                }, checks={"frontend": {"task": "frontend", "outcome": "passed", "log": str(chosen)}})
+                result = {"candidate": candidate_id, "group": "frontend", "task": "frontend",
+                          "outcome": "passed", "log": str(chosen), "failures": []}
+        else:
+            from windows_candidate import check_built_package
+            failures, details = check_built_package(package, snapshot, state=STATE.parent,
+                                                    evidence=work / "evidence")
+            if failures:
+                records = []
+                for check_id, detail in zip(failures, details):
+                    message = detail[len(check_id) + 2:] if detail.startswith(check_id + ": ") else detail
+                    records.append({"task": check_id, "message": message})
+                for row in records:
+                    print(f"{row['task']}: {row['message']}", flush=True)
+                error_text = "; ".join(details)
+                update_quick_record(folder, checks={"windows": {
+                    "task": "windows-checks", "outcome": "failed", "log": str(log),
+                    "error": error_text[:500]}})
+                result = {"candidate": candidate_id, "group": "windows", "task": "windows-checks",
+                          "outcome": "failed", "log": str(log), "failures": records}
+            else:
+                update_quick_record(folder, checks={"windows": {
+                    "task": "windows-checks", "outcome": "passed", "log": str(log)}})
+                result = {"candidate": candidate_id, "group": "windows", "task": "windows-checks",
+                          "outcome": "passed", "log": str(log), "failures": []}
+    finally:
+        if work.exists() and not work.is_symlink():
+            shutil.rmtree(work, ignore_errors=True)
+    _write_result(result_path, result)
+    return result
+
+
+def run_quick_gate(candidate_id, result_path=None):
     """Run :verifyRelease on a quick candidate's frozen source and record the conclusion."""
     from quick_build import quick_root, verify_quick_stored
     import internal_build as ib
@@ -335,18 +472,28 @@ def run_quick_gate(candidate_id):
     ib.materialize_inputs(snapshot, ROOT)
     env = ib.build_environment(work, STATE / "internal")
     outcome, status = "passed", 0
+    failures = []
     try:
         with log.open("w", encoding="utf-8") as stream:
             ib.gradle(snapshot, entry["versionName"], entry["versionCode"], env, stream, verify_gate=True)
     except subprocess.CalledProcessError as error:
         outcome, status = "failed", error.returncode or 1
-    record = dict(entry)
-    record["gate"] = {"task": ib.GATE_TASK, "outcome": outcome, "log": str(log)}
-    ib.atomic_json(folder / "candidate.json", record)
-    os.chmod(folder / "candidate.json", 0o400)
-    latest = read(folder.parent / "latest.json")
-    if isinstance(latest, dict) and latest.get("candidate") == candidate_id:
-        ib.atomic_json(folder.parent / "latest.json", record)
+        summary = ib.gate_summary(snapshot)
+        if isinstance(summary, dict):
+            for row in summary.get("failed", []) or []:
+                if isinstance(row, dict) and row.get("task"):
+                    failures.append({"task": str(row["task"]), "message": str(row.get("message", ""))})
+        if not failures:
+            described = release_failure.describe(log, summary=summary, task=ib.GATE_TASK,
+                                                  error=str(error))
+            failures.append({"task": described["task"] or ib.GATE_TASK,
+                             "message": described["message"]})
+    gate = {"task": ib.GATE_TASK, "outcome": outcome, "log": str(log)}
+    update_quick_record(folder, changes={"gate": gate},
+                        checks={"verifyRelease": {"task": ib.GATE_TASK, "outcome": outcome, "log": str(log)}})
+    result = {"candidate": candidate_id, "group": "verifyRelease", "task": ib.GATE_TASK,
+              "outcome": outcome, "log": str(log), "failures": failures if outcome == "failed" else []}
+    _write_result(result_path, result)
     return status
 
 
@@ -524,7 +671,7 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
     return folder
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command")
     internal_parser = sub.add_parser(
@@ -537,11 +684,19 @@ def main():
                        help="never build or require the Android lane")
     quick.add_argument("--channel", choices=("internal", "beta"), default="internal",
                        help="install target packaged into the Windows candidate")
+    quick.add_argument("--defer-checks", action="store_true",
+                       help="build installable artifacts only; run acceptance checks after install")
     check = sub.add_parser("quick-check", help="refuse a quick candidate the channel's fallback cannot read")
     check.add_argument("channel", choices=("beta", "internal"))
     check.add_argument("candidate")
+    group = sub.add_parser("quick-checks", help="run post-install checks on a quick candidate")
+    group.add_argument("candidate")
+    group.add_argument("group", choices=("frontend", "windows"))
+    group.add_argument("--log", type=Path)
+    group.add_argument("--result", type=Path)
     gate = sub.add_parser("quick-gate", help="run :verifyRelease on a quick candidate's frozen source")
     gate.add_argument("candidate")
+    gate.add_argument("--result", type=Path)
     sub.add_parser("status")
     command = sub.add_parser("prepare")
     command.add_argument("channel", choices=("beta", "stable"))
@@ -550,7 +705,7 @@ def main():
     command.add_argument("--minimum-version-code", type=parse_minimum_version_code,
                          help="minimum Android versionCode, including local-only installs; never rewrites an existing seal")
     command.add_argument("--android-only", action="store_true", help="update the existing Android-only stable feed")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     os.umask(0o077)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(STATE.stat().st_uid == os.getuid() and not STATE.stat().st_mode & 0o077, "Release state must be user-private")
@@ -590,8 +745,24 @@ def main():
         if isinstance(attempt, dict):
             outcome = (attempt.get("gate") or {}).get("outcome", "not-run")
             labels = {"not-run": "未运行", "passed": "通过", "failed": "失败"}
-            attempt["summary"] = ("本机装的是未过门禁的候选，门禁结论："
-                                  + labels.get(outcome, str(outcome)))
+            if (attempt.get("build") or {}).get("outcome") == "failed":
+                summary = "试装构建失败，未安装"
+            elif (attempt.get("install") or {}).get("outcome") == "failed":
+                summary = "试装安装失败，未运行检查"
+            else:
+                summary = ("本机装的是未过门禁的候选，门禁结论："
+                           + labels.get(outcome, str(outcome)))
+                checks = attempt.get("checks")
+                if isinstance(checks, dict):
+                    parts = []
+                    for key, label in (("frontend", "界面"), ("windows", "Windows 真机")):
+                        entry = checks.get(key)
+                        if isinstance(entry, dict):
+                            parts.append(label + "：" + labels.get(entry.get("outcome", "not-run"),
+                                                                 str(entry.get("outcome"))))
+                    if parts:
+                        summary += "；" + "，".join(parts)
+            attempt["summary"] = summary
             records["betaTry"] = attempt
         print(json.dumps(records, indent=2, ensure_ascii=False))
         return
@@ -599,8 +770,12 @@ def main():
         entry = check_quick_install(args.channel, args.candidate)
         print(json.dumps({"candidate": entry["candidate"], "channel": args.channel}))
         return
+    if args.command == "quick-checks":
+        result = run_quick_check_group(args.candidate, args.group, log_path=args.log,
+                                       result_path=args.result)
+        return 0 if result["outcome"] == "passed" else 1
     if args.command == "quick-gate":
-        return run_quick_gate(args.candidate)
+        return run_quick_gate(args.candidate, result_path=args.result)
     if args.command == "quick":
         from quick_build import build_quick
         timing = stage_timing()
@@ -608,11 +783,13 @@ def main():
         try:
             with locked(STATE / "internal.lock"):
                 if timing is None:
-                    result = build_quick(ROOT, STATE, desktop_only=args.desktop_only, channel=args.channel)
+                    result = build_quick(ROOT, STATE, desktop_only=args.desktop_only, channel=args.channel,
+                                         defer_checks=args.defer_checks)
                 else:
                     with timing.phase("quick", parent=None):
                         result = build_quick(ROOT, STATE, desktop_only=args.desktop_only,
-                                             timing=timing, channel=args.channel)
+                                             timing=timing, channel=args.channel,
+                                             defer_checks=args.defer_checks)
             status = "passed"
             print(json.dumps(result, ensure_ascii=False))
         finally:

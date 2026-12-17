@@ -41,7 +41,8 @@ class QuickBuildTest(unittest.TestCase):
         env = patch.dict(os.environ, {"REDUCTION_INTERNAL_BRANCH": "main"})
         env.start()
         self.addCleanup(env.stop)
-        self.calls = {"gradle": 0, "tasks": [], "materialize": 0, "windows": 0, "frontend": 0}
+        self.calls = {"gradle": 0, "tasks": [], "materialize": 0, "windows": 0, "frontend": 0,
+                      "windows_options": []}
 
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.repo, check=True, capture_output=True)
@@ -68,10 +69,16 @@ class QuickBuildTest(unittest.TestCase):
             with ZipFile(target, "w") as archive:
                 archive.writestr("reduction-source-manifest.txt", manifest)
                 archive.writestr("reduction-source-version.txt", fingerprint)
+        web = snapshot / "build/generated/webAssets"
+        (web / "js").mkdir(parents=True, exist_ok=True)
+        (web / "index.html").write_text("fixture index\n", encoding="utf-8")
+        (web / "js/app.js").write_text("fixture app\n", encoding="utf-8")
         Path(log_path).write_text("fixture gradle\n")
 
-    def fake_windows(self, source, distribution, output, version, channel, *, source_version):
+    def fake_windows(self, source, distribution, output, version, channel, *, source_version,
+                     checks=True, **kwargs):
         self.calls["windows"] += 1
+        self.calls["windows_options"].append(checks)
         jar = distribution / "lib/desktop.jar"
         package = output / "fixture.zip"
         release_id = version + "-" + "a" * 32
@@ -81,10 +88,13 @@ class QuickBuildTest(unittest.TestCase):
             archive.write(jar, "bundle/lib/desktop.jar")
             archive.writestr("bundle/release-id.txt", release_id)
             archive.writestr("bundle/release-manifest.json", json.dumps(manifest))
-        (output / "windows-receipt.json").write_text(json.dumps({"sourceVersion": source_version}))
+        receipt = {"sourceVersion": source_version}
+        if not checks:
+            receipt["checksOutcome"] = "not-run"
+        (output / "windows-receipt.json").write_text(json.dumps(receipt))
         return package
 
-    def fake_frontend(self, snapshot, distribution, evidence, env):
+    def fake_frontend(self, snapshot, distribution, evidence, env, **kwargs):
         self.calls["frontend"] += 1
         jar_sha = builder.sha(distribution / "lib/desktop.jar")
         report = frontend_fixture(jar_sha, 2)
@@ -97,7 +107,7 @@ class QuickBuildTest(unittest.TestCase):
         (quick / "report.json").write_text(json.dumps(quick_ui_fixture()))
         return builder.verify_frontend_report(evidence, jar_sha), builder.verify_quick_report(quick)
 
-    def build(self, *, desktop_only=False, window_error=None, channel="internal"):
+    def build(self, *, desktop_only=False, window_error=None, channel="internal", defer_checks=False):
         windows = self.fake_windows
         if window_error is not None:
             def windows(*args, **kwargs):
@@ -107,7 +117,8 @@ class QuickBuildTest(unittest.TestCase):
                 patch.object(builder, "verify_android_desktop", return_value="a" * 64), \
                 patch.object(builder, "verify_frontend", side_effect=self.fake_frontend), \
                 patch("windows_candidate.build_windows", side_effect=windows):
-            return qb.build_quick(self.repo, self.state, desktop_only=desktop_only, channel=channel)
+            return qb.build_quick(self.repo, self.state, desktop_only=desktop_only, channel=channel,
+                                  defer_checks=defer_checks)
 
     def test_preview_version_is_the_next_product_version(self):
         self.assertEqual(qb.next_version("1.0.187"), "1.0.188")
@@ -140,6 +151,18 @@ class QuickBuildTest(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(self.calls["gradle"], gradle_calls)
         self.assertEqual(self.calls["windows"], 1)
+
+    def test_quick_build_checks_the_worktree_identity_once_before_and_after_capture(self):
+        original = source_archive.worktree_identity
+        calls = []
+
+        def counting(repo):
+            calls.append(repo)
+            return original(repo)
+
+        with patch.object(source_archive, "worktree_identity", side_effect=counting):
+            self.build()
+        self.assertEqual(len(calls), 2)
 
     def test_ic02_freeze_records_the_source_archive(self):
         result = self.build()
@@ -241,6 +264,188 @@ class QuickBuildTest(unittest.TestCase):
         self.assertEqual(result["gate"], {"task": ":verifyRelease", "outcome": "not-run"})
         self.assertEqual(set(result["laneInputs"]), set(qb.QUICK_LANES))
         self.assertEqual(self.latest(), result)
+
+    def test_defer_checks_builds_installable_artifacts_without_running_checks(self):
+        result = self.build(desktop_only=True, defer_checks=True)
+        self.assertEqual(self.calls["frontend"], 0)
+        self.assertEqual(self.calls["windows"], 1)
+        self.assertEqual(self.calls["windows_options"], [False])
+        self.assertNotIn("frontendEvidence", result)
+        self.assertEqual(result["checks"]["frontend"]["outcome"], "not-run")
+        self.assertEqual(result["checks"]["windows"]["outcome"], "not-run")
+        self.assertEqual(result["webAssets"]["name"], "web-assets.tar")
+        folder = self.folder(result)
+        self.assertTrue((folder / "web-assets.tar").is_file())
+        self.assertTrue((folder / result["windows"]["name"]).is_file())
+        qb.verify_quick_stored(folder, result)
+        tasks = self.calls["tasks"][-1]
+        self.assertTrue(any(task.endswith(":installDist") for task in tasks))
+        self.assertIn(":assembleWebAssets", tasks)
+
+    def test_post_install_frontend_check_updates_the_quick_candidate(self):
+        import channels
+        result = self.build(desktop_only=True, defer_checks=True)
+        candidate = result["candidate"]
+        log = self.root / "frontend.log"
+        outcome = self.root / "frontend.json"
+        with patch.object(channels, "STATE", self.state), \
+                patch.object(builder, "materialize_inputs", side_effect=self.fake_materialize), \
+                patch.object(builder, "verify_frontend", side_effect=self.fake_frontend):
+            record = channels.run_quick_check_group(candidate, "frontend", log_path=log, result_path=outcome)
+        self.assertEqual(record["outcome"], "passed", record)
+        self.assertEqual(self.calls["frontend"], 1)
+        updated = builder.receipt(self.folder(result) / "candidate.json")
+        self.assertEqual(updated["checks"]["frontend"]["outcome"], "passed")
+        self.assertTrue(updated["frontendEvidence"].endswith("/journey"))
+        self.assertEqual(json.loads(outcome.read_text())["outcome"], "passed")
+        qb.verify_quick_stored(self.folder(result), updated)
+
+    def test_post_install_frontend_failure_names_the_assertion_and_log(self):
+        import channels
+        result = self.build(desktop_only=True, defer_checks=True)
+        candidate = result["candidate"]
+        log = self.root / "frontend.log"
+        outcome = self.root / "frontend.json"
+
+        def failing(snapshot, distribution, evidence, env, **kwargs):
+            log.write_text("✖ chat-composer (10ms)\n"
+                           "  AssertionError [ERR_ASSERTION]: composer did not clear\n", encoding="utf-8")
+            raise RuntimeError("fixture frontend failure")
+
+        with patch.object(channels, "STATE", self.state), \
+                patch.object(builder, "materialize_inputs", side_effect=self.fake_materialize), \
+                patch.object(builder, "verify_frontend", side_effect=failing):
+            record = channels.run_quick_check_group(candidate, "frontend", log_path=log, result_path=outcome)
+        self.assertEqual(record["outcome"], "failed")
+        self.assertEqual(record["failures"][0]["task"], "chat-composer")
+        self.assertIn("composer did not clear", record["failures"][0]["message"])
+        self.assertEqual(record["log"], str(log))
+        updated = builder.receipt(self.folder(result) / "candidate.json")
+        self.assertEqual(updated["checks"]["frontend"]["outcome"], "failed")
+        self.assertNotIn("frontendEvidence", updated)
+        self.assertEqual(json.loads(outcome.read_text())["outcome"], "failed")
+
+    def test_post_install_windows_check_runs_on_the_built_package(self):
+        import channels
+        result = self.build(desktop_only=True, defer_checks=True)
+        candidate = result["candidate"]
+        log = self.root / "windows.log"
+        outcome = self.root / "windows.json"
+        seen = {}
+
+        def passing(package, source, **kwargs):
+            seen["package"] = Path(package)
+            seen["source"] = Path(source)
+            seen["has_version"] = (Path(source) / "version.properties").is_file()
+            return [], []
+
+        with patch.object(channels, "STATE", self.state), \
+                patch("windows_candidate.check_built_package", side_effect=passing):
+            record = channels.run_quick_check_group(candidate, "windows", log_path=log, result_path=outcome)
+        self.assertEqual(record["outcome"], "passed", record)
+        self.assertEqual(seen["package"], self.folder(result) / result["windows"]["name"])
+        self.assertTrue(seen["has_version"])
+        updated = builder.receipt(self.folder(result) / "candidate.json")
+        self.assertEqual(updated["checks"]["windows"]["outcome"], "passed")
+        qb.verify_quick_stored(self.folder(result), updated)
+
+    def test_post_install_windows_failure_names_the_failed_check(self):
+        import channels
+        result = self.build(desktop_only=True, defer_checks=True)
+        candidate = result["candidate"]
+        log = self.root / "windows.log"
+        outcome = self.root / "windows.json"
+
+        def failing(package, source, **kwargs):
+            return ["CARD01"], ["CARD01: detail 1 / detail 2 / detail 3"]
+
+        with patch.object(channels, "STATE", self.state), \
+                patch("windows_candidate.check_built_package", side_effect=failing):
+            record = channels.run_quick_check_group(candidate, "windows", log_path=log, result_path=outcome)
+        self.assertEqual(record["outcome"], "failed")
+        self.assertEqual(record["failures"][0]["task"], "CARD01")
+        self.assertIn("detail 1 / detail 2 / detail 3", record["failures"][0]["message"])
+        updated = builder.receipt(self.folder(result) / "candidate.json")
+        self.assertEqual(updated["checks"]["windows"]["outcome"], "failed")
+
+    def test_quick_gate_failure_records_the_failed_task_and_message(self):
+        import channels
+        import subprocess
+        result = self.build(desktop_only=True, defer_checks=True)
+        candidate = result["candidate"]
+        outcome = self.root / "gate.json"
+
+        def failing_gate(snapshot, version, code, env, stream, verify_gate=True):
+            report = Path(snapshot) / "build/reports/verify-release/summary.json"
+            report.parent.mkdir(parents=True)
+            report.write_text(json.dumps({"passed": 2, "failed": [
+                {"task": ":runtime:api:test", "message": "expected:<1> but was:<2>"}], "notRun": []}))
+            raise subprocess.CalledProcessError(1, ["gradle"])
+
+        with patch.object(channels, "STATE", self.state), \
+                patch.object(builder, "materialize_inputs", side_effect=self.fake_materialize), \
+                patch.object(builder, "gradle", side_effect=failing_gate):
+            status = channels.run_quick_gate(candidate, result_path=outcome)
+        self.assertNotEqual(status, 0)
+        record = json.loads(outcome.read_text())
+        self.assertEqual(record["outcome"], "failed")
+        self.assertEqual(record["failures"][0]["task"], ":runtime:api:test")
+        self.assertEqual(record["failures"][0]["message"], "expected:<1> but was:<2>")
+        self.assertTrue(Path(record["log"]).is_file())
+        updated = builder.receipt(self.folder(result) / "candidate.json")
+        self.assertEqual(updated["gate"]["outcome"], "failed")
+        self.assertEqual(updated["checks"]["verifyRelease"]["outcome"], "failed")
+
+    def test_prepare_refuses_a_quick_candidate_whose_post_install_check_failed(self):
+        import channels
+        result = self.build(desktop_only=True, defer_checks=True)
+        candidate = result["candidate"]
+        with patch.object(channels, "STATE", self.state):
+            with patch("windows_candidate.check_built_package",
+                       return_value=(["CARD01"], ["CARD01: detail"])):
+                record = channels.run_quick_check_group(candidate, "windows",
+                                                        log_path=self.root / "windows.log")
+            self.assertEqual(record["outcome"], "failed")
+            with self.assertRaisesRegex(ValueError, "quick candidate"):
+                channels.prepare_candidate("beta", "1.2.3", candidate)
+
+    def test_status_reads_old_and_new_try_receipts(self):
+        import channels
+        import contextlib
+        import io
+        for folder in (self.state, self.state / "beta"):
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.chmod(folder, 0o700)
+        old = {"schema": 1, "channel": "beta", "candidate": "a" * 64, "version": "1.2.3",
+               "quick": True, "sealed": False, "releaseId": "r", "status": "installed-unsealed",
+               "gate": {"task": ":verifyRelease", "outcome": "passed"}, "at": "fixture"}
+        (self.state / "beta" / "try.json").write_text(json.dumps(old))
+        with patch.object(channels, "STATE", self.state), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            channels.main(["status"])
+        self.assertEqual(json.loads(out.getvalue())["betaTry"]["summary"],
+                         "本机装的是未过门禁的候选，门禁结论：通过")
+        new = {**old, "install": {"outcome": "passed"},
+               "build": {"outcome": "passed"},
+               "gate": {"task": ":verifyRelease", "outcome": "failed"},
+               "checks": {"frontend": {"task": "frontend", "outcome": "failed"},
+                          "windows": {"task": "windows-checks", "outcome": "passed"},
+                          "verifyRelease": {"task": ":verifyRelease", "outcome": "failed"}}}
+        (self.state / "beta" / "try.json").write_text(json.dumps(new))
+        with patch.object(channels, "STATE", self.state), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            channels.main(["status"])
+        summary = json.loads(out.getvalue())["betaTry"]["summary"]
+        self.assertIn("门禁结论：失败", summary)
+        self.assertIn("界面：失败", summary)
+        self.assertIn("Windows 真机：通过", summary)
+        failed_install = {**new, "install": {"outcome": "failed"}}
+        (self.state / "beta" / "try.json").write_text(json.dumps(failed_install))
+        with patch.object(channels, "STATE", self.state), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            channels.main(["status"])
+        self.assertEqual(json.loads(out.getvalue())["betaTry"]["summary"],
+                         "试装安装失败，未运行检查")
 
     def test_ic16_quick_never_updates_the_sealed_pointer(self):
         result = self.build()

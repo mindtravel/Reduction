@@ -43,7 +43,7 @@ class WindowsCandidateTest(unittest.TestCase):
         self.zip_installer = self.installer.read_bytes()
         self.check_digest = None
 
-    def run_checker(self, source, dist, stage, version, channel):
+    def run_checker(self, source, dist, stage, version, channel, **kwargs):
         archive = stage / f"Reduction-Windows-x64-v{version}.zip"
         release = version + "-" + "a" * 32
         manifest = json.dumps(dict(schema=2, releaseId=release, sourceVersion=self.fingerprint,
@@ -125,6 +125,28 @@ class WindowsCandidateTest(unittest.TestCase):
             self.installer.write_bytes(b"another installer")
             with self.assertRaisesRegex(ValueError, "Frozen Windows build input differs"):
                 self.build()
+
+    def test_deferred_checks_build_the_package_without_running_checks(self):
+        def build_only(source, distribution, stage, version, channel, **kwargs):
+            self.assertIs(kwargs.get("checks"), False)
+            archive = stage / f"Reduction-Windows-x64-v{version}.zip"
+            release = version + "-" + "a" * 32
+            manifest = json.dumps(dict(schema=2, releaseId=release, sourceVersion=self.fingerprint,
+                                       channel=channel, files={"lib/desktop.jar": windows.sha(self.jar)})).encode()
+            with ZipFile(archive, "w") as z:
+                z.writestr("bundle/release-manifest.json", manifest)
+                z.writestr("install-package.ps1", self.zip_installer)
+                z.write(self.jar, "bundle/lib/desktop.jar")
+
+        with patch.object(windows, "run_native", side_effect=build_only) as run, \
+                patch("windows_checks.run", side_effect=AssertionError("checks must be deferred")):
+            archive = self.build(source_version=self.fingerprint, checks=False)
+        self.assertEqual(run.call_args.kwargs["checks"], False)
+        receipt = json.loads((self.output / "windows-receipt.json").read_bytes())
+        self.assertEqual(receipt["checksOutcome"], "not-run")
+        self.assertEqual(receipt["checks"], [])
+        self.assertEqual(receipt["suites"], [])
+        self.assertEqual(receipt["packageSha256"], windows.sha(archive))
 
     def test_build_environment_exports_the_separate_windows_jdk(self):
         if shutil.which("bash") is None or shutil.which("python3") is None:
@@ -392,6 +414,35 @@ throw 'FIXTURE_MATRIX_REACHED'
 
 
 class WindowsCandidateDriverTest(unittest.TestCase):
+    def test_build_only_skips_windows_checks_when_they_are_deferred(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, distribution, stage = root / "source", root / "distribution", root / "stage"
+            for folder in (source, distribution, stage):
+                folder.mkdir()
+            powershell = root / "powershell.exe"
+            powershell.write_bytes(b"fixture")
+            commands = []
+
+            def fake_run(command, **kwargs):
+                commands.append(command)
+                (stage / "Reduction-Windows-x64-v1.2.3.zip").write_bytes(b"fixture zip")
+                (stage / "windows-build.json").write_text(json.dumps(
+                    {"schema": 1, "archive": "Reduction-Windows-x64-v1.2.3.zip", "javaHome": r"C:\\Windows JDK"}),
+                    encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.dict(os.environ, {"REDUCTION_WINDOWS_POWERSHELL": str(powershell)}, clear=True), \
+                    patch.object(windows, "load_requirements", return_value={"REDUCTION_POWERSHELL": str(powershell)}), \
+                    patch.object(windows, "native", side_effect=str), \
+                    patch.object(windows.subprocess, "run", side_effect=fake_run), \
+                    patch("windows_checks.run", side_effect=AssertionError("checks must be deferred")):
+                windows.run_native(source, distribution, stage, "1.2.3", "internal", checks=False)
+
+            self.assertEqual(commands[0][-1], "-BuildOnly")
+            self.assertEqual(len(commands), 1)
+            self.assertTrue((stage / "Reduction-Windows-x64-v1.2.3.zip").is_file())
+
     def test_default_path_builds_only_then_runs_independent_checks(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

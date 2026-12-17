@@ -140,9 +140,16 @@ def _has_artifacts(previous, lane):
         return False
     if lane == "android":
         return isinstance(previous.get("android"), dict)
+    checks = previous.get("checks") if isinstance(previous.get("checks"), dict) else {}
     if lane == "windows-package":
+        entry = checks.get("windows")
+        if isinstance(entry, dict) and entry.get("outcome") != "passed":
+            return False
         return isinstance(previous.get("windows"), dict)
     if lane == "frontend":
+        entry = checks.get("frontend")
+        if isinstance(entry, dict) and entry.get("outcome") != "passed":
+            return False
         return all(isinstance(previous.get(key), str)
                    for key in ("frontendEvidence", "uiRegressionEvidence",
                                "frontendReportSha256", "uiRegressionReportSha256"))
@@ -170,22 +177,71 @@ def _quick_gradle(snapshot, version, code, env, log_path, tasks, timing=None):
                           stdout_path=log_path, stderr_path=log_path)
 
 
+def extract_package_library(package, distribution):
+    """Restore the desktop library carried inside a Windows package for frontend checks."""
+    from zipfile import ZipFile
+    distribution = Path(distribution)
+    with ZipFile(package) as archive:
+        for name in archive.namelist():
+            if name.startswith("bundle/lib/"):
+                relative = name[len("bundle/"):]
+                require(source_archive.safe_name(relative), "Unsafe Windows package path: " + name)
+                target = distribution / relative
+                require(not target.is_symlink(), "Linked desktop distribution path")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(name))
+    require((distribution / "lib/desktop.jar").is_file(), "Windows package has no desktop JAR")
+    return distribution
+
+
 def _extract_distribution(state, previous, work):
     folder = _candidate_folder(state, previous)
     archive = folder / previous["windows"]["name"]
     require(archive.is_file() and not archive.is_symlink()
             and sha(archive) == previous["windows"]["sha256"],
             "Previous Windows package is missing or changed")
-    from zipfile import ZipFile
-    distribution = work / "dist"
-    with ZipFile(archive) as package:
-        for name in package.namelist():
-            if name.startswith("bundle/lib/"):
-                target = distribution / name[len("bundle/"):]
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(package.read(name))
-    require((distribution / "lib/desktop.jar").is_file(), "Previous Windows package has no desktop JAR")
-    return distribution
+    return extract_package_library(archive, work / "dist")
+
+
+def _retain_web_assets(snapshot, publish):
+    source = Path(snapshot) / "build/generated/webAssets"
+    require(source.is_dir() and not source.is_symlink(), "Quick build did not generate web assets")
+    files = []
+    for path in sorted(source.rglob("*")):
+        require(not path.is_symlink(), f"Linked web asset: {path.relative_to(source).as_posix()}")
+        if path.is_file():
+            files.append(path)
+        else:
+            require(path.is_dir(), f"Unexpected web asset entry: {path.relative_to(source).as_posix()}")
+    require(files, "Quick build generated no web assets")
+    target = Path(publish) / "web-assets.tar"
+    with tarfile.open(target, "w", format=tarfile.PAX_FORMAT) as archive:
+        for path in files:
+            name = path.relative_to(source).as_posix()
+            info = archive.gettarinfo(str(path), arcname=name)
+            info.mtime, info.uid, info.gid = 0, 0, 0
+            info.uname = info.gname = ""
+            with path.open("rb") as stream:
+                archive.addfile(info, stream)
+    return {"name": target.name, "sha256": sha(target)}
+
+
+def restore_web_assets(folder, entry, snapshot):
+    """Put the retained generated web assets back into a frozen source snapshot."""
+    assets = entry.get("webAssets")
+    require(isinstance(assets, dict) and assets.get("name") == "web-assets.tar"
+            and isinstance(assets.get("sha256"), str), "Quick candidate has no retained web assets")
+    archive = Path(folder) / assets["name"]
+    require(archive.is_file() and not archive.is_symlink() and sha(archive) == assets["sha256"],
+            "Stored quick web assets are damaged")
+    target = Path(snapshot) / "build/generated/webAssets"
+    target.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive) as files:
+        for item in files:
+            require(item.isfile() and source_archive.safe_name(item.name),
+                    "Unexpected entry in quick web assets")
+            files.extract(item, target, filter="data")
+    return target
 
 
 def _copy_previous_frontend(state, previous, quick, candidate):
@@ -248,6 +304,26 @@ def verify_quick_stored(folder, entry):
         evidence = folder.parent / relative
         require(evidence.is_dir() and evidence.resolve() == evidence,
                 f"Missing or linked stored quick {key}")
+    if "webAssets" in entry:
+        assets = entry["webAssets"]
+        require(isinstance(assets, dict) and assets.get("name") == "web-assets.tar"
+                and isinstance(assets.get("sha256"), str),
+                "Invalid stored quick web assets receipt")
+        archive = folder / assets["name"]
+        require(archive.is_file() and not archive.is_symlink() and sha(archive) == assets["sha256"],
+                "Stored quick web assets are damaged")
+    checks = entry.get("checks")
+    if checks is not None:
+        require(isinstance(checks, dict) and set(checks) <= {"frontend", "windows", "verifyRelease"},
+                "Invalid stored quick check outcomes")
+        for group, record in checks.items():
+            require(isinstance(record, dict) and isinstance(record.get("task"), str)
+                    and record.get("outcome") in ("not-run", "passed", "failed"),
+                    f"Invalid stored quick {group} check outcome")
+        frontend = checks.get("frontend")
+        if isinstance(frontend, dict) and frontend.get("outcome") == "passed":
+            require(entry.get("frontendEvidence") is not None,
+                    "A passed quick frontend check needs its stored evidence")
     return entry
 
 
@@ -261,7 +337,7 @@ def _candidate_version_code(state, base_code):
     return max(base_code, previous + 1, quick + 1)
 
 
-def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"):
+def build_quick(repo, state, desktop_only=False, timing=None, channel="internal", defer_checks=False):
     repo, state = Path(repo).resolve(), Path(state).resolve()
     require(channel in ("internal", "beta"), "A quick candidate installs to internal or beta")
     branch = ib.trusted_branch(repo)
@@ -306,6 +382,11 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
 
         previous = _previous(state)
         run, reuse, lane_inputs = lane_plan(state, previous, inputs, desktop_only, channel)
+        if defer_checks:
+            # Preview installs before its acceptance checks run; the checks read the
+            # candidate's frozen source and artifacts after installation.
+            run.discard("frontend")
+            reuse.discard("frontend")
         failure_path = quick / "last-failure.json"
         work = quick / ".work"
         if work.exists() or work.is_symlink():
@@ -320,9 +401,7 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
         run_receipt = None
         try:
             with (timing.phase("source.archive", parent="quick") if timing else _null()):
-                identity = source_archive.worktree_identity(repo)
-                source_archive.write_source_archive(repo, archive, inputs)
-                source_archive.require_worktree_identity(repo, identity)
+                identity = source_archive.write_source_archive(repo, archive, inputs)
                 source_hash = sha(archive)
             with (timing.phase("source.unpack", parent="quick") if timing else _null()):
                 snapshot.mkdir()
@@ -363,6 +442,8 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                 # The frontend checks read the assembled web assets from the snapshot; a reused
                 # desktop distribution does not bring them, so they are generated here.
                 tasks.append(":assembleWebAssets")
+            if defer_checks and ":assembleWebAssets" not in tasks:
+                tasks.append(":assembleWebAssets")
             gradle_log = _lane_log(run_dir, "gradle")
             if tasks:
                 try:
@@ -391,7 +472,8 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                             from windows_candidate import build_windows
                             options = {"timing": timing} if timing is not None else {}
                             package = build_windows(snapshot, distribution, out, version, channel,
-                                                    source_version=jar_source, **options)
+                                                    source_version=jar_source, checks=not defer_checks,
+                                                    **options)
                             require(package.is_file(), "Windows lane produced no package")
                             ib.verify_zip(package, jar_source, jar_sha, version, channel)
                             return package, out / "windows-receipt.json"
@@ -465,6 +547,7 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
             else:
                 evidence = quick_evidence = frontend_sha = quick_sha = None
 
+            web_assets = _retain_web_assets(snapshot, publish) if defer_checks else None
             result = {"candidate": candidate, "quick": True, "gate": dict(GATE_NOT_RUN),
                       "channel": channel, "versionName": version, "versionCode": code,
                       "sourceTarSha256": source_hash, "sourceVersion": jar_source,
@@ -472,6 +555,13 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                       "lanes": sorted(run), "reused": sorted(reuse), "laneInputs": lane_inputs,
                       "windowsName": windows_name, "windows": {"name": windows_name, "sha256": windows_sha},
                       "windowsReceiptSha256": windows_receipt_sha, "desktopJarSha256": jar_sha}
+            if web_assets is not None:
+                result["webAssets"] = web_assets
+                result["checks"] = {
+                    "frontend": {"task": "frontend", "outcome": "not-run"},
+                    "windows": {"task": "windows-checks", "outcome": "not-run"},
+                    "verifyRelease": {"task": ":verifyRelease", "outcome": "not-run"},
+                }
             if android_name is not None:
                 result["android"] = {"name": android_name, "sha256": android_sha}
             if evidence is not None:

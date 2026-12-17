@@ -144,7 +144,7 @@ def _resume_package(keep, version, channel, fingerprint, entries, classpath):
 
 
 def run_native(source, distribution, stage, version, channel, *, package=None, build=None, execute=None,
-               timing=None):
+               timing=None, checks=True):
     requirements = load_requirements(Path(__file__).resolve().parents[2])
     ps = Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or requirements["REDUCTION_POWERSHELL"])
     require(ps.is_file(), "Windows candidate verification requires local Windows PowerShell through WSL")
@@ -173,6 +173,8 @@ def run_native(source, distribution, stage, version, channel, *, package=None, b
             subprocess.run(command + ["-BuildOnly"], cwd=source, check=True, env=env)
         package = stage / windows_package_name(version)
         build = json.loads((stage / "windows-build.json").read_text(encoding="utf-8-sig"))
+    if not checks:
+        return
     java_home = os.environ.get("REDUCTION_WINDOWS_JAVA_HOME") or (build or {}).get("javaHome")
     from windows_checks import failure_summary, run as run_checks, suite_receipts
     timeout = int(os.environ.get("REDUCTION_WINDOWS_CHECK_TIMEOUT", "3600"))
@@ -196,9 +198,37 @@ def run_native(source, distribution, stage, version, channel, *, package=None, b
     suite_receipts(package, source, evidence=stage)
 
 
+def check_built_package(package, source, *, state=None, evidence=None, powershell=None, java_home=None,
+                        timeout=None, execute=None, report=None, timing=None):
+    """Run the Windows acceptance checks against an already built package; return failures and details."""
+    from windows_checks import failure_summary, run as run_checks, suite_receipts
+    if powershell is None:
+        requirements = load_requirements(Path(__file__).resolve().parents[2])
+        powershell = Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or requirements["REDUCTION_POWERSHELL"])
+        require(Path(powershell).is_file(),
+                "Windows candidate verification requires local Windows PowerShell through WSL")
+    if java_home is None:
+        java_home = os.environ.get("REDUCTION_WINDOWS_JAVA_HOME")
+    timeout = timeout or int(os.environ.get("REDUCTION_WINDOWS_CHECK_TIMEOUT", "3600"))
+
+    def notify(reused_ids, ran_ids):
+        print("windows checks: reused " + (", ".join(reused_ids) or "none")
+              + "; ran " + (", ".join(ran_ids) or "none"), flush=True)
+        if report is not None:
+            report(reused_ids, ran_ids)
+
+    failures = run_checks(Path(package), Path(source), state=state, evidence=evidence,
+                          powershell=powershell, java_home=java_home, timeout=timeout,
+                          execute=execute, report=notify, timing=timing)
+    if failures:
+        return failures, failure_summary(package, failures, state=state)
+    suite_receipts(package, source, state=state, evidence=evidence)
+    return [], []
+
+
 def build_windows(source: Path, distribution: Path, output: Path, version: str, channel: str, *,
                   source_version: str | None = None, commit: str | None = None,
-                  keep: Path | None = None, execute=None, timing=None) -> Path:
+                  keep: Path | None = None, execute=None, timing=None, checks: bool = True) -> Path:
     """Return a ZIP accepted by the package and interactive Windows contracts. Never publishes."""
     from android_publish import locked, save
 
@@ -234,14 +264,15 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
             elif retained is not None:
                 candidate, metadata = retained
                 run_native(source, distribution, stage, version, channel,
-                           package=candidate, build=metadata,
+                           package=candidate, build=metadata, checks=checks,
                            **({"execute": execute} if execute is not None else {}),
                            **({"timing": timing} if timing is not None else {}))
-                suites = [json.loads((stage / (suite + ".json")).read_text(encoding="utf-8-sig"))
-                          for suite in ("package", "interactive")]
+                suites = [] if not checks else [
+                    json.loads((stage / (suite + ".json")).read_text(encoding="utf-8-sig"))
+                    for suite in ("package", "interactive")]
             else:
                 try:
-                    run_native(source, distribution, stage, version, channel,
+                    run_native(source, distribution, stage, version, channel, checks=checks,
                                **({"execute": execute} if execute is not None else {}),
                                **({"timing": timing} if timing is not None else {}))
                 except WindowsCheckFailure:
@@ -252,16 +283,20 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
                                      json.loads(metadata.read_text(encoding="utf-8-sig"))
                                      if metadata.is_file() else {})
                     raise
-                suites = [json.loads((stage / (suite + ".json")).read_text(encoding="utf-8-sig"))
-                          for suite in ("package", "interactive")]
+                suites = [] if not checks else [
+                    json.loads((stage / (suite + ".json")).read_text(encoding="utf-8-sig"))
+                    for suite in ("package", "interactive")]
                 candidate = stage / windows_package_name(version)
-            evidence = verify(suites)
+            evidence = verify(suites) if checks else None
             identity = inspect_package(candidate, version, channel, fingerprint, entries, classpath)
-            require(all(evidence.get(key) == value for key, value in identity.items()),
-                    "Windows contract suites did not verify these final ZIP bytes")
+            if checks:
+                require(all(evidence.get(key) == value for key, value in identity.items()),
+                        "Windows contract suites did not verify these final ZIP bytes")
             result = dict(schema=1, platform="windows-x64", channel=channel, versionName=version, commit=commit,
                           zip=package.name, size=candidate.stat().st_size, desktopJarSha256=classpath["desktop.jar"],
-                          checks=evidence["checks"], suites=suites, **identity)
+                          checks=evidence["checks"] if checks else [], suites=suites, **identity)
+            if not checks:
+                result["checksOutcome"] = "not-run"
             if candidate == package:
                 require(record == result, "Existing Windows candidate receipt differs from the frozen build")
             else:

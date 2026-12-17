@@ -33,7 +33,8 @@ class ReleaseEntryTest(unittest.TestCase):
         shutil.copyfile(Path(__file__).with_name("release.sh"), self.entry)
         shutil.copyfile(Path(__file__).parent.parent / "build/build-lock.sh",
                         self.root / "dev/build/build-lock.sh")
-        for name in ("prepare_run.py", "release_state.py", "requirements.py", "requirements.env", "update_placement.py"):
+        for name in ("prepare_run.py", "release_state.py", "requirements.py", "requirements.env",
+                     "update_placement.py", "release_failure.py"):
             shutil.copyfile(Path(__file__).with_name(name), self.entry.parent / name)
         (self.root / "dev/build/env.sh").write_text("# Fixture: no machine configuration.\n")
         # Doctor delegates to the shared checker; this contract test replaces external tools.
@@ -100,10 +101,24 @@ elif kind=="channels":
         (state/"internal/latest.json").write_text(json.dumps(record))
         print(json.dumps(record)); raise SystemExit(0)
     if args[0]=="quick":
+        state=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"
+        quick_exit=int(os.environ.get("FIXTURE_QUICK_EXIT","0"))
+        if quick_exit:
+            lane="desktop"
+            log=state/"internal"/"quick"/"build-runs"/("a"*64)/"gradle.log"
+            log.parent.mkdir(parents=True,exist_ok=True)
+            log.write_text("> Task :platform:windows:installDist FAILED\\n"
+                           "Execution failed for task ':platform:windows:installDist'.\\n"
+                           "> "+os.environ.get("FIXTURE_QUICK_FAILURE","fixture build assertion")+"\\n")
+            failure=state/"internal"/"quick"/"last-failure.json"
+            failure.parent.mkdir(parents=True,exist_ok=True)
+            failure.write_text(json.dumps({"candidate":"a"*64,"quick":True,"lane":lane,
+                                           "log":str(log),"error":"Subprocess exited 1"}))
+            print("fixture quick build failed",file=sys.stderr)
+            raise SystemExit(quick_exit)
         channel="beta" if "--channel" in args and "beta" in args else "internal"
         version=os.environ.get("FIXTURE_VERSION","1.2.3")
         candidate=os.environ.get("FIXTURE_CANDIDATE","a"*64)
-        state=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"
         folder=state/"internal"/"quick"/candidate
         folder.mkdir(parents=True,exist_ok=True)
         release=os.environ.get("FIXTURE_SEALED_RELEASE",version+"-"+"a"*32)
@@ -128,8 +143,40 @@ elif kind=="channels":
         print(json.dumps(record)); raise SystemExit(0)
     if args[0]=="quick-check":
         raise SystemExit(int(os.environ.get("FIXTURE_COMPAT_EXIT","0")))
+    if args[0]=="quick-checks":
+        candidate=args[1]; group=args[2]
+        state=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"
+        log=pathlib.Path(args[args.index("--log")+1]) if "--log" in args else state/"ship-try-"+group+".log"
+        result=pathlib.Path(args[args.index("--result")+1]) if "--result" in args else None
+        log.parent.mkdir(parents=True,exist_ok=True)
+        log.write_text("fixture "+group+" log\\n")
+        code=int(os.environ.get({"frontend":"FIXTURE_FRONTEND_EXIT","windows":"FIXTURE_WINDOWS_EXIT"}[group],"0"))
+        task="chat-composer" if group=="frontend" else "CARD01"
+        message=os.environ.get("FIXTURE_"+group.upper()+"_FAILURE","fixture assertion failed")
+        record={"candidate":candidate,"group":group,"task":task,
+                "outcome":"passed" if code==0 else "failed","log":str(log),
+                "failures":[] if code==0 else [{"task":task,"message":message}]}
+        if result is not None:
+            result.parent.mkdir(parents=True,exist_ok=True)
+            result.write_text(json.dumps(record))
+        raise SystemExit(code)
     if args[0]=="quick-gate":
-        raise SystemExit(int(os.environ.get("FIXTURE_GATE_EXIT","0")))
+        candidate=args[1]
+        state=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"
+        result=pathlib.Path(args[args.index("--result")+1]) if "--result" in args else None
+        code=int(os.environ.get("FIXTURE_GATE_EXIT","0"))
+        log=state/"ship-try-gate.log"
+        log.parent.mkdir(parents=True,exist_ok=True)
+        log.write_text("fixture gate log\\n")
+        task=os.environ.get("FIXTURE_GATE_TASK",":verifyRelease")
+        message=os.environ.get("FIXTURE_GATE_FAILURE","fixture gate failed")
+        record={"candidate":candidate,"group":"verifyRelease","task":task,
+                "outcome":"passed" if code==0 else "failed","log":str(log),
+                "failures":[] if code==0 else [{"task":task,"message":message}]}
+        if result is not None:
+            result.parent.mkdir(parents=True,exist_ok=True)
+            result.write_text(json.dumps(record))
+        raise SystemExit(code)
     action,channel,version,flag,candidate,*extra=args
     assert flag=="--candidate"
     path=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"/channel/version/"seal.json"
@@ -540,6 +587,91 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertFalse(any(row[0] == "powershell" and "-File" in row for row in self.observed()))
         self.assertFalse(any(row[:2] == ["channels", "quick-gate"] for row in self.observed()))
         self.assertFalse((self.state / "beta" / "try.json").exists())
+
+    def test_try_builds_with_deferred_checks_then_installs_before_running_checks(self):
+        result = self.run_entry("try")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.observed()
+        quick = next(i for i, row in enumerate(calls) if row[:2] == ["channels", "quick"])
+        self.assertIn("--defer-checks", calls[quick])
+        install = next(i for i, row in enumerate(calls)
+                       if row[0] == "powershell" and "-File" in row)
+        groups = {row[3]: i for i, row in enumerate(calls) if row[:2] == ["channels", "quick-checks"]}
+        gate = next(i for i, row in enumerate(calls) if row[:2] == ["channels", "quick-gate"])
+        self.assertEqual(set(groups), {"frontend", "windows"})
+        self.assertLess(quick, install)
+        self.assertLess(install, min(groups.values()))
+        self.assertLess(max(groups.values()), gate)
+        lines = result.stdout.splitlines()
+        ready = next(i for i, line in enumerate(lines) if "预览已装好，可以测了" in line)
+        checks = next(i for i, line in enumerate(lines) if "post-install checks" in line)
+        self.assertLess(ready, checks)
+        receipt = json.loads((self.state / "beta" / "try.json").read_text())
+        self.assertEqual(receipt["build"]["outcome"], "passed")
+        self.assertEqual(receipt["install"]["outcome"], "passed")
+        for group in ("frontend", "windows", "verifyRelease"):
+            with self.subTest(group=group):
+                self.assertEqual(receipt["checks"][group]["outcome"], "passed")
+                self.assertTrue(Path(receipt["checks"][group]["log"]).is_file())
+        self.assertEqual(receipt["gate"]["outcome"], "passed")
+        self.assertEqual(receipt["releaseId"], self.release_id)
+
+    def test_try_reports_the_real_reason_when_a_post_install_check_fails(self):
+        self.install_fixture()
+        result = self.run_entry("try", FIXTURE_WINDOWS_EXIT="1",
+                                FIXTURE_WINDOWS_FAILURE="expected card body")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CARD01", result.stderr)
+        self.assertIn("expected card body", result.stderr)
+        self.assertIn("ship-try-windows.log", result.stderr)
+        self.assertIn(f"install beta {self.version}", result.stderr)
+        receipt = json.loads((self.state / "beta" / "try.json").read_text())
+        self.assertEqual(receipt["checks"]["frontend"]["outcome"], "passed")
+        self.assertEqual(receipt["checks"]["windows"]["outcome"], "failed")
+        self.assertEqual(receipt["checks"]["verifyRelease"]["outcome"], "passed")
+        self.assertEqual(receipt["failures"][0]["task"], "CARD01")
+        self.assertIn("expected card body", receipt["failures"][0]["message"])
+
+    def test_try_prints_the_gate_failure_task_and_assertion(self):
+        result = self.run_entry("try", FIXTURE_GATE_EXIT="1",
+                                FIXTURE_GATE_TASK=":runtime:api:test",
+                                FIXTURE_GATE_FAILURE="expected:<1> but was:<2>")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(":runtime:api:test", result.stderr)
+        self.assertIn("expected:<1> but was:<2>", result.stderr)
+        self.assertIn("ship-try-gate.log", result.stderr)
+        receipt = json.loads((self.state / "beta" / "try.json").read_text())
+        self.assertEqual(receipt["gate"]["outcome"], "failed")
+        self.assertEqual(receipt["checks"]["verifyRelease"]["outcome"], "failed")
+        self.assertEqual(receipt["checks"]["frontend"]["outcome"], "passed")
+        self.assertEqual(receipt["checks"]["windows"]["outcome"], "passed")
+        self.assertEqual(receipt["failures"][0]["task"], ":runtime:api:test")
+        self.assertIn("expected:<1> but was:<2>", receipt["failures"][0]["message"])
+
+    def test_try_records_a_build_failure_and_prints_the_real_reason(self):
+        result = self.run_entry("try", FIXTURE_QUICK_EXIT="1",
+                                FIXTURE_QUICK_FAILURE="Fixture build assertion")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(":platform:windows:installDist", result.stderr)
+        self.assertIn("Fixture build assertion", result.stderr)
+        self.assertIn("gradle.log", result.stderr)
+        receipt = json.loads((self.state / "beta" / "try.json").read_text())
+        self.assertEqual(receipt["build"]["outcome"], "failed")
+        self.assertEqual(receipt["install"]["outcome"], "not-run")
+        self.assertEqual(receipt["gate"]["outcome"], "not-run")
+        self.assertFalse(any(row[0] == "powershell" for row in self.observed()))
+
+    def test_try_records_an_install_failure_without_running_checks(self):
+        result = self.run_entry("try", FIXTURE_INSTALL_EXIT="1")
+        self.assertNotEqual(result.returncode, 0)
+        receipt = json.loads((self.state / "beta" / "try.json").read_text())
+        self.assertEqual(receipt["build"]["outcome"], "passed")
+        self.assertEqual(receipt["install"]["outcome"], "failed")
+        self.assertEqual(receipt["checks"]["frontend"]["outcome"], "not-run")
+        self.assertEqual(receipt["checks"]["windows"]["outcome"], "not-run")
+        self.assertEqual(receipt["gate"]["outcome"], "not-run")
+        self.assertFalse(any(row[:2] in (["channels", "quick-checks"], ["channels", "quick-gate"])
+                             for row in self.observed()))
 
     def test_ship_never_runs_quick_or_a_try_gate(self):
         result = self.run_entry("ship", "beta", self.version)
