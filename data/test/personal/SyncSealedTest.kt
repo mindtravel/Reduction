@@ -126,6 +126,30 @@ class SyncSealedTest {
         assertEquals(listOf(SealedPersonalExchange.DownloadProgress(0, 0)), progress)
     }
 
+    @Test fun sidesThatAlreadyAgreeDoNotSendTheirWholeLibraryAgain() {
+        val pair = direct()
+        val client = SealedPersonalExchange(phone)
+        val server = SealedPersonalExchange(pc)
+        pc.transaction { put(Card(CardId("agreed"), "Agreed fixture")) }
+        var packets = 0
+        val send = { packet: JSONObject, part: Boolean -> packets++; server.acceptTransfer(packet, part).payload }
+        client.transfer(pair, { true }, send)
+        assertEquals(2, packets)
+        packets = 0
+        val quiet = client.transfer(pair, { true }, send)
+        assertEquals("only the offer travels", 1, packets)
+        assertFalse(quiet.changed || quiet.more)
+        // A change on either side brings the full exchange back, after any number of quiet rounds.
+        phone.transaction { put(Card(CardId("from-phone"), "Phone fixture")) }
+        packets = 0
+        client.transfer(pair, { true }, send)
+        assertEquals(2, packets)
+        assertNotNull(pc.transaction { catalog().cards[CardId("from-phone")] })
+        pc.transaction { put(Card(CardId("from-pc"), "Computer fixture")) }
+        assertTrue(client.transfer(pair, { true }, send).changed)
+        assertNotNull(phone.transaction { catalog().cards[CardId("from-pc")] })
+    }
+
     @Test fun invitationCanBeRedeemedOnceAndALostReplyCannotRepeatAuthorization() {
         val client = SealedPersonalExchange(phone)
         val server = SealedPersonalExchange(pc)

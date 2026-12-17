@@ -138,6 +138,8 @@ class ModelSettingsSyncTest {
         assertTrue(f.equalRoles())
         assertEquals(modelJson(profile("assistant", "desktop")), f.phone.read("assistant"))
         assertEquals(modelJson(profile("worker", "phone")), f.pc.read("worker"))
+        // Sides that already agree no longer exchange their whole state, so the round needs something to carry.
+        f.pc.write("assistant", profile("assistant", "desktop-again"))
         var edited = false
         val applied = f.transfer(transport = { packet, part ->
             val before = f.pc.transaction { meta("sync.received") }
