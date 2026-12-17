@@ -100,8 +100,10 @@ class CodexWire internal constructor(
         fun require(condition: Boolean, message: String) {
             if (!condition) throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, message)
         }
-        require(config.getString("model_provider") == "openai" && config.isNull("openai_base_url"), "Codex 提供方不是官方订阅")
-        require(config.getString("chatgpt_base_url").trimEnd('/') == "https://chatgpt.com/backend-api", "Codex 订阅地址不符")
+        // An installation that never chose a provider reports none, which is the official one.
+        require((config.isNull("model_provider") || config.opt("model_provider") == "openai") && config.isNull("openai_base_url"),
+            "Codex 提供方不是官方订阅")
+        require((config.opt("chatgpt_base_url") as? String)?.trimEnd('/') == "https://chatgpt.com/backend-api", "Codex 订阅地址不符")
         return config
     }
 

@@ -41,7 +41,20 @@ internal class LibraryTransfer(private val store: PersonalStore) {
             return reply.getJSONObject("payload")
         }
         val offered = pending.sent.referencedBlobs()
-        val missing = call("offer",JSONObject().put("hashes",offered.json())).getJSONObject("missing")
+        val offer = call("offer",JSONObject().put("hashes",offered.json()))
+        val missing = offer.getJSONObject("missing")
+        // The computer already holds exactly what this phone would send, so neither side has anything to
+        // learn from the other's full image. An older computer does not say what it holds and gets the image.
+        if (missing.length()==0 && offer.opt("state")==state(pending.request.getJSONObject("snapshot"),pending.models?.encode()) &&
+            store.transaction {
+                // Skipping is only safe once this side has already recorded the computer's agreement to exactly this.
+                meta("sync.desktop") == pair.identity &&
+                    meta("sync.baseline")?.let(::JSONObject)?.similar(PersonalBaseline.from(pending.sent).encode()) == true &&
+                    (pending.models == null || meta(ModelSettingsSync.BASELINE)?.let(::JSONObject)?.similar(pending.models.baseline()) == true)
+            }) {
+            onProgress(SealedPersonalExchange.DownloadProgress(0, 0))
+            return PersonalExchange.Applied(changed=false, more=false, conflicts=emptyList())
+        }
         for (key in missing.keys()) {
             val hash = BlobHash(key)
             require(hash in offered)
@@ -103,7 +116,8 @@ internal class LibraryTransfer(private val store: PersonalStore) {
                 if (sequence==offered) require(transferParts.wanted(UPLOAD)==hashes)
                 setMeta("sync.offerSequence",sequence.toString())
                 val missing = transferParts.prepare(UPLOAD,hashes)
-                answer(JSONObject().put("missing",JSONObject(missing.mapKeys { it.key.value })))
+                answer(JSONObject().put("missing",JSONObject(missing.mapKeys { it.key.value }))
+                    .put("state",state(PersonalWire.encodeCatalog(catalog()),modelSettings.forSync()?.encode())))
             }
             "write" -> {
                 require(sequence>received)
@@ -132,6 +146,17 @@ internal class LibraryTransfer(private val store: PersonalStore) {
             else -> throw IllegalArgumentException("Unknown personal transfer action")
         }
         result.copy(payload = JSONObject().put("id",id).put("payload",result.payload))
+    }
+
+    /** One value for everything a commit would carry, so two sides can tell they already agree. */
+    private fun state(snapshot: JSONObject, models: JSONObject?): String {
+        // Object keys carry no order of their own, so they are written sorted.
+        fun ordered(value: Any?): Any? = when (value) {
+            is JSONObject -> JSONArray(value.keys().asSequence().sorted().flatMap { listOf(it, ordered(value.get(it))) }.toList())
+            is JSONArray -> JSONArray((0 until value.length()).map { ordered(value.get(it)) })
+            else -> value
+        }
+        return BlobHash.of(JSONArray(listOf(ordered(snapshot), ordered(models ?: JSONObject.NULL))).toString().toByteArray(Charsets.UTF_8)).value
     }
 
     private companion object {

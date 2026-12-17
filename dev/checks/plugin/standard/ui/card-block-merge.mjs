@@ -746,6 +746,69 @@ try {
     await page.close();
   }
 
+  // An outside rename while the card is open for editing: the untouched title follows the new
+  // path, and only a title the user typed is kept as an intent to rename.
+  {
+    const watchRenames = page => page.evaluate(() => {
+      window.__renames = [];
+      const rawRename = window.Android.renameCard;
+      window.Android.renameCard = raw => { window.__renames.push(JSON.parse(raw).path); return rawRename(raw); };
+      window.__outsideRename = path => {
+        const snapshot = JSON.parse(window.Android.cardEditorSnapshot('card-main'));
+        const receipt = JSON.parse(rawRename(JSON.stringify({scope: snapshot.scope, operationId: crypto.randomUUID(),
+          action: 'rename', cardId: snapshot.cardId, revision: snapshot.revision, path})));
+        if (receipt.status !== 'renamed') throw Error('outside rename rejected: ' + receipt.status);
+        window.Native.onCardsChanged(JSON.stringify({[snapshot.cardId]: receipt.revision}));
+      };
+      window.__renameState = () => {
+        const snapshot = JSON.parse(window.Android.cardEditorSnapshot('card-main'));
+        return {path: snapshot.path, content: snapshot.content, renames: window.__renames.slice(),
+          input: document.getElementById('cardNameInput').value,
+          status: document.getElementById('cardSaveState').textContent};
+      };
+    });
+    const renameState = page => page.evaluate(() => window.__renameState());
+
+    const {page, cdp} = await openCard();
+    await watchRenames(page);
+    await page.evaluate(() => window.__outsideRename('归档/主卡'));
+    await pageDelay(500);
+    const followed = await renameState(page);
+    assert.equal(followed.path, '归档/主卡', 'editor moved the card back to its old path: ' + JSON.stringify(followed));
+    assert.equal(followed.input, '归档/主卡', 'title input kept the old path: ' + JSON.stringify(followed));
+    assert.deepEqual(followed.renames, [], 'editor sent a rename the user never asked for');
+    await focusText(page, '第三段原有文字', {offset: 0});
+    await cdp.send('Input.insertText', {text: '改名后继续写'});
+    try {
+      await page.waitForFunction(() => window.__renameState().content.includes('改名后继续写'), undefined, {timeout: 8000});
+    } catch { throw Error('timed out: save after outside rename — ' + JSON.stringify(await renameState(page))); }
+    await pageDelay(300);
+    const afterSave = await renameState(page);
+    assert.equal(afterSave.path, '归档/主卡', 'saving moved the card back: ' + JSON.stringify(afterSave));
+    assert.equal(afterSave.input, '归档/主卡');
+    assert.deepEqual(afterSave.renames, [], 'saving sent a rename the user never asked for');
+    await cdp.detach();
+    await page.close();
+
+    const typed = await openCard();
+    await watchRenames(typed.page);
+    await typed.page.evaluate(() => {
+      const input = document.getElementById('cardNameInput');
+      input.value = '我起的名字';
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      window.__outsideRename('归档/主卡');
+    });
+    try {
+      await typed.page.waitForFunction(() => window.__renameState().path === '我起的名字', undefined, {timeout: 8000});
+    } catch { throw Error('timed out: typed title after outside rename — ' + JSON.stringify(await renameState(typed.page))); }
+    const kept = await renameState(typed.page);
+    assert.equal(kept.input, '我起的名字', 'outside rename replaced the title the user typed: ' + JSON.stringify(kept));
+    assert.deepEqual(kept.renames, ['我起的名字'], 'the typed title was not the one rename sent');
+    report.scenarios.push({name: 'outside-rename-follows-untouched-title-and-keeps-typed-title', followed, afterSave, kept});
+    await typed.cdp.detach();
+    await typed.page.close();
+  }
+
   const spec = new URL('../../../../../docs/plugin/standard/cards/card-page-mode.md', import.meta.url);
   const labels = {
     BM01: '组词中收到外部块改动，先记下不改字',

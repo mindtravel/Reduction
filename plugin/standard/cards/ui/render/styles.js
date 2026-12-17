@@ -24,9 +24,8 @@ export const cardStyles = `
   .card-privacy-control { position:fixed; z-index:6; padding:5px 8px; border:1px solid #888; border-radius:4px; background:#222; color:#fff; font:12px/1.5 var(--font-ui); cursor:pointer; }
   .card-change-overlay { position:absolute; top:0; left:0; width:0; height:0; z-index:7; pointer-events:none; font:12px/1.4 var(--font-ui); }
   .card-change-overlay > * { pointer-events:auto; }
-  .card-change-mark { position:absolute; width:14px; padding:0; border:0; background:transparent; cursor:pointer; }
-  .card-change-mark::before { content:""; position:absolute; inset-inline-start:5px; top:0; bottom:0; width:3px; border-radius:2px; background:var(--card-accent,var(--accent,#548bc9)); opacity:.85; }
-  .card-change-mark::after { content:""; position:absolute; inset-inline-start:3px; top:2px; width:7px; height:7px; border-radius:50%; background:var(--card-accent,var(--accent,#548bc9)); box-shadow:0 0 0 2px var(--card-paper,var(--card-panel,#111)); }
+  .card-change-mark { position:absolute; width:14px; height:18px; padding:0; border:0; background:transparent; cursor:pointer; }
+  .card-change-mark::before { content:""; position:absolute; left:4px; top:50%; margin-top:-4px; border-top:4px solid transparent; border-bottom:4px solid transparent; border-left:6px solid var(--card-accent,var(--accent,#548bc9)); }
   .card-change-mark:focus-visible { outline:2px solid var(--card-accent,var(--accent,#548bc9)); outline-offset:2px; }
   .card-change-tip, .card-change-menu { position:absolute; min-width:7rem; padding:4px 6px; border:1px solid var(--card-border,var(--border,#8886)); border-radius:4px; background:var(--card-panel,var(--panel,#222)); color:var(--card-ink,var(--text,#fff)); box-shadow:0 4px 14px #0006; white-space:nowrap; }
   .card-change-menu { display:flex; flex-direction:column; gap:2px; }

@@ -44,6 +44,15 @@ export function createBlockNotice({doc, onDiff, onRevert, onResolve}) {
     if (event.key === 'Escape') closeMenu();
   });
 
+  // The arrow's hit area; the stylesheet gives .card-change-mark the same height.
+  const MARK_HEIGHT = 18;
+  // Middle of the block's first line, so the arrow points at where the changed text starts.
+  function firstLineMiddle(node, rect) {
+    const style = doc.defaultView?.getComputedStyle(node);
+    const line = parseFloat(style?.lineHeight) || (parseFloat(style?.fontSize) || 16) * 1.2;
+    const inset = (parseFloat(style?.paddingTop) || 0) + (parseFloat(style?.borderTopWidth) || 0);
+    return Math.min(inset + line / 2, Math.max(rect.height / 2, MARK_HEIGHT / 2));
+  }
   // A change mark stands beside the card, not on it: its column is measured from the card's
   // own edge (the body box), so it never sits on the card's padding or inside a nested block.
   function place(element, target, anchor, gap = 0, beside = false) {
@@ -53,13 +62,16 @@ export function createBlockNotice({doc, onDiff, onRevert, onResolve}) {
     if (node?.isConnected) {
       const rect = node.getBoundingClientRect();
       const edge = beside ? doc.body.getBoundingClientRect().left : rect.left;
-      element.style.top = Math.max(0, (target ? rect.top : rect.bottom - 8) + scrollY + gap) + 'px';
+      // With no block left to point at, a mark points at the seam under its anchor.
+      const top = !beside ? (target ? rect.top : rect.bottom - 8)
+        : (target ? rect.top + firstLineMiddle(target, rect) : rect.bottom) - MARK_HEIGHT / 2;
+      element.style.top = Math.max(0, top + scrollY + gap) + 'px';
       element.style.left = Math.max(2, edge + scrollX - 16) + 'px';
-      if (target) element.style.height = Math.max(18, Math.min(rect.height, 4000)) + 'px';
+      if (target && !beside) element.style.height = Math.max(18, Math.min(rect.height, 4000)) + 'px';
     } else {
       element.style.top = scrollY + 12 + gap + 'px';
       element.style.left = '4px';
-      if (target) element.style.height = '18px';
+      if (target && !beside) element.style.height = '18px';
     }
   }
   function reposition() {

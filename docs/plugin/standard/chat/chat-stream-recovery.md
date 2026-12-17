@@ -55,7 +55,7 @@ stateDiagram-v2
 }
 ```
 
-`history` 使用现有 `loadHistory` 条目结构。助手回复记录可带 `cards: [{title, href}]`，来自该回复保存的同一字段：任务结果的核对成品和本轮读卡工具回执按卡片稳定 ID 去重，不从回复正文里提取，对话页与桌宠气泡共用。`speaking` 和 `playingId` 都是从宿主 `SpeechController.playingId` 实时取出的投影；每条事件也携带同一投影，页面不另存朗读状态。`active` 没有进行中回复时为 `null`；`phase` 只取 `thinking`、`tools`、`text`，工具 `state` 只取 `running`、`done`、`failed`。只有工具完成时才提供 `durationMs`、`result`。同名工具按第一个尚未完成的调用匹配，工具开始时清除之前的序言正文，沿用当前界面语义。`speaking` 独立反映语音状态，快照不包含音频数据。
+`history` 使用现有 `loadHistory` 条目结构。助手回复记录可带 `cards: [{title, href}]`，来自该回复保存的同一字段：任务结果的核对成品和本轮改动卡片的工具回执按卡片稳定 ID 去重，不从回复正文里提取，对话页与桌宠气泡共用。`speaking` 和 `playingId` 都是从宿主 `SpeechController.playingId` 实时取出的投影；每条事件也携带同一投影，页面不另存朗读状态。`active` 没有进行中回复时为 `null`；`phase` 只取 `thinking`、`tools`、`text`，工具 `state` 只取 `running`、`done`、`failed`。只有工具完成时才提供 `durationMs`、`result`。同名工具按第一个尚未完成的调用匹配，工具开始时清除之前的序言正文，沿用当前界面语义。`speaking` 独立反映语音状态，快照不包含音频数据。
 
 普通 Native 事件仍为 `{fn,args}`，新增 `epoch` 与 `sequence`；`onReplyBegin`、`onAgentReplyBegin` 起始帧还可携带可选顶层 `originMessageId`，不改变 `args`。若空闲快照已经包含排队用户消息，后续开始帧必须按这个 ID 复用该用户行，不能重复追加。快照序号是同一把状态锁下的采样截止点，此后事件序号严格增加。序号为 JavaScript 安全整数，epoch 每次宿主展示流创建时改变。音频、审批、gaze 等辅助 `signal` 不属于 Native 序号空间，也不进入恢复快照。
 

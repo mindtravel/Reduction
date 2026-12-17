@@ -249,7 +249,7 @@ class ConversationHistoryTest {
         assertFalse(history.contains("无法撤销"))
     }
 
-    @Test fun replyCardsComeFromToolReceiptsWithinOneTurn() {
+    @Test fun replyCardsComeFromCardChangeReceiptsNotFromReads() {
         val dir = temp.newFolder()
         seed(dir, JSONArray().put(line("source", "查卡")))
         val finished = java.util.concurrent.CountDownLatch(1)
@@ -261,6 +261,10 @@ class ConversationHistoryTest {
                 .put("cards", JSONArray()
                     .put(JSONObject().put("id", "card-one").put("name", "甲"))
                     .put(JSONObject().put("id", "card-two").put("name", "乙"))).toString())
+            // A move receipt is the only one of the three that changed a card.
+            callbacks.onToolFinished("card", 1, true, JSONObject().put("action", "card.move")
+                .put("operationId", "op-1").put("cardId", "card-three").put("fromPath", "丙")
+                .put("toPath", "归档/丙").toString())
             callbacks.onCompleted("只写卡片名甲和乙")
         }
         conversation.onWorkspaceDeliveryReady = { finished.countDown() }
@@ -271,11 +275,9 @@ class ConversationHistoryTest {
             .last { it.getString("role") == "assistant" }
         assertEquals("只写卡片名甲和乙", row.getString("content"))
         val cards = row.getJSONArray("cards")
-        assertEquals(2, cards.length())
-        assertEquals("甲", cards.getJSONObject(0).getString("title"))
-        assertEquals("#card=card-one", cards.getJSONObject(0).getString("href"))
-        assertEquals("乙", cards.getJSONObject(1).getString("title"))
-        assertEquals("#card=card-two", cards.getJSONObject(1).getString("href"))
+        assertEquals(1, cards.length())
+        assertEquals("归档/丙", cards.getJSONObject(0).getString("title"))
+        assertEquals("#card=card-three", cards.getJSONObject(0).getString("href"))
         val reopenedRows = JSONArray(open(dir).historyJson())
         val reopened = (0 until reopenedRows.length()).map(reopenedRows::getJSONObject)
             .last { it.getString("role") == "assistant" }
