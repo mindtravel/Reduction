@@ -270,7 +270,9 @@ def failure_summary(package, failures, *, state=None):
     for check_id in failures:
         receipt = _read_json(store / (check_id + ".failed.json")) or {}
         lines = [line.strip() for line in receipt.get("output", []) if line.strip()]
-        detail = " / ".join(lines[-DETAIL_LINES:]) if lines else "no output recorded"
+        # A check that names its failed cases says more than the shell's trailing error decoration.
+        named = [line.strip() for line in lines if re.match(r"\s*FAIL[: ]", line)]
+        detail = " / ".join((named or lines)[-DETAIL_LINES:])[:600] if lines else "no output recorded"
         summary.append(f"{check_id}: {detail}")
     return summary
 

@@ -114,11 +114,15 @@ object CardComponents {
                             return JSONObject().put("source", it).put("revision", revision(it))
                         }
                     }
-                    require(matches.size == 1) {
-                        if (matches.isEmpty()) "目标不存在" else "目标匹配多个组件，请用组件目录的 ref 和 old"
+                    // The component list shows a ref beside each label; a ref handed in as the target means that component.
+                    if (matches.isEmpty() && Regex("[0-9a-f]{8,}\\.\\d+").matches(wanted)) resolve(wanted)
+                    else {
+                        require(matches.size == 1) {
+                            if (matches.isEmpty()) "目标不存在" else "目标匹配多个组件，请用组件目录的 ref 和 old"
+                        }
+                        val index = matches.single()
+                        index + 1 to items[index]
                     }
-                    val index = matches.single()
-                    index + 1 to items[index]
                 }
                 change.has("block") -> {
                     require(request.optString("revision") == revision) { CARD_VERSION_CHANGED }
