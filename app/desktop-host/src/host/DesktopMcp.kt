@@ -357,6 +357,24 @@ internal class DesktopMcp(
         if (item.has("idempotent")) item.getBoolean("idempotent") else null
     private fun emptySchema() = JSONObject().put("type", "object").put("properties", JSONObject())
     private fun mayCommit(item: JSONObject): Boolean = item.optBoolean("mayCommit", false)
+    /**
+     * The manifest may name the parameters the model is told about (`params`: name to description). The
+     * service's other parameters keep their defaults and are not sent to the model; required ones always stay.
+     * An empty description drops the service's own text for that parameter.
+     */
+    private fun offered(item: JSONObject, schema: JSONObject): JSONObject {
+        val params = item.optJSONObject("params") ?: return schema
+        val properties = schema.optJSONObject("properties") ?: return schema
+        val required = schema.optJSONArray("required")?.let { list -> (0 until list.length()).map(list::optString) }.orEmpty()
+        val kept = JSONObject()
+        for (name in properties.keySet().sorted()) {
+            if (!params.has(name) && name !in required) continue
+            val entry = JSONObject(properties.get(name).toString())
+            if (params.has(name)) params.optString(name).trim().let { if (it.isEmpty()) entry.remove("description") else entry.put("description", it) }
+            kept.put(name, entry)
+        }
+        return JSONObject(schema.toString()).put("properties", kept)
+    }
     private fun schemaFor(plugin: JSONObject, item: JSONObject, schema: JSONObject, risk: CapabilityRisk): JSONObject {
         val scope = plugin.optJSONObject("mcpServer")?.optString("consentScope")?.trim().orEmpty()
         if (!mayCommit(item) && (scope.isEmpty() || risk == CapabilityRisk.READ)) return schema
@@ -436,7 +454,7 @@ internal class DesktopMcp(
                 val name = names.getString(index)
                 val item = methods.getJSONObject(name)
                 val declaration = declared(server, item.getString("method"), item, serviceTools)
-                val schema = schemaFor(plugin, item, serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema(), declaration.risk)
+                val schema = schemaFor(plugin, item, offered(item, serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema()), declaration.risk)
                 guard(tool(server, name, item, schema, declaration, signal, interactive, task, name == carrier) { permits(name) })
             }
         }
@@ -505,7 +523,17 @@ internal class DesktopMcp(
                 val raw = JSONObject(argumentsJson)
                 ToolArguments.validate(schema, raw, name)
                 val input = JSONObject(raw.toString())
-                val commits = mayCommit(item) && raw.getBoolean("commits")
+                // A batch may repeat the declaration on its inner steps; the service does not know that field.
+                fun inner(value: Any?, top: Boolean): Boolean = when (value) {
+                    is JSONObject -> {
+                        var any = !top && value.remove("commits") == true
+                        for (key in value.keySet().toList()) if (inner(value.opt(key), false)) any = true
+                        any
+                    }
+                    is JSONArray -> (0 until value.length()).map { inner(value.opt(it), false) }.any { it }
+                    else -> false
+                }
+                val commits = mayCommit(item) && (inner(input, true) or raw.getBoolean("commits"))
                 val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }
                 val keyRequired = declaration?.optJSONObject("mcpServer")?.optJSONObject("key") != null
                 fun ensureKey() {
@@ -998,7 +1026,7 @@ internal class DesktopMcp(
         const val ACTING_WINDOW_SECONDS = 30L
         const val TAKEN_OVER = "用户按了停止，已停下。等用户再开口后继续，这之前不要用任何办法操作界面。"
         const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
-        const val COMMITS_DESCRIPTION = "必填。这一步或这一批里有没有发送、保存、删除，或关闭未保存的窗口？有填 true（会先向用户预告），没有填 false。"
+        const val COMMITS_DESCRIPTION = "只有这一次调用本身会发送消息、保存文件、删除内容或关闭未保存的窗口时填 true（会先向用户预告）；点选、打开、输入文字都填 false。"
         fun windows(data: File, sandbox: () -> WorkspaceSandbox,
                     approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null,
                     approvalResolved: ((String, String) -> Unit)? = null,

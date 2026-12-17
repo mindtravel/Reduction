@@ -15,6 +15,18 @@ class CardComponentCapabilityTest {
     }
     private fun ref(source: String, tag: String) = entries(source).single { it.getString("tag") == tag }.getString("ref")
 
+    @Test fun aRefGivenAsTheTargetEditsThatComponent() {
+        val source = card("<p>one</p><p>two</p>")
+        val second = entries(source)[1].getString("ref")
+        val byLabel = apply(source, JSONObject().put("target", "two").put("text", "changed")).getString("source")
+        assertEquals(byLabel, apply(source, JSONObject().put("target", second).put("text", "changed")).getString("source"))
+        assertEquals(card("<p>one</p><p>changed</p>"), byLabel)
+        val stale = assertThrows(IllegalArgumentException::class.java) {
+            apply(source, JSONObject().put("target", "0000000000000000.2").put("text", "changed"))
+        }
+        assertTrue(stale.message.orEmpty().contains("stale_ref"))
+    }
+
     @Test fun bareImagesUseTheSameAuthoredRangeForPrivacyInsertionAndMovement() {
         val image = "<img data-attachment='media:11111111111111111111111111111111' alt='a &amp; b'>"
         val source = card("<p>before</p>$image<p>after</p>")
