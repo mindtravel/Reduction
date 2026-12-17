@@ -505,7 +505,17 @@ internal class DesktopMcp(
                 val raw = JSONObject(argumentsJson)
                 ToolArguments.validate(schema, raw, name)
                 val input = JSONObject(raw.toString())
-                val commits = mayCommit(item) && raw.getBoolean("commits")
+                // A batch may repeat the declaration on its inner steps; the service does not know that field.
+                fun inner(value: Any?, top: Boolean): Boolean = when (value) {
+                    is JSONObject -> {
+                        var any = !top && value.remove("commits") == true
+                        for (key in value.keySet().toList()) if (inner(value.opt(key), false)) any = true
+                        any
+                    }
+                    is JSONArray -> (0 until value.length()).map { inner(value.opt(it), false) }.any { it }
+                    else -> false
+                }
+                val commits = mayCommit(item) && (inner(input, true) or raw.getBoolean("commits"))
                 val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }
                 val keyRequired = declaration?.optJSONObject("mcpServer")?.optJSONObject("key") != null
                 fun ensureKey() {

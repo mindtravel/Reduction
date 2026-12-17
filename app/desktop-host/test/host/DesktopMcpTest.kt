@@ -626,10 +626,19 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals("commits=true asks every time", 3, asks)
         println("MCP_COMMIT_TRACE commit T02=Confirm T05=Executed")
 
+        // A batch that repeats the declaration on its inner steps: the service never sees the field,
+        // and one inner true asks even when the outer one says false.
+        assertTrue(tool.execute("""{"note":"beta","commits":false,"steps":[{"click":{"x":1,"commits":false}},{"commits":false}]}""").startsWith("done:write_note"))
+        assertEquals("inner commits=false does not ask", 3, asks)
+        assertFalse(fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments").toString().contains("commits"))
+        assertTrue(tool.execute("""{"note":"beta","commits":false,"steps":[{"click":{"x":1,"commits":true}}]}""").startsWith("done:write_note"))
+        assertEquals("an inner commits=true asks", 4, asks)
+        assertFalse(fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments").toString().contains("commits"))
+
         decision = McpApproval.DENY
         val queries = fake.log().count { it.optString("kind") == "query" }
         assertEquals("denied", assertThrows(ToolProblem::class.java) { tool.execute("""{"note":"beta","commits":true}""") }.code)
-        assertEquals(4, asks)
+        assertEquals(5, asks)
         assertEquals(queries, fake.log().count { it.optString("kind") == "query" })
         println("MCP_COMMIT_TRACE commitRejected T02=Confirm T06=Denied")
         mcp.closeTask(signal)
