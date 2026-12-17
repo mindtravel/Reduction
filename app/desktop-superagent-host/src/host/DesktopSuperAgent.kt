@@ -41,6 +41,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspac
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentRuntimeHttpHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentRuntimeServicesHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.CardRepositorySummaryCards
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostAuthority
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostDiagnostics
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostExecution
@@ -355,6 +356,7 @@ internal class DesktopSuperAgent(
         lateinit var host: DesktopSuperAgentWorkspaceHost
         host = DesktopSuperAgentWorkspaceHost(
             binding = binding,
+            summaryCards = CardRepositorySummaryCards(cards),
             authority = WorkspaceHostAuthority(
                 settings = ::settings,
                 grants = { cardGrant(binding.project) },

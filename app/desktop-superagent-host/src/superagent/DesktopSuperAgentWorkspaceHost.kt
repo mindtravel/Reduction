@@ -41,6 +41,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.worke
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardStore
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryModel
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
 import java.io.File
@@ -59,6 +61,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val execution: WorkspaceHostExecution,
     private val tools: WorkspaceHostTools,
     private val releaseTask: (CancelSignal) -> Unit = {},
+    /** User-visible summary cards, written through the normal card library. */
+    private val summaryCards: SummaryCardStore? = null,
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, storage.originals, storage.repository, authority.checkCurrent, execution.io)
     private val root get() = access.root
@@ -146,6 +150,9 @@ class DesktopSuperAgentWorkspaceHost(
             }
             override fun observe(info:SessionInfo,type:String,data:JSONObject)=diagnostics.observation(info,type,JSONObject(data.toString()))
             override fun modelRequest(info:SessionInfo,input:ModelInput) = models.modelRequest(info,input)
+            override fun summaryModel(info:SessionInfo):SummaryModel =
+                RoleSummaryModel { models.open(runtime,info) { ticket(runtime,info) } }
+            override fun summaryCards(info:SessionInfo):SummaryCardStore? = summaryCards
         }
     }
 
