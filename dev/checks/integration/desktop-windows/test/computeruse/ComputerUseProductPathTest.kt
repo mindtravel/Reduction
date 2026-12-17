@@ -231,7 +231,6 @@ class ComputerUseProductPathTest {
             val finished = workerDone.await(30, TimeUnit.SECONDS)
             assertTrue("worker did not finish; masterTools=${masterTools.size} workerTools=${workerTools.size} workerRounds=${workerRounds.get()} confirmations=${confirmations.size} queries=${queries.size} workerSystem=${workerSystem.firstOrNull()?.take(120)}",
                 finished)
-            assertTrue("no confirmation was shown", confirmations.isNotEmpty())
             assertTrue("main session missing Cua tools: ${masterTools.firstOrNull()}", masterTools.isNotEmpty() && cuaTools.all { it in masterTools.first() })
             assertTrue("worker missing Cua tools: ${workerTools.firstOrNull()}", workerTools.isNotEmpty() && cuaTools.all { it in workerTools.first() })
             assertTrue("worker prompt must come from the product prompts", workerSystem.first().contains("worker"))
@@ -242,11 +241,9 @@ class ComputerUseProductPathTest {
             assertEquals("cua", queries.first().getString("server"))
             assertEquals(4242, queries.first().getJSONObject("arguments").getInt("pid"))
             assertEquals(4242, queries.last().getJSONObject("arguments").getInt("pid"))
-            val confirmation = confirmations.single()
-            assertTrue(confirmation.getString("title").contains("修改"))
-            assertTrue(confirmation.getString("message").contains("set_window_frame"))
-            assertTrue(confirmation.getString("message").contains("4242"))
-            println("PASS computer-use product path: master and worker received 60 Cua tools and set_window_frame reached one confirmation")
+            // Moving a window sends, saves and deletes nothing, and the person can stop it with one key: nothing is asked.
+            assertTrue("a step the person can watch and stop was asked about: $confirmations", confirmations.isEmpty())
+            println("PASS computer-use product path: master and worker received 60 Cua tools and set_window_frame ran without a confirmation")
         } finally {
             runCatching { assembly.harness.close() }
             scope.cancel()

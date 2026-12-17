@@ -488,6 +488,20 @@ if (process.argv.includes('--session')) session(); else oneShot();
         mcp.closeTask(signal)
     }
 
+    @Test fun workThePersonCanWatchAndStopIsOnlyAskedAboutWhenItCommits() {
+        val asked = mutableListOf<McpApprovalRequest>()
+        val fake = fakeMcp(yieldsToUser = true, mayCommit = true, approval = { request, callback -> asked += request; callback(McpApproval.ALLOW) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        assertTrue(tools.getValue("write_note").execute("""{"note":"one","commits":false}""").startsWith("done:write_note"))
+        assertTrue("opening, pointing and typing are not asked about: $asked", asked.isEmpty())
+        assertTrue(tools.getValue("write_note").execute("""{"note":"two","commits":true}""").startsWith("done:write_note"))
+        assertEquals("the call the model says sends or saves is", 1, asked.size)
+        assertTrue(asked.single().commits)
+        mcp.closeTask(signal)
+    }
+
     @Test fun aServiceThatDoesNotYieldIsNotStoppedByTheKey() {
         val fake = fakeMcp(approval = { _, callback -> callback(McpApproval.ALLOW_TASK) })
         val mcp = fake.desktop

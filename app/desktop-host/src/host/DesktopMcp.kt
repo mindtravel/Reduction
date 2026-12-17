@@ -700,6 +700,9 @@ internal class DesktopMcp(
     }
     private fun confirm(server: String, name: String, method: String, item: JSONObject, input: JSONObject,
                         risk: CapabilityRisk, commits: Boolean, signal: CancelSignal, task: ToolTask?) {
+        // Work the person can watch and stop with one key is not asked about step by step: the model
+        // says which call sends, saves or deletes, and only that one waits for a yes.
+        if (risk != CapabilityRisk.IRREVERSIBLE && server(server)?.optBoolean("yieldsToUser") == true) return
         val scope = consentScope(server, input)
         val remembered = if (risk != CapabilityRisk.IRREVERSIBLE && scope != null) consents.get(signal) else null
         if (scope != null && remembered != null && (remembered.taskWide || scope.second in remembered.scopes)) return
