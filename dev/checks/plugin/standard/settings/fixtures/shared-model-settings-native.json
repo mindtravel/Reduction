@@ -144,7 +144,9 @@
       },
       "autoSpeak": true,
       "bargeInEnabled": true,
-      "wakeWordEnabled": false
+      "wakeWordEnabled": false,
+      "summaryBeforeCut": true,
+      "summaryFolder": "助手记忆"
     },
     "readRequest": {
       "mode": "read",
@@ -286,7 +288,9 @@
       },
       "autoSpeak": true,
       "bargeInEnabled": true,
-      "wakeWordEnabled": false
+      "wakeWordEnabled": false,
+      "summaryBeforeCut": true,
+      "summaryFolder": "助手记忆"
     },
     "normalSaveRequest": {
       "settings": {
@@ -332,7 +336,9 @@
         "agentDirectories": [],
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       },
       "original": {
         "voice": "stella",
@@ -429,7 +435,9 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       }
     },
     "resolveRequest": {
@@ -541,7 +549,9 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       },
       "ok": true,
       "version": 1
@@ -642,7 +652,9 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       },
       "ok": true,
       "version": 1
@@ -691,7 +703,9 @@
         "agentDirectories": [],
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       },
       "original": {
         "voice": "stella",
@@ -790,7 +804,9 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       }
     },
     "rejectedSaveResponse": {
@@ -947,7 +963,9 @@
       },
       "autoSpeak": true,
       "bargeInEnabled": true,
-      "wakeWordEnabled": false
+      "wakeWordEnabled": false,
+      "summaryBeforeCut": true,
+      "summaryFolder": "助手记忆"
     },
     "readRequest": {
       "mode": "read",
@@ -1089,7 +1107,9 @@
       },
       "autoSpeak": true,
       "bargeInEnabled": true,
-      "wakeWordEnabled": false
+      "wakeWordEnabled": false,
+      "summaryBeforeCut": true,
+      "summaryFolder": "助手记忆"
     },
     "normalSaveRequest": {
       "settings": {
@@ -1135,7 +1155,9 @@
         "agentDirectories": [],
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       },
       "original": {
         "voice": "stella",
@@ -1232,7 +1254,9 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       }
     },
     "resolveRequest": {
@@ -1344,7 +1368,9 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       },
       "ok": true,
       "version": 1
@@ -1445,7 +1471,9 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       },
       "ok": true,
       "version": 1
@@ -1494,7 +1522,9 @@
         "agentDirectories": [],
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       },
       "original": {
         "voice": "stella",
@@ -1593,7 +1623,9 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "wakeWordEnabled": false
+        "wakeWordEnabled": false,
+        "summaryBeforeCut": true,
+        "summaryFolder": "助手记忆"
       }
     },
     "rejectedSaveResponse": {

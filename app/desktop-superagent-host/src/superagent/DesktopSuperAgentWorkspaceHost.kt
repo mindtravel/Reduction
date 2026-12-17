@@ -67,6 +67,7 @@ class DesktopSuperAgentWorkspaceHost(
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, storage.originals, storage.repository, authority.checkCurrent, execution.io)
     private val root get() = access.root
+    private val summary = DesktopSummarySettings({ settings() }, summaryCards)
     private val modelSecrets = ModelSecrets()
     private val failures = HostFailures({ type, value -> diagnostics.observation(null, type, value) },
         diagnostics.hostCause, diagnostics.hostNotice,
@@ -155,9 +156,10 @@ class DesktopSuperAgentWorkspaceHost(
             }
             override fun observe(info:SessionInfo,type:String,data:JSONObject)=diagnostics.observation(info,type,JSONObject(data.toString()))
             override fun modelRequest(info:SessionInfo,input:ModelInput) = models.modelRequest(info,input)
-            override fun summaryModel(info:SessionInfo):SummaryModel =
-                RoleSummaryModel { models.open(runtime,info) { ticket(runtime,info) } }
-            override fun summaryCards(info:SessionInfo):SummaryCardStore? = summaryCards
+            override fun summaryModel(info:SessionInfo):SummaryModel? =
+                summary.model { models.open(runtime,info) { ticket(runtime,info) } }
+            override fun summaryCards(info:SessionInfo):SummaryCardStore? = summary.cards()
+            override fun summaryFolder(info:SessionInfo):String = summary.folder()
             override fun summaryRedact(info:SessionInfo,text:String):String {
                 modelSecrets.addRoles { settings().roleModels }
                 return modelSecrets.redact(text)

@@ -57,6 +57,8 @@ interface NativeSessionsHost {
     fun summaryModel(info: SessionInfo): SummaryModel? = null
     /** User-visible card storage for session summaries; null keeps summaries out of the card library. */
     fun summaryCards(info: SessionInfo): SummaryCardStore? = null
+    /** Top-level card folder for session summaries. */
+    fun summaryFolder(info: SessionInfo): String = ConversationSummary.FOLDER
     /** Mechanical credential filter applied before a summary is stored or written to its card. */
     fun summaryRedact(info: SessionInfo, text: String): String = text
 }

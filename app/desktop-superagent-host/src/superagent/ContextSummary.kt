@@ -1,10 +1,13 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.ConversationSummary
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCard
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardChanged
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardPathConflict
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardRead
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardStore
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryModel
+import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
@@ -23,9 +26,12 @@ class CardRepositorySummaryCards(private val cards: CardRepository) : SummaryCar
     /** Test seam: runs after the version snapshot is read and before the write is submitted. */
     internal var beforeSubmit: ((Int) -> Unit)? = null
 
-    override fun read(cardId: String): SummaryCard? {
-        val row = runCatching { cards.readSnapshot(cardId) }.getOrNull() ?: return null
-        return SummaryCard(row.info.id, plain(row.text), row.revision)
+    override fun read(cardId: String): SummaryCardRead = try {
+        val row = cards.readSnapshot(cardId)
+        if (row == null) SummaryCardRead.Missing
+        else SummaryCardRead.Found(SummaryCard(row.info.id, plain(row.text), row.revision))
+    } catch (failure: Throwable) {
+        SummaryCardRead.Failed(failure.message.orEmpty())
     }
 
     override fun write(
@@ -57,7 +63,7 @@ class CardRepositorySummaryCards(private val cards: CardRepository) : SummaryCar
             when (val status = receipt.optString("status")) {
                 "created", "saved" -> {
                     val storedId = receipt.getString("cardId")
-                    val stored = read(storedId)
+                    val stored = (read(storedId) as? SummaryCardRead.Found)?.card
                     return stored ?: SummaryCard(storedId, text.trim(), receipt.optString("revision").ifBlank { null })
                 }
                 "not_found" -> {
@@ -99,6 +105,20 @@ class CardRepositorySummaryCards(private val cards: CardRepository) : SummaryCar
             return body.wholeText().trim()
         }
     }
+}
+
+/** Summary hooks the desktop host exposes from the person's settings; null ports keep the plain cut. */
+class DesktopSummarySettings(
+    private val settings: () -> AppSettings,
+    private val cards: SummaryCardStore?
+) {
+    fun model(open: () -> ModelSession): SummaryModel? =
+        if (settings().summaryBeforeCut) RoleSummaryModel(open) else null
+
+    fun cards(): SummaryCardStore? =
+        if (settings().summaryBeforeCut) cards else null
+
+    fun folder(): String = settings().summaryFolder
 }
 
 /** One summary call on a session role's configured model, without tools. */

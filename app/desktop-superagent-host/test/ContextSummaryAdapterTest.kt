@@ -5,8 +5,11 @@ import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.ConversationSummary
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.RecentTurns
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardRead
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardChanged
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardPathConflict
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardStore
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryModel
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummarySessionContext
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
@@ -35,12 +38,17 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class ContextSummaryAdapterTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private class CardsFixture(root: File) {
+    private fun SummaryCardStore.card(cardId: String): SummaryCard? = (read(cardId) as? SummaryCardRead.Found)?.card
+
+    private class CardsFixture(val root: File) {
         val store = PersonalStore(JdbcLedger(File(root, "personal.sqlite3")))
         val cards = CardRepository(store, File(root, "cache"))
         val notifications = mutableListOf<String>()
@@ -71,26 +79,26 @@ class ContextSummaryAdapterTest {
         val stored = fixture.cards.resolve(path)
         assertNotNull(stored)
         assertEquals(first.id, stored!!.id.value)
-        assertEquals("第一版\n- 偏好：简短回答\n- 进行中：工单 T-12", summaryCards.read(first.id)!!.text)
+        assertEquals("第一版\n- 偏好：简短回答\n- 进行中：工单 T-12", summaryCards.card(first.id)!!.text)
         assertTrue("the write used the normal card notification path", fixture.notifications.isNotEmpty())
 
         val second = summaryCards.write(first.id, path, "第二版")
         assertEquals("the same session rolls the same card", first.id, second.id)
         assertEquals(1, fixture.cards.list().size)
-        assertEquals("第二版", summaryCards.read(first.id)!!.text)
+        assertEquals("第二版", summaryCards.card(first.id)!!.text)
 
         assertEquals("saved", fixture.editor(first.id, "save", "用户改写的摘要"))
-        assertEquals("the person's edit is what reads back", "用户改写的摘要", summaryCards.read(first.id)!!.text)
+        assertEquals("the person's edit is what reads back", "用户改写的摘要", summaryCards.card(first.id)!!.text)
         val third = summaryCards.write(first.id, path, "第三版")
         assertEquals(first.id, third.id)
-        assertEquals("第三版", summaryCards.read(first.id)!!.text)
+        assertEquals("第三版", summaryCards.card(first.id)!!.text)
 
         assertEquals("deleted", fixture.editor(first.id, "delete"))
-        assertNull("a deleted card reads as absent", summaryCards.read(first.id))
+        assertEquals("a deleted card reads as absent", SummaryCardRead.Missing, summaryCards.read(first.id))
         val recreated = summaryCards.write(first.id, path, "重新生成的摘要")
         assertTrue("the next cut creates a new card after deletion", recreated.id != first.id)
         assertEquals(1, fixture.cards.list().size)
-        assertEquals("重新生成的摘要", summaryCards.read(recreated.id)!!.text)
+        assertEquals("重新生成的摘要", summaryCards.card(recreated.id)!!.text)
     }
 
     @Test fun summaryCardWriteRetriesWhenAConcurrentEditChangedTheVersion() {
@@ -107,7 +115,7 @@ class ContextSummaryAdapterTest {
         }
         val updated = summaryCards.write(created.id, path, "第二版")
         assertEquals(created.id, updated.id)
-        assertEquals("第二版", summaryCards.read(created.id)!!.text)
+        assertEquals("第二版", summaryCards.card(created.id)!!.text)
         assertTrue(raced)
     }
 
@@ -200,8 +208,8 @@ class ContextSummaryAdapterTest {
         assertEquals(firstBefore.revision, fixture.cards.readSnapshot(first.id)!!.revision)
         val second = summaryCards.write(null, "$firstPath·2", "第二会话摘要")
         assertTrue(first.id != second.id)
-        assertEquals("第二会话摘要", summaryCards.read(second.id)!!.text)
-        assertEquals("第一会话摘要", summaryCards.read(first.id)!!.text)
+        assertEquals("第二会话摘要", summaryCards.card(second.id)!!.text)
+        assertEquals("第一会话摘要", summaryCards.card(first.id)!!.text)
     }
 
     @Test fun aSummaryWriteWithAStaleRevisionLeavesThePersonsEditUntouched() {
@@ -215,8 +223,57 @@ class ContextSummaryAdapterTest {
             fail("a stale revision must not overwrite the person's edit")
         } catch (expected: SummaryCardChanged) {
         }
-        assertEquals("用户修改后的摘要", summaryCards.read(created.id)!!.text)
+        assertEquals("用户修改后的摘要", summaryCards.card(created.id)!!.text)
     }
+    @Test fun aTransientCardReadFailureKeepsTheSessionSummaryAndRetriesLater() {
+        val fixture = CardsFixture(folder.newFolder())
+        val summaryCards = CardRepositorySummaryCards(fixture.cards)
+        val path = "助手记忆/主对话·abcdef"
+        val created = summaryCards.write(null, path, "已有摘要")
+        val persisted = AtomicReference("""{"start":0,"cardId":"${created.id}","text":"已有摘要","revision":"${created.revision}"}""")
+        val observed = CopyOnWriteArrayList<String>()
+        val info = SessionInfo("orchestrator-abcdef", "/isolated/workspace",
+            "dsh-superagent orchestrator", SessionRole.orchestrator)
+        val context = SummarySessionContext(
+            info = info, summarizer = SummaryModel { _, _ -> "新摘要" }, cards = summaryCards,
+            window = RecentTurns(1_600, 800),
+            loadState = { persisted.get() }, saveState = { persisted.set(it) },
+            observe = { type, _ -> observed += type }, executor = Executor { it.run() }
+        )
+        fun hideDatabase() {
+            for (suffix in listOf("", "-wal", "-shm")) {
+                val source = File(fixture.root, "personal.sqlite3$suffix")
+                if (source.exists()) source.renameTo(File(fixture.root, "personal.sqlite3$suffix.hidden"))
+            }
+            File(fixture.root, "personal.sqlite3").mkdir()
+        }
+        fun restoreDatabase() {
+            File(fixture.root, "personal.sqlite3").delete()
+            for (suffix in listOf("", "-wal", "-shm")) {
+                val hidden = File(fixture.root, "personal.sqlite3$suffix.hidden")
+                if (hidden.exists()) hidden.renameTo(File(fixture.root, "personal.sqlite3$suffix"))
+            }
+        }
+        try {
+            hideDatabase()
+            val preface = context.preface(emptyList())
+            assertNotNull("a read failure must not be treated as a deleted card", preface)
+            assertTrue("the summary stays in the preface", preface!!.content!!.contains("已有摘要"))
+            assertTrue("the read failure is logged", observed.contains("context.summary.card_failed"))
+            val saved = JSONObject(persisted.get())
+            assertEquals("the session keeps its card id", created.id, saved.getString("cardId"))
+            assertEquals("the session keeps its summary text", "已有摘要", saved.getString("text"))
+            restoreDatabase()
+            assertEquals("saved", fixture.editor(created.id, "save", "用户改后的摘要"))
+            val retried = context.preface(emptyList())
+            assertTrue("a later retry picks up the person's edit", retried!!.content!!.contains("用户改后的摘要"))
+            assertEquals("the card id is still remembered", created.id, JSONObject(persisted.get()).getString("cardId"))
+        } finally {
+            runCatching { restoreDatabase() }
+            context.close()
+        }
+    }
+
     @Test fun summaryCredentialsAreFilteredWithModelSecretsBeforeTheCardWrite() {
         val fixture = CardsFixture(folder.newFolder())
         val summaryCards = CardRepositorySummaryCards(fixture.cards)
@@ -244,7 +301,7 @@ class ContextSummaryAdapterTest {
                 if (fixture.cards.list().isNotEmpty()) break
             }
             val card = fixture.cards.list().single()
-            val text = summaryCards.read(card.id)?.text.orEmpty()
+            val text = summaryCards.card(card.id)?.text.orEmpty()
             assertTrue("the card holds the filtered summary: $text", text.isNotEmpty())
             assertFalse("registered secret is filtered: $text", text.contains("registered-api-key-123"))
             assertFalse("password assignment is filtered: $text", text.contains("hunter2"))

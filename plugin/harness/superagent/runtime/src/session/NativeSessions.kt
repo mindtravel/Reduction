@@ -251,7 +251,8 @@ class NativeSessions(
             saveState = { inbox.saveState(info.id, SUMMARY_STATE_KEY, it) },
             observe = { type, data -> host.observe(info, type, JSONObject(data.toString())) },
             executor = summaryExecutor(info),
-            redact = { text -> host.summaryRedact(info, text) }
+            redact = { text -> host.summaryRedact(info, text) },
+            folder = host.summaryFolder(info)
         )
     }
     private fun checkOpen() { check(!stopping.get()) { "Native sessions are stopping" } }

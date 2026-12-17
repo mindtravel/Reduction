@@ -31,9 +31,9 @@ class SummaryContextTest {
         fun seed(path: String, text: String): Entry = Entry("seed-${++next}", path, text).also { entries[it.id] = it }
         fun put(id: String, path: String, text: String, version: Int = 0): Entry =
             Entry(id, path, text, version).also { entries[id] = it }
-        override fun read(cardId: String): SummaryCard? {
-            val entry = entries[cardId] ?: return null
-            return SummaryCard(entry.id, entry.text, "r${entry.version}")
+        override fun read(cardId: String): SummaryCardRead {
+            val entry = entries[cardId] ?: return SummaryCardRead.Missing
+            return SummaryCardRead.Found(SummaryCard(entry.id, entry.text, "r${entry.version}"))
         }
         override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
             if (operationId != null) operations[operationId]?.let { id ->
@@ -381,7 +381,7 @@ class SummaryContextTest {
         var exited = false
         var armCrash = false
         val crashingCards = object : SummaryCardStore {
-            override fun read(cardId: String): SummaryCard? = cards.read(cardId)
+            override fun read(cardId: String): SummaryCardRead = cards.read(cardId)
             override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
                 val result = cards.write(cardId, path, text, operationId)
                 if (armCrash) {
@@ -412,6 +412,7 @@ class SummaryContextTest {
         }
         assertTrue("a cut happened and wrote the card", cutEnd > 0)
         assertTrue("the card was written before the process exited", cards.entries.isNotEmpty())
+        val idsBeforeRestart = cards.entries.keys.toSet()
         val written = cards.entries.values.single().text
         first.close()
 
@@ -423,7 +424,11 @@ class SummaryContextTest {
         val preface = restarted.preface(history)
         assertNotNull("the saved summary is sent after restart", preface)
         assertTrue("the preface is the summary the card was written with", preface!!.content!!.contains(written))
-        assertTrue("already summarized history is not sent whole beside its summary", restartStart >= cutEnd)
+        assertTrue("the summarized turns stay before the restart start", restartStart > 0)
+        assertTrue("kept history does not include the summarized turns",
+            history.drop(restartStart).none { it.content?.contains("u1 ") == true })
+        val idsAfterRestart = cards.entries.keys.toSet()
+        assertEquals("restart replay does not create another card", idsBeforeRestart, idsAfterRestart)
         assertEquals("restart does not create a second card", 1, cards.entries.size)
         restarted.close()
     }
@@ -464,7 +469,7 @@ class SummaryContextTest {
         val written = CountDownLatch(1)
         val slow = java.util.concurrent.atomic.AtomicBoolean(false)
         val cards = object : SummaryCardStore {
-            override fun read(cardId: String): SummaryCard? {
+            override fun read(cardId: String): SummaryCardRead {
                 if (slow.get()) { entered.countDown(); release.await(30, TimeUnit.SECONDS) }
                 return inner.read(cardId)
             }
@@ -669,7 +674,7 @@ class SummaryContextTest {
         var persisted: String? = null
         var failWrite = true
         val guarded = object : SummaryCardStore {
-            override fun read(cardId: String): SummaryCard? = cards.read(cardId)
+            override fun read(cardId: String): SummaryCardRead = cards.read(cardId)
             override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
                 if (failWrite) throw IllegalStateException("process exited before the card write")
                 return cards.write(cardId, path, text, operationId, expectedRevision)
@@ -703,5 +708,173 @@ class SummaryContextTest {
         awaitUntil(3_000) { cards.entries.values.any { it.text == "摘要1" } }
         assertEquals("restart syncs the one card", 1, cards.entries.size)
         restarted.close()
+    }
+
+    @Test fun aReadFailureWhileRecheckingAChangedCardKeepsTheSummaryForLaterRetry() {
+        val cards = FakeCards()
+        val existing = cards.put("card-existing", "助手记忆/主对话·abcdef", "用户之前的摘要", 0)
+        val persisted = AtomicReference("""{"start":0,"cardId":"card-existing","text":"用户之前的摘要","revision":"r0"}""")
+        var failRead = false
+        var conflictWrite = false
+        val observed = CopyOnWriteArrayList<String>()
+        val store = object : SummaryCardStore {
+            override fun read(cardId: String): SummaryCardRead {
+                if (failRead) return SummaryCardRead.Failed("database busy")
+                return cards.read(cardId)
+            }
+            override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
+                if (conflictWrite) throw com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardChanged()
+                return cards.write(cardId, path, text, operationId, expectedRevision)
+            }
+        }
+        val context = context(Recording { n, _ -> "新摘要$n" }, store,
+            observe = { type, _ -> observed += type },
+            loadState = { persisted.get() }, saveState = { persisted.set(it) })
+        val history = mutableListOf<ChatMessage>()
+        var n = 0
+        while (RecentTurns.bytesBetween(history, 0, history.size) < 1_250) history += turn(++n)
+        assertEquals(0, context.start(history))
+        context.prepare(history)
+        conflictWrite = true
+        failRead = true
+        while (RecentTurns.bytesBetween(history, 0, history.size) <= 1_600) history += turn(++n)
+        val cut = context.start(history)
+        assertTrue("the cut happens as usual", cut > 0)
+        assertTrue("the failed recheck is logged", observed.contains("context.summary.card_failed"))
+        assertEquals("the existing card is untouched", "用户之前的摘要", existing.text)
+        assertTrue("the applied summary stays in memory while the card cannot be read",
+            context.preface(history)!!.content!!.contains("新摘要"))
+        val state = JSONObject(persisted.get())
+        assertEquals("the session keeps its card id", "card-existing", state.getString("cardId"))
+        assertTrue("the pending write is kept for a later retry", state.has("pending"))
+        context.close()
+    }
+
+    @Test fun afterAllNumberedNamesConflictTheSummaryLandsOnAFullSessionIdName() {
+        val cards = FakeCards()
+        val occupied = (0 until ConversationSummary.MAX_CARD_PATH_ATTEMPTS)
+            .map { ConversationSummary.cardPath(info, it) }
+        occupied.forEachIndexed { index, path -> cards.seed(path, "占用$index") }
+        val observed = CopyOnWriteArrayList<String>()
+        val context = context(Recording { n, _ -> "摘要$n" }, cards, observe = { type, _ -> observed += type })
+        val history = mutableListOf<ChatMessage>()
+        drive(context, history, 14)
+        val own = cards.entries.values.filter { it.path !in occupied }
+        assertEquals("the summary lands on the fallback name after the numbered names are used up", 1, own.size)
+        assertTrue("the fallback name carries the full session id: ${own.single().path}", own.single().path.contains(info.id))
+        assertTrue("the fallback card holds the summary", own.single().text.contains("摘要"))
+        assertFalse("no give-up diagnostic when the fallback succeeds", observed.contains("context.summary.card_failed"))
+        assertNotNull("the summary is still sent", context.preface(history))
+        context.close()
+    }
+
+    @Test fun whenTheFallbackNameAlsoConflictsThePendingWriteIsDroppedAndTheNextCutRetries() {
+        val cards = FakeCards()
+        val occupied = (0 until ConversationSummary.MAX_CARD_PATH_ATTEMPTS)
+            .map { ConversationSummary.cardPath(info, it) }
+        occupied.forEachIndexed { index, path -> cards.seed(path, "占用$index") }
+        val fallback = cards.seed(ConversationSummary.cardPath(info, ConversationSummary.MAX_CARD_PATH_ATTEMPTS), "占用兜底")
+        val observed = CopyOnWriteArrayList<String>()
+        val persisted = AtomicReference<String?>(null)
+        val context = context(Recording { n, _ -> "摘要$n" }, cards,
+            observe = { type, _ -> observed += type },
+            loadState = { persisted.get() }, saveState = { persisted.set(it) })
+        val history = mutableListOf<ChatMessage>()
+        drive(context, history, 14)
+        assertTrue("giving up is logged", observed.contains("context.summary.card_failed"))
+        assertNotNull(persisted.get())
+        assertFalse("the pending write is cleared so refreshes are not blocked",
+            JSONObject(persisted.get()!!).has("pending"))
+        assertTrue("only the occupying cards exist", cards.entries.size == occupied.size + 1)
+        // Free the base name and keep chatting; the next cut starts over from the base name.
+        cards.delete(cards.entries.values.first { it.path == occupied.first() }.id)
+        drive(context, history, 20)
+        assertTrue("a later cut creates the session card again",
+            cards.entries.values.any { it.path == occupied.first() && it.text.contains("摘要") })
+        assertTrue(fallback.text == "占用兜底")
+        context.close()
+    }
+
+    @Test fun aLegacyStateWithoutCardRevisionReadsTheCurrentRevisionBeforeWriting() {
+        val cards = FakeCards()
+        val existing = cards.put("card-existing", "助手记忆/主对话·abcdef", "用户之前的摘要", 5)
+        val persisted = AtomicReference("""{"start":0,"cardId":"card-existing","text":"新摘要","pending":{"cardId":"card-existing","attempt":0,"path":"助手记忆/主对话·abcdef","text":"新摘要","operationId":"legacy-op","expectedRevision":null,"baseText":"用户之前的摘要","from":0,"to":4}}""")
+        val revisions = CopyOnWriteArrayList<String?>()
+        val strict = object : SummaryCardStore {
+            override fun read(cardId: String): SummaryCardRead = cards.read(cardId)
+            override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
+                if (cardId != null && expectedRevision == null)
+                    throw IllegalStateException("existing card must be written with its current revision")
+                revisions += expectedRevision
+                return cards.write(cardId, path, text, operationId, expectedRevision)
+            }
+        }
+        val context = context(Recording { n, _ -> "新摘要$n" }, strict,
+            loadState = { persisted.get() }, saveState = { persisted.set(it) })
+        val history = mutableListOf<ChatMessage>()
+        context.start(history)
+        assertEquals("the card is updated through a versioned write", listOf("r5"), revisions.toList())
+        assertTrue("the card holds the pending summary: ${existing.text}", existing.text.contains("新摘要"))
+        assertEquals("the card id is kept", "card-existing", JSONObject(persisted.get()).getString("cardId"))
+        context.close()
+    }
+
+    @Test fun anExistingCardWhoseRevisionCannotBeReadIsNotWritten() {
+        val cards = FakeCards()
+        val existing = cards.put("card-existing", "助手记忆/主对话·abcdef", "用户之前的摘要", 5)
+        val persisted = AtomicReference("""{"start":0,"cardId":"card-existing","text":"用户之前的摘要"}""")
+        var writeCalls = 0
+        val observed = CopyOnWriteArrayList<String>()
+        val noRevision = object : SummaryCardStore {
+            override fun read(cardId: String): SummaryCardRead = when (val result = cards.read(cardId)) {
+                is SummaryCardRead.Found -> SummaryCardRead.Found(result.card.copy(revision = null))
+                else -> result
+            }
+            override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
+                writeCalls++
+                return cards.write(cardId, path, text, operationId, expectedRevision)
+            }
+        }
+        val context = context(Recording { n, _ -> "新摘要$n" }, noRevision,
+            observe = { type, _ -> observed += type },
+            loadState = { persisted.get() }, saveState = { persisted.set(it) })
+        val history = mutableListOf<ChatMessage>()
+        drive(context, history, 14)
+        assertEquals("an existing card without a readable revision must not be written", 0, writeCalls)
+        assertEquals("the existing card keeps the person's text", "用户之前的摘要", existing.text)
+        assertTrue("the refusal is logged", observed.contains("context.summary.card_failed"))
+        context.close()
+    }
+
+    @Test fun theSummaryInstructionDropsTheSentencesThePersonAskedToRemove() {
+        val text = ConversationSummary.INSTRUCTION
+        for (removed in listOf("你是对话摘要整理助手。", "，供助手在后续对话中记住之前的事",
+            "、你的猜测", "；不确定时不要写")) {
+            assertFalse("removed text must not stay: $removed", text.contains(removed))
+        }
+        for (kept in listOf("请把「已有的摘要」和「新切掉的对话」合并成一份新的摘要",
+            "只保留下面这些内容：", "用户是谁，以及希望怎么称呼自己、怎么称呼助手",
+            "用户明确说过的偏好、要求和纠正", "已经定下的决定",
+            "正在进行和未完成的事，以及能认出它们的标识（工单号、卡片名、文件路径等）",
+            "用户明确要求记住的事实",
+            "不要写：寒暄和客套、工具返回的原始内容、已经结束且没有后续的过程",
+            "绝对不要写任何凭据：密钥、令牌、密码、验证码、API key、口令等，即使对话里出现过也不要写进摘要",
+            "不要编造对话中没有出现的信息",
+            "只输出摘要正文，不要加标题或解释。总长度不超过 2000 字。")) {
+            assertTrue("kept line must stay: $kept", text.contains(kept))
+        }
+        assertTrue("the instruction shrank: ${text.length}", text.length < 300)
+    }
+
+    @Test fun aConfiguredFolderReceivesTheSummaryCard() {
+        val cards = FakeCards()
+        val context = SummarySessionContext(
+            info = info, summarizer = Recording { n, _ -> "摘要$n" }, cards = cards,
+            window = RecentTurns(1_600, 800), executor = direct, folder = "我的记忆"
+        )
+        val history = mutableListOf<ChatMessage>()
+        drive(context, history, 14)
+        assertEquals("我的记忆/主对话·abcdef", cards.entries.values.single().path)
+        context.close()
     }
 }

@@ -686,6 +686,8 @@ function populateSettings(actual) {
   ui.els.wakeWordInput.checked = !!state.settings.wakeWordEnabled;
   ui.els.bargeInInput.checked = state.settings.bargeInEnabled !== false;
   ui.els.headsetMicInput.checked = state.settings.headsetMicEnabled === true;
+  document.getElementById('summaryBeforeCut').checked = state.settings.summaryBeforeCut !== false;
+  document.getElementById('summaryFolder').value = state.settings.summaryFolder || '';
   directoryList.replaceChildren();
   state.settings.agentDirectories.forEach(entry => addDirectory(entry));
 
@@ -797,6 +799,8 @@ function currentSettingsFromForm() {
     wakeWordEnabled: ui.els.wakeWordInput.checked,
     bargeInEnabled: ui.els.bargeInInput.checked,
     headsetMicEnabled: ui.els.headsetMicInput.checked,
+    summaryBeforeCut: document.getElementById('summaryBeforeCut').checked,
+    summaryFolder: document.getElementById('summaryFolder').value.trim(),
     pcHost: state.settings.pcHost || '',
     pcPort: state.settings.pcPort || 22,
     pcUser: state.settings.pcUser || ''

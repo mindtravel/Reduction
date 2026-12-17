@@ -18,6 +18,13 @@ import java.util.concurrent.TimeUnit
 /** One summary card the person can read and edit. Its [id] stays the same while the card is updated. */
 data class SummaryCard(val id: String, val text: String, val revision: String? = null)
 
+/** The three possible outcomes of reading the session's card. */
+sealed class SummaryCardRead {
+    data class Found(val card: SummaryCard) : SummaryCardRead()
+    object Missing : SummaryCardRead()
+    data class Failed(val message: String) : SummaryCardRead()
+}
+
 /** The requested path already belongs to a different card; that card must never be read or changed. */
 class SummaryCardPathConflict(val path: String) : Exception("摘要卡片路径已被占用：$path")
 
@@ -29,7 +36,8 @@ class SummaryCardChanged : Exception("摘要卡片已被用户修改或删除")
  * card write path, including its scope and version checks.
  *
  * [read] returns the text the person currently sees on the card with [cardId], with their edits,
- * or null when the card was deleted. It never looks a card up by path.
+ * or [SummaryCardRead.Missing] only when the card was confirmed deleted; a transient read failure
+ * is [SummaryCardRead.Failed] and must not be treated as deletion. It never looks a card up by path.
  *
  * [write] updates the card identified by [cardId] when it still exists. Otherwise it creates a
  * new card at [path]; if [path] is already occupied by any card (the person's own card or another
@@ -38,7 +46,7 @@ class SummaryCardChanged : Exception("摘要卡片已被用户修改或删除")
  * Retrying with the same [operationId] returns the same card instead of creating a duplicate.
  */
 interface SummaryCardStore {
-    fun read(cardId: String): SummaryCard?
+    fun read(cardId: String): SummaryCardRead
     /**
      * When [expectedRevision] is not null and the card's current revision differs (or the card is
      * gone), throws [SummaryCardChanged] instead of overwriting the person's edit. Replaying the
@@ -66,36 +74,57 @@ object ConversationSummary {
      */
     const val MAX_CHARS = 2000
 
-    const val INSTRUCTION = """你是对话摘要整理助手。请把「已有的摘要」和「新切掉的对话」合并成一份新的摘要，供助手在后续对话中记住之前的事。
+    const val INSTRUCTION = """请把「已有的摘要」和「新切掉的对话」合并成一份新的摘要。
 只保留下面这些内容：
 - 用户是谁，以及希望怎么称呼自己、怎么称呼助手
 - 用户明确说过的偏好、要求和纠正
 - 已经定下的决定
 - 正在进行和未完成的事，以及能认出它们的标识（工单号、卡片名、文件路径等）
 - 用户明确要求记住的事实
-不要写：寒暄和客套、工具返回的原始内容、已经结束且没有后续的过程、你的猜测。
+不要写：寒暄和客套、工具返回的原始内容、已经结束且没有后续的过程。
 绝对不要写任何凭据：密钥、令牌、密码、验证码、API key、口令等，即使对话里出现过也不要写进摘要。
-不要编造对话中没有出现的信息；不确定时不要写。
+不要编造对话中没有出现的信息。
 只输出摘要正文，不要加标题或解释。总长度不超过 2000 字。"""
 
     /**
-     * Path rule for a session's summary card. Attempt 0 is 助手记忆/<name>·<last 6 characters of
+     * Path rule for a session's summary card. Attempt 0 is <folder>/<name>·<last 6 characters of
      * the session id>. If that path is occupied by a card this session does not own (a card the
      * person made or another session's summary), the session leaves that card alone and tries
-     * 助手记忆/<name>·<tag>·2, then ·3, and so on until it finds a free name for its own card.
+     * <folder>/<name>·<tag>·2, then ·3, and so on up to [MAX_CARD_PATH_ATTEMPTS] attempts. After
+     * those names are used up it falls back to the full session id, which does not collide with
+     * numbered names from other sessions.
      */
-    fun cardPath(info: SessionInfo, attempt: Int = 0): String {
+    fun cardPath(info: SessionInfo, attempt: Int = 0, folder: String = FOLDER): String {
+        val root = folderName(folder)
+        val label = label(info)
+        val tag = info.id.takeLast(6).ifBlank { "session" }
+        val base = "$root/$label·$tag"
+        return when {
+            attempt <= 0 -> base
+            attempt < MAX_CARD_PATH_ATTEMPTS -> "$base·${attempt + 1}"
+            else -> "$root/$label·${sessionTag(info.id)}"
+        }
+    }
+
+    /** First free-name attempt is 0, the base path; later attempts count 2, 3, ...; attempt 50 is the full-id fallback. */
+    const val MAX_CARD_PATH_ATTEMPTS = 50
+
+    private fun folderName(folder: String): String {
+        val cleaned = folder.map { if (it == '/' || it == '\\' || it.isISOControl()) ' ' else it }
+            .joinToString("").trim().take(40)
+        return cleaned.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: FOLDER
+    }
+
+    private fun label(info: SessionInfo): String {
         val raw = if (info.role == SessionRole.orchestrator) "主对话" else info.title
         val cleaned = raw.map { if (it == '/' || it == '\\' || it.isISOControl()) ' ' else it }
             .joinToString("").trim().take(40)
-        val label = cleaned.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "会话"
-        val tag = info.id.takeLast(6).ifBlank { "session" }
-        val base = "$FOLDER/$label·$tag"
-        return if (attempt <= 0) base else "$base·${attempt + 1}"
+        return cleaned.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "会话"
     }
 
-    /** First free-name attempt is 0, the base path; later attempts count 2, 3, ... */
-    const val MAX_CARD_PATH_ATTEMPTS = 50
+    private fun sessionTag(id: String): String =
+        id.map { if (it == '/' || it == '\\' || it.isISOControl() || it == '·') '-' else it }
+            .joinToString("").trim().take(100).ifBlank { "session" }
 
     fun userPrompt(previous: String?, transcript: String): String =
         "已有的摘要：\n${previous?.trim()?.takeIf(String::isNotEmpty) ?: "（还没有）"}\n\n新切掉的对话：\n$transcript"
@@ -123,7 +152,8 @@ class SummarySessionContext(
     private val redact: (String) -> String = { it },
     private val timeoutMs: Long = SUMMARY_TIMEOUT_MS,
     private val prepareAtFraction: Double = PREPARE_AT_FRACTION,
-    private val minExtensionBytes: Long? = null
+    private val minExtensionBytes: Long? = null,
+    private val folder: String = ConversationSummary.FOLDER
 ) : SessionContext, AutoCloseable {
     private val lock = Any()
     private val ownedExecutor: ExecutorService? = if (executor == null)
@@ -215,7 +245,7 @@ class SummarySessionContext(
                 window.cutTo(pending.coveredEnd)
                 cardText = pending.text
                 pendingWrite = PendingWrite(
-                    cardId = cardId, attempt = 0, path = ConversationSummary.cardPath(info, 0),
+                    cardId = cardId, attempt = 0, path = ConversationSummary.cardPath(info, 0, folder),
                     text = pending.text, operationId = UUID.randomUUID().toString(),
                     expectedRevision = if (cardId != null) cardRevision else null,
                     baseText = pending.baseText, from = current, to = pending.coveredEnd, history = snapshot
@@ -312,7 +342,12 @@ class SummarySessionContext(
     }
 
     private fun scheduleRefreshLocked() {
-        if (refreshQueued || pendingWrite != null || cardId == null) return
+        if (refreshQueued) return
+        if (pendingWrite != null) {
+            scheduleSyncPendingLocked()
+            return
+        }
+        if (cardId == null) return
         refreshQueued = true
         try {
             cardWorker.execute { refreshNow() }
@@ -323,36 +358,44 @@ class SummarySessionContext(
         }
     }
 
+    private fun readCard(cardId: String): SummaryCardRead =
+        runCatching { cards.read(cardId) }
+            .getOrElse { SummaryCardRead.Failed(it.message.orEmpty()) }
+
     /** Reads the session's own card by id and updates the in-memory summary only when its version changed. */
     private fun refreshNow() {
         val id = synchronized(lock) {
             refreshQueued = false
             if (pendingWrite != null) null else cardId
         } ?: return
-        val result = runCatching { cards.read(id) }
+        val outcome = readCard(id)
         synchronized(lock) {
             if (pendingWrite != null || cardId != id) return
-            if (result.isFailure) {
-                observe("context.summary.card_failed", JSONObject().put("action", "read")
-                    .put("message", result.exceptionOrNull()?.message.orEmpty().take(500)))
-                return
+            when (outcome) {
+                is SummaryCardRead.Failed -> {
+                    observe("context.summary.card_failed", JSONObject().put("action", "read")
+                        .put("message", outcome.message.take(500)))
+                    return
+                }
+                SummaryCardRead.Missing -> {
+                    cardId = null
+                    cardText = null
+                    cardRevision = null
+                    saveStateLocked()
+                    return
+                }
+                is SummaryCardRead.Found -> {
+                    val card = outcome.card
+                    val revision = card.revision
+                    if (revision != null && cardRevision != null && revision == cardRevision) return
+                    val text = normalizeText(card.text)
+                    if (revision == null && text == normalizeText(cardText)) return
+                    val changed = text != normalizeText(cardText)
+                    cardText = text
+                    cardRevision = revision
+                    if (changed) saveStateLocked()
+                }
             }
-            val card = result.getOrNull()
-            if (card == null) {
-                cardId = null
-                cardText = null
-                cardRevision = null
-                saveStateLocked()
-                return
-            }
-            val revision = card.revision
-            if (revision != null && cardRevision != null && revision == cardRevision) return
-            val text = normalizeText(card.text)
-            if (revision == null && text == normalizeText(cardText)) return
-            val changed = text != normalizeText(cardText)
-            cardText = text
-            cardRevision = revision
-            if (changed) saveStateLocked()
         }
     }
 
@@ -369,9 +412,52 @@ class SummarySessionContext(
         }
     }
 
+    /**
+     * An existing card must always be written with its current revision. A legacy state without a
+     * revision reads it first; if the revision cannot be read, nothing is written.
+     */
+    private fun ensureWriteRevision(current: PendingWrite): PendingWrite? {
+        val id = current.cardId ?: return current
+        if (current.expectedRevision != null) return current
+        return when (val outcome = readCard(id)) {
+            is SummaryCardRead.Found -> {
+                val revision = outcome.card.revision
+                if (revision == null) {
+                    synchronized(lock) {
+                        if (pendingWrite === current) syncQueued = false
+                        observe("context.summary.card_failed", JSONObject().put("action", "read")
+                            .put("message", "摘要卡片读不到版本，暂不写入"))
+                    }
+                    null
+                } else synchronized(lock) {
+                    if (pendingWrite !== current) null
+                    else current.copy(expectedRevision = revision).also {
+                        pendingWrite = it
+                        saveStateLocked()
+                    }
+                }
+            }
+            SummaryCardRead.Missing -> synchronized(lock) {
+                if (pendingWrite !== current) null
+                else current.copy(cardId = null, expectedRevision = null).also {
+                    pendingWrite = it
+                    saveStateLocked()
+                }
+            }
+            is SummaryCardRead.Failed -> {
+                synchronized(lock) {
+                    if (pendingWrite === current) syncQueued = false
+                    observe("context.summary.card_failed", JSONObject().put("action", "read")
+                        .put("message", outcome.message.take(500)))
+                }
+                null
+            }
+        }
+    }
+
     private fun syncPendingTask() {
         while (true) {
-            val current = synchronized(lock) {
+            val pending = synchronized(lock) {
                 val value = pendingWrite
                 if (value == null) {
                     syncQueued = false
@@ -379,6 +465,7 @@ class SummarySessionContext(
                 }
                 value
             }
+            val current = ensureWriteRevision(pending) ?: return
             try {
                 val card = cards.write(current.cardId, current.path, current.text, current.operationId,
                     current.expectedRevision)
@@ -403,15 +490,17 @@ class SummarySessionContext(
                     if (pendingWrite !== current) true
                     else {
                         val nextAttempt = current.attempt + 1
-                        if (nextAttempt >= ConversationSummary.MAX_CARD_PATH_ATTEMPTS) {
+                        if (nextAttempt > ConversationSummary.MAX_CARD_PATH_ATTEMPTS) {
+                            pendingWrite = null
                             syncQueued = false
+                            saveStateLocked()
                             observe("context.summary.card_failed", JSONObject().put("action", "write")
                                 .put("message", "摘要卡片找不到空闲卡名：${current.path}"))
                             false
                         } else {
                             pendingWrite = PendingWrite(
                                 cardId = null, attempt = nextAttempt,
-                                path = ConversationSummary.cardPath(info, nextAttempt),
+                                path = ConversationSummary.cardPath(info, nextAttempt, folder),
                                 text = current.text, operationId = UUID.randomUUID().toString(),
                                 expectedRevision = null, baseText = current.baseText,
                                 from = current.from, to = current.to, history = current.history
@@ -443,28 +532,31 @@ class SummarySessionContext(
     /** Runs on the card worker when the card's version changed under a pending summary write. */
     private fun cardChangedDuringCut(current: PendingWrite) {
         val id = current.cardId
-        val result = if (id == null) Result.success(null) else runCatching { cards.read(id) }
+        val outcome = if (id == null) SummaryCardRead.Missing else readCard(id)
         synchronized(lock) {
             if (pendingWrite !== current) return
-            pendingWrite = null
-            syncQueued = false
-            if (result.isFailure) {
-                cardText = normalizeText(current.baseText)
-                cardRevision = current.expectedRevision
+            if (outcome is SummaryCardRead.Failed) {
+                // Keep the current summary and pending write; a later turn retries the read.
+                syncQueued = false
                 observe("context.summary.card_failed", JSONObject().put("action", "read")
-                    .put("message", result.exceptionOrNull()?.message.orEmpty().take(500)))
-                saveStateLocked()
+                    .put("message", outcome.message.take(500)))
                 return
             }
-            val card = result.getOrNull()
-            if (card == null) {
-                cardId = null
-                cardText = null
-                cardRevision = null
-            } else {
-                cardId = card.id
-                cardText = normalizeText(card.text)
-                cardRevision = card.revision
+            pendingWrite = null
+            syncQueued = false
+            when (outcome) {
+                SummaryCardRead.Missing -> {
+                    cardId = null
+                    cardText = null
+                    cardRevision = null
+                }
+                is SummaryCardRead.Found -> {
+                    val card = outcome.card
+                    cardId = card.id
+                    cardText = normalizeText(card.text)
+                    cardRevision = card.revision
+                }
+                is SummaryCardRead.Failed -> return
             }
             saveStateLocked()
             observe("context.summary.card_changed", JSONObject())
@@ -505,32 +597,36 @@ class SummarySessionContext(
             refreshQueued = false
             if (pendingWrite != null) null else cardId
         }
-        val result = if (id == null) Result.success(null) else runCatching { cards.read(id) }
+        val outcome = if (id == null) SummaryCardRead.Missing else readCard(id)
         synchronized(lock) {
             if (pendingWrite != null) return
-            if (result.isFailure) {
+            if (outcome is SummaryCardRead.Failed) {
                 observe("context.summary.card_failed", JSONObject().put("action", "read")
-                    .put("message", result.exceptionOrNull()?.message.orEmpty().take(500)))
+                    .put("message", outcome.message.take(500)))
                 return
             }
-            val card = result.getOrNull()
-            if (id != null && cardId != id) return
-            if (card == null) {
-                if (id != null) {
-                    cardId = null
-                    cardText = null
-                    cardRevision = null
-                    saveStateLocked()
+            if (outcome is SummaryCardRead.Found && id != null && cardId != id) return
+            when (outcome) {
+                SummaryCardRead.Missing -> {
+                    if (id != null) {
+                        cardId = null
+                        cardText = null
+                        cardRevision = null
+                        saveStateLocked()
+                    }
                 }
-            } else {
-                val revision = card.revision
-                val text = normalizeText(card.text)
-                if (revision == null || cardRevision == null || revision != cardRevision) {
-                    val changed = text != normalizeText(cardText)
-                    cardText = text
-                    cardRevision = revision
-                    if (changed) saveStateLocked()
+                is SummaryCardRead.Found -> {
+                    val card = outcome.card
+                    val revision = card.revision
+                    val text = normalizeText(card.text)
+                    if (revision == null || cardRevision == null || revision != cardRevision) {
+                        val changed = text != normalizeText(cardText)
+                        cardText = text
+                        cardRevision = revision
+                        if (changed) saveStateLocked()
+                    }
                 }
+                is SummaryCardRead.Failed -> return
             }
             if (normalizeText(cardText) != normalizeText(baseText)) {
                 observe("context.summary.card_changed", JSONObject())
@@ -656,7 +752,7 @@ class SummarySessionContext(
                 }
                 cardText = text
                 pendingWrite = PendingWrite(
-                    cardId = cardId, attempt = 0, path = ConversationSummary.cardPath(info, 0),
+                    cardId = cardId, attempt = 0, path = ConversationSummary.cardPath(info, 0, folder),
                     text = text, operationId = UUID.randomUUID().toString(),
                     expectedRevision = if (cardId != null) cardRevision else null,
                     baseText = job.baseText, from = job.from, to = job.to, history = job.history
