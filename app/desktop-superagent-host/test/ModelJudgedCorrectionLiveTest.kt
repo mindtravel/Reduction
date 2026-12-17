@@ -136,8 +136,11 @@ class ModelJudgedCorrectionLiveTest {
         }
     }
 
+    // A request that is plainly work to hand out: a vague one makes the model ask back before any ticket exists.
+    private val FIRST_REQUEST = "帮我查一下虎鲸的习性，写成一张中英双语的卡片"
+
     private fun dispatchAndStart(h: BetaDispatchIntegrationTest.Fixture): String {
-        h.submit("帮我整理卡片")
+        h.submit(FIRST_REQUEST)
         h.await("ticket created", 120_000) { h.tickets().size == 1 }
         val ticket = h.tickets().single()
         val workerId = workerSessionId(ticket.id)
@@ -180,7 +183,7 @@ class ModelJudgedCorrectionLiveTest {
             }
             val running = runtime.sessions.running(workerId)
             val receipt = JSONObject()
-                .put("firstPhrase", "帮我整理卡片").put("secondPhrase", phrase)
+                .put("firstPhrase", FIRST_REQUEST).put("secondPhrase", phrase)
                 .put("tickets", h.tickets().size)
                 .put("ticketId", ticketId)
                 .put("stopped", ended?.by == "human" && ended?.outcome == "stopped")
@@ -243,7 +246,7 @@ class ModelJudgedCorrectionLiveTest {
             val ticket = h.tickets().first { it.id == ticketId }
             val running = runtime.sessions.running(workerId)
             val receipt = JSONObject()
-                .put("firstPhrase", "帮我整理卡片").put("secondPhrase", "还有多久")
+                .put("firstPhrase", FIRST_REQUEST).put("secondPhrase", "还有多久")
                 .put("tickets", h.tickets().size).put("ticketId", ticketId)
                 .put("ticketEnded", ticket.ended?.let {
                     JSONObject().put("by", it.by).put("outcome", it.outcome).put("reason", it.reason)
@@ -283,7 +286,7 @@ class ModelJudgedCorrectionLiveTest {
                 row.optString("kind") == "attach" && row.optString("ticket_id") == ticketId
             }
             val receipt = JSONObject()
-                .put("firstPhrase", "帮我整理卡片").put("secondPhrase", "改成只要中文")
+                .put("firstPhrase", FIRST_REQUEST).put("secondPhrase", "改成只要中文")
                 .put("tickets", h.tickets().size).put("ticketId", ticketId)
                 .put("attached", attached)
                 .put("inputsBefore", beforeInputs).put("inputsAfter", ticket.inputs.size)
