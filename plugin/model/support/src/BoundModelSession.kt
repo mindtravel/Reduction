@@ -101,7 +101,7 @@ class ModelOutput {
             val id = part.id?.takeIf(String::isNotBlank) ?: throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具调用缺少身份")
             val name = part.name?.takeIf(String::isNotBlank) ?: throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具调用缺少名称")
             if (input.requirement == ToolRequirement.NONE || input.tools.none { it.name == name })
-                throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型返回未声明的工具")
+                throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型返回未声明的工具：$name")
             val arguments = part.arguments.toString()
             ToolCall(id, name, arguments)
         }
