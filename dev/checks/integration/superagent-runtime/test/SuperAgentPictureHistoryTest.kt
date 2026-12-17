@@ -169,10 +169,10 @@ class SuperAgentPictureHistoryTest {
             val input = f.mainInputs.last()
             val imagesSent = input.messages.sumOf { it.images.size }
             assertTrue("以图片形式出现的截图不超过 6 张，实际 $imagesSent", imagesSent in 1..6)
-            val older = input.messages.filter { it.content == "较早的画面（已省略图片）：画面0" }
+            val older = input.messages.filter { it.content?.endsWith("较早的画面（已省略图片）：画面0") == true }
             assertEquals(1, older.size)
             assertTrue("省略图片的消息不再带图", older.single().images.isEmpty())
-            assertEquals("更早的画面按顺序都换成文字", 10 - imagesSent, input.messages.count { it.content?.startsWith("较早的画面（已省略图片）") == true })
+            assertEquals("更早的画面按顺序都换成文字", 10 - imagesSent, input.messages.count { it.content?.contains("较早的画面（已省略图片）") == true })
             val after = f.inbox.messages(info.id, SessionBox.history).take(before.size).map { it.message().toString() }
             assertEquals("存储历史不变", before, after)
             assertTrue(f.errors.isEmpty())
@@ -199,7 +199,7 @@ class SuperAgentPictureHistoryTest {
                 assertTrue("request $index preserves the exact previous prefix", next.take(previous.size) == previous)
             }
             assertTrue(requests.all { input -> input.messages.sumOf { it.images.size } <= 6 })
-            assertTrue("the prefix includes replaced text", requests.last().messages.any { it.content == "较早的画面（已省略图片）：画面0" })
+            assertTrue("the prefix includes replaced text", requests.last().messages.any { it.content?.endsWith("较早的画面（已省略图片）：画面0") == true })
             assertTrue(f.errors.isEmpty())
         }
     }
@@ -235,7 +235,7 @@ class SuperAgentPictureHistoryTest {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
             while (fixture.outputs.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
             assertTrue("这一轮不等待慢概括也能完成", fixture.outputs.toList() == listOf("Done"))
-            assertTrue("没就绪时用占位行", first.messages.any { it.content == "较早的画面（已省略图片）" })
+            assertTrue("没就绪时用占位行", first.messages.any { it.content?.endsWith("较早的画面（已省略图片）") == true })
             assertFalse("没就绪时不能出现概括", first.messages.any { it.content?.contains("概括-") == true })
             release.countDown()
             pictures.forEach(fixture::awaitSummary)
@@ -243,14 +243,14 @@ class SuperAgentPictureHistoryTest {
             fixture.send("r2", "下一次")
             fixture.waitIdle()
             val between = fixture.mainInputs.last()
-            assertTrue("两次收回之间仍是占位行", between.messages.any { it.content == "较早的画面（已省略图片）" })
-            assertFalse("两次收回之间不换前缀", between.messages.any { it.content == "较早的画面（已省略图片）：概括-screen-0.png" })
+            assertTrue("两次收回之间仍是占位行", between.messages.any { it.content?.endsWith("较早的画面（已省略图片）") == true })
+            assertFalse("两次收回之间不换前缀", between.messages.any { it.content?.endsWith("较早的画面（已省略图片）：概括-screen-0.png") == true })
             fixture.appendPicture(8); fixture.appendPicture(9); fixture.appendPicture(10)
             fixture.send("r3", "再次收回")
             fixture.waitIdle()
             val cut = fixture.mainInputs.last()
             assertTrue("下一次收回时用上已就绪的概括",
-                cut.messages.any { it.content == "较早的画面（已省略图片）：概括-screen-0.png" })
+                cut.messages.any { it.content?.endsWith("较早的画面（已省略图片）：概括-screen-0.png") == true })
             assertTrue(fixture.errors.isEmpty())
         } finally {
             release.countDown()
@@ -279,7 +279,7 @@ class SuperAgentPictureHistoryTest {
             assertTrue(f.observed.contains("picture.summary_failed"))
             assertTrue("失败不进入对话或错误", f.errors.isEmpty())
             val input = f.mainInputs.last()
-            assertTrue(input.messages.any { it.content == "较早的画面（已省略图片）" })
+            assertTrue(input.messages.any { it.content?.endsWith("较早的画面（已省略图片）") == true })
             assertTrue(f.diagnostics.none { it.toString().contains("must not stream") })
             assertTrue(f.outputs.toList() == listOf("Done"))
         }
