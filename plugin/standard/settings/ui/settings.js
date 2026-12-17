@@ -271,13 +271,35 @@ export function updateInstallBlockReason() {
 }
 registerUpdateBlocker(updateInstallBlockReason);
 
+// One "Name: value" per line. A line without a value keeps its name, so saving reports it instead of dropping it.
+function parseHeaders(text) {
+  const headers = {};
+  for (const line of text.split('\n').map(line => line.trim()).filter(Boolean)) {
+    const colon = line.indexOf(':');
+    headers[(colon < 0 ? line : line.slice(0, colon)).trim()] = colon < 0 ? '' : line.slice(colon + 1).trim();
+  }
+  return headers;
+}
+const headerText = headers => Object.entries(headers || {}).map(([name, value]) => name + ': ' + value).join('\n');
+
 function captureRole(role) {
   const draft = roleModels[role];
   if (taskModel(role)||!draft[draft.plugin]) return;
-  draft[draft.plugin] = {
+  const next = {
     ...draft[draft.plugin],
     baseUrl: field(role + 'Base').value.trim(), model: field(role + 'Model').value.trim(), key: field(role + 'Key').value.trim()
   };
+  if (!MODEL_PROFILES[draft.plugin]) {
+    // A default is left out of the saved entry, so a device on an older release can still read it.
+    const protocol = field(role + 'Protocol').value;
+    const sessionHeader = field(role + 'SessionHeader').value.trim();
+    const headers = parseHeaders(field(role + 'Headers').value);
+    delete next.protocol; delete next.sessionHeader; delete next.headers;
+    if (protocol && protocol !== 'completions') next.protocol = protocol;
+    if (sessionHeader) next.sessionHeader = sessionHeader;
+    if (Object.keys(headers).length) next.headers = headers;
+  }
+  draft[draft.plugin] = next;
 }
 
 function roleStatus(panel) {
@@ -338,10 +360,20 @@ function showRole(panel,keepFields=false) {
   const config = draft[draft.plugin];
   const task=taskOption(selector,role);
   panel.querySelector('[data-model-api]').classList.toggle('hidden', !!task || !config || taskConfig===null || waitingForModels());
+  // Protocol and headers belong to a custom entry; a catalogue preset declares its own.
+  const advanced = panel.querySelector('[data-model-advanced]');
+  advanced.hidden = !!MODEL_PROFILES[draft.plugin];
   if(!keepFields){
     field(role + 'Base').value = config?.baseUrl || '';
     field(role + 'Model').value = config?.model || '';
     field(role + 'Key').value = config?.key || '';
+    const protocol = field(role + 'Protocol');
+    const saved = config?.protocol || 'completions';
+    if (![...protocol.options].some(option => option.value === saved)) protocol.append(new Option(saved, saved));
+    protocol.value = saved;
+    field(role + 'SessionHeader').value = config?.sessionHeader || '';
+    field(role + 'Headers').value = headerText(config?.headers);
+    advanced.open = !advanced.hidden && !!(config?.protocol || config?.sessionHeader || config?.headers);
   }
   roleStatus(panel);
 }
