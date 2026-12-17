@@ -67,6 +67,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     }
 
     fun bindLibrary(settings: com.mindtravel.reduction.plugin.standard.settings.LibrarySettings) {
+        answered.clear()
         packages.bindLibrary(settings)
         settings.drainConfigurationDiagnostics()
     }
@@ -100,6 +101,17 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
         return selected.orEmpty().takeIf { plugins[it]?.optString("exclusiveGroup") == "gaze" }.orEmpty() to ""
     }
 
+    /**
+     * Listing the tools asks about every tool, and each tool of an exclusive group read the stored
+     * selection from the library again: sixty reads for one plugin. What a group has selected is
+     * kept for a moment, so one listing reads it once; a setting changed here drops what is kept.
+     */
+    private val answered = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+    private fun selectedIn(group: String): String? {
+        val now = System.nanoTime()
+        answered[group]?.let { (at, answer) -> if (now - at < ANSWER_KEPT_NANOS) return answer.ifEmpty { null } }
+        return packages.selected(group, defaults[group]).also { answered[group] = now to it.orEmpty() }
+    }
     private fun enabled(id: String): Boolean {
         if (!installed(id)) return false
         val plugin = plugins.getValue(id)
@@ -107,7 +119,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
         if (plugin.optBoolean("builtIn")) return true
         // An exclusive group selects one member; every other installed plugin is enabled.
         val group = plugin.optString("exclusiveGroup")
-        if (group.isNotEmpty()) return packages.selected(group, defaults[group]) == id
+        if (group.isNotEmpty()) return selectedIn(group) == id
         return true
     }
 
@@ -235,6 +247,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
         observed?.event("plugin.settings.requested",JSONObject().put("input",input))
         return try {
             val result=settingsState(input)
+            answered.clear()
             observed?.event("plugin.settings.returned",JSONObject().put("result",result),"returned")
             result
         } catch(failure: Throwable) { observed?.failure("plugin.settings.failed",failure); throw failure }
@@ -295,6 +308,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
         manifest.getJSONObject("provider").optString("type") !in setOf("microphone","reminder")
 
     companion object {
+        private const val ANSWER_KEPT_NANOS = 200_000_000L
         private val nativeReceiptLock=Any()
         private val penAutoStart = UserFile<Boolean>(
             name = "pen-settings.json",

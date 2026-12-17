@@ -398,12 +398,19 @@ internal class WorkspaceToolBindings(
                 runCatching { Listing().all.firstOrNull { it.name == name } }.getOrNull()?.let(ToolFailures::schemaOf)
             private fun failureText(call: ToolCall, reason: String): String =
                 ToolFailures.text(call.name, ToolFailureCause.Reason(reason), ToolFailureEffect.NOT_EXECUTED, failureSchema(call.name))
+            /**
+             * The listing the model was last shown. Its calls are checked, presented and run
+             * against that same listing: a call answers what was declared, and listing again
+             * for each of those steps rechecked every tool several times a round.
+             */
+            @Volatile private var shownListing:Listing?=null
+            private fun listing():Listing { active(); return shownListing ?: Listing().also{shownListing=it} }
             override fun declarations():List<ToolSpec> {
                 active()
-                return Listing().all
+                return Listing().also{shownListing=it}.all
             }
             override fun prepare(calls:List<ToolCall>) {
-                val listing=Listing()
+                val listing=listing()
                 validateModelCalls(calls,listing.all,ToolRequirement.AUTO)
                 for((owner,specs) in listing.owners) {
                     val names=specs.map{it.name}.toSet()
@@ -411,7 +418,7 @@ internal class WorkspaceToolBindings(
                 }
             }
             override fun presentation(call:ToolCall):ToolPresentation {
-                val listing=Listing()
+                val listing=listing()
                 return if(listing.extra.any{it.name==call.name}) ToolPresentation(call.name)
                     else listing.owner(call.name).presentation(call)
             }
@@ -477,7 +484,7 @@ internal class WorkspaceToolBindings(
                         else -> checkNotNull(childService).executeTool(intent, info, child?.root ?: info.id, assignment, cancel, { harnessAllows("subagent") }, ::assignmentActive)
                     }).also { record(intent,it) }
                 }
-                val listing=Listing()
+                val listing=listing()
                 if(listing.all.none { it.name==call.name }) {
                     // A tool the role's groups do not grant is refused by the one decision function,
                     // even when a caller reaches execution without the model seeing a declaration.
