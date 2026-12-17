@@ -42,7 +42,6 @@ class ShellPreparationTest {
                         val text = result.getString("output")
                         assertTrue(text, text.startsWith(ModelText.text("runtime/tool/failure/prefix")))
                         assertTrue(text, text.contains("revoked"))
-                        assertTrue(text, text.contains("没有执行"))
                     }
                 }
             }

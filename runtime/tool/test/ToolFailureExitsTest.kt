@@ -30,7 +30,6 @@ class ToolFailureExitsTest {
     private val prefix = ModelText.text("runtime/tool/failure/prefix")
     private fun chinese(text: String) = text.count { it in '一'..'鿿' }
 
-    @Before fun reset() = ToolFailures.resetAll()
 
     private fun capability(
         name: String,
@@ -70,7 +69,7 @@ class ToolFailureExitsTest {
         assertTrue(text, chinese(text) <= 40)
     }
 
-    @Test fun aMissingTargetKeepsTheServicesWordsAndSaysNothingRan() {
+    @Test fun aMissingTargetKeepsTheServicesWords() {
         val result = CapabilityDispatcher(listOf(capability("write") {
             throw ToolProblem("not_found", "目标不存在")
         })).dispatch("write", """{"value":"x"}""")
@@ -78,18 +77,18 @@ class ToolFailureExitsTest {
         assertEquals("not_found", result.errorCode)
         assertTrue(result.text, result.text.startsWith(prefix))
         assertTrue(result.text, result.text.contains("目标不存在"))
-        assertTrue(result.text, result.text.contains("没有执行"))
+        assertFalse("a tool that threw is not guessed about", result.text.removePrefix(prefix).contains("执行"))
         assertTrue(result.text, chinese(result.text) <= 40)
     }
 
-    @Test fun aFailureDuringExecutionSaysItMayHavePartlyRun() {
+    @Test fun aFailureDuringExecutionIsNotGuessedAbout() {
         val result = CapabilityDispatcher(listOf(capability("write") {
             throw ToolProblem("unavailable", "写入中断")
         })).dispatch("write", """{"value":"x"}""")
         assertEquals("unavailable", result.errorCode)
         assertTrue(result.text, result.text.startsWith(prefix))
         assertTrue(result.text, result.text.contains("写入中断"))
-        assertTrue(result.text, result.text.contains("可能已部分执行"))
+        assertFalse("a tool that threw is not guessed about", result.text.removePrefix(prefix).contains("执行"))
     }
 
     @Test fun everyDispatcherExitUsesTheSharedComponent() {
@@ -138,7 +137,7 @@ class ToolFailureExitsTest {
         val result = ToolRegistry(listOf(tool)).executeWithOutcome("probe", """{"value":"x"}""")
         assertEquals("unavailable", result.errorCode)
         assertTrue(result.text, result.text.startsWith(prefix))
-        assertTrue(result.text, result.text.contains("可能已部分执行"))
+        assertFalse(result.text, result.text.removePrefix(prefix).contains("执行"))
         assertFalse(result.text, result.text.contains("secret-value"))
         assertTrue(result.text, result.text.contains("<redacted>"))
 
@@ -151,21 +150,7 @@ class ToolFailureExitsTest {
         assertEquals("tool_failure", failed.errorCode)
         assertTrue(failed.text, failed.text.startsWith(prefix))
         assertTrue(failed.text, failed.text.contains("内部状态错误"))
-        assertTrue(failed.text, failed.text.contains("可能已部分执行"))
-    }
-
-    @Test fun aSuccessfulCallResetsTheConsecutiveFailureDeclaration() {
-        var calls = 0
-        val spec = ToolSpec("write", "write", listOf(ToolParam("note", "note")))
-        val tools = CapabilityDispatcher(listOf(capability("write", spec) {
-            if (++calls == 2) ToolExecution("ok") else throw ToolProblem("permission", "未授权")
-        }))
-        val first = tools.dispatch("write", """{"note":"a"}""").text
-        val ok = tools.dispatch("write", """{"note":"a"}""")
-        assertTrue(ok.text, ok.status == ToolExecution.Status.SUCCEEDED)
-        val afterSuccess = tools.dispatch("write", """{"note":"a"}""").text
-        assertFalse(first, first.contains("必填字段"))
-        assertFalse(afterSuccess, afterSuccess.contains("必填字段"))
+        assertFalse(failed.text, failed.text.removePrefix(prefix).contains("执行"))
     }
 
     @Test fun malformedJsonArgumentsUseTheSharedComponent() {
@@ -179,20 +164,4 @@ class ToolFailureExitsTest {
         assertTrue(text, text.contains("JSON"))
     }
 
-    @Test fun theSecondConsecutiveSameFailureAddsTheDeclarationAndTheThirdDoesNot() {
-        val spec = ToolSpec("write", "write", listOf(
-            ToolParam("note", "note"), ToolParam("commits", "commits", jsonType = com.mindtravel.reduction.runtime.api.model.JsonType.Boolean)
-        ))
-        val tools = CapabilityDispatcher(listOf(capability("write", spec) {
-            throw ToolProblem("permission", "未授权")
-        }))
-        val first = tools.dispatch("write", """{"note":"a"}""").text
-        val second = tools.dispatch("write", """{"note":"a"}""").text
-        val third = tools.dispatch("write", """{"note":"a"}""").text
-        assertFalse(first, first.contains("必填字段"))
-        assertTrue(second, second.contains("必填字段：note、commits"))
-        assertTrue(second, second.contains("note=string"))
-        assertTrue(second, second.contains("commits=boolean"))
-        assertFalse(third, third.contains("必填字段"))
-    }
 }

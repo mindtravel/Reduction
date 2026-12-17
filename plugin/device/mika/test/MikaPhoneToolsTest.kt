@@ -1,8 +1,6 @@
 package com.mindtravel.reduction.plugin.device.mika
 
-import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
-import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,23 +38,6 @@ class MikaPhoneToolsTest {
         assertEquals("mika_rejected", steer.errorCode)
         assertTrue(steer.text, "任务不在运行中" in steer.text)
         assertEquals(listOf("cancel:$id", "reply:$id:steer:改成明天"), calls)
-    }
-
-    @Test fun aTransportProblemUsesTheSharedFailureText() {
-        val transport = object : MikaTransport {
-            override fun check(): JSONObject = throw ToolProblem("cli_unavailable", "CLI 不在")
-            override fun run(requestId: String, goal: String) = JSONObject()
-            override fun status(taskId: String, waitSeconds: Int?) = JSONObject()
-            override fun reply(taskId: String, action: String, text: String) = JSONObject()
-            override fun cancel(taskId: String) = JSONObject()
-        }
-        val tools = MikaPhoneTools(transport).tools().associateBy { it.spec.name }
-        val failed = tools.getValue("mika_phone_status").executeWithOutcome("{}")
-        assertEquals(ToolExecution.Status.FAILED, failed.status)
-        assertEquals("cli_unavailable", failed.errorCode)
-        assertTrue(failed.text, failed.text.startsWith(ModelText.text("runtime/tool/failure/prefix")))
-        assertTrue(failed.text, failed.text.contains("CLI 不在"))
-        assertTrue(failed.text, failed.text.contains("没有执行"))
     }
 
     @Test fun oneDeclarationAcceptsOnlyGoal() {

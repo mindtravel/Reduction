@@ -357,8 +357,7 @@ class ModelHarnessCombinationTest {
                 }
                 if (name in perCall) {
                     assertEquals(name, ModelLoop.INVALID_CALL_RETRIES, receipts.size)
-                    val declaration = "\n必填字段：topic；字段类型：topic=string"
-                    assertEquals(name, listOf(expected, expected + declaration, expected), receipts.map { it.second })
+                    assertEquals(name, listOf(expected, expected, expected), receipts.map { it.second })
                     assertTrue(name, provider.wire.last().getJSONArray("messages").objects().any {
                         it.optString("role") == "tool" && it.optString("content") == expected
                     })

@@ -75,7 +75,6 @@ class CapabilityDispatcher(
             ToolExecution(ToolFailures.textFor(failure, name, schema), status = ToolExecution.Status.FAILED,
                 errorCode = ToolFailures.codeFor(failure))
         }
-        if (raw.status == ToolExecution.Status.SUCCEEDED) ToolFailures.reset(name)
         onRawResult?.invoke(raw)
         if (long == null || capability.keepsWholeResult) return raw
         return raw.copy(text = long.first(name, raw.text))

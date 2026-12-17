@@ -91,7 +91,6 @@ class ToolFailureExitsHostTest {
             assertEquals("permission", child.errorCode)
             assertTrue(child.text, child.text.startsWith(prefix))
             assertTrue(child.text, child.text.contains("Subagent is not available"))
-            assertTrue(child.text, child.text.contains("没有执行"))
 
             val binding = tools.execute(ToolCall("bind-1", "shell",
                 JSONObject().put("command", "printf ok").put("timeoutSeconds", "not-a-number").toString()), "exec-bind", "request")
@@ -114,7 +113,6 @@ class ToolFailureExitsHostTest {
             assertEquals("permission", missingJob.errorCode)
             assertTrue(missingJob.text, missingJob.text.startsWith(prefix))
             assertTrue(missingJob.text, missingJob.text.contains("Shell job is not available"))
-            assertTrue(missingJob.text, missingJob.text.contains("没有执行"))
         } finally {
             runtime.close()
         }

@@ -17,7 +17,7 @@ class ToolFailuresTest {
 
     private fun chinese(text: String) = text.count { it in '一'..'鿿' }
 
-    private class Problem(code: String, message: String, effect: ToolFailureEffect = ToolFailureEffect.fromCode(code),
+    private class Problem(code: String, message: String, effect: ToolFailureEffect = ToolFailureEffect.UNKNOWN,
                           problem: ToolFailureCause? = null) : IllegalStateException(message), ToolFailureProblem {
         override val code = code
         override val effect = effect
@@ -25,7 +25,6 @@ class ToolFailuresTest {
     }
 
     @Test fun aMissingRequiredFieldNamesTheFieldAndSaysNothingRan() {
-        ToolFailures.resetAll()
         val spec = ToolSpec("run_steps", "run", listOf(
             ToolParam("steps", "steps", jsonType = JsonType.Array, items = JsonType.Object),
             ToolParam("commits", "commits", jsonType = JsonType.Integer)
@@ -40,7 +39,6 @@ class ToolFailuresTest {
     }
 
     @Test fun anUnknownFieldListsTheFieldsTheToolKnows() {
-        ToolFailures.resetAll()
         val spec = ToolSpec("do", "do", listOf(
             ToolParam("id", "id"), ToolParam("title", "title"), ToolParam("count", "count", jsonType = JsonType.Integer)
         ))
@@ -56,7 +54,6 @@ class ToolFailuresTest {
     }
 
     @Test fun moreThanTwelveFieldsListOnlyTheRequiredOnesAsAvailable() {
-        ToolFailures.resetAll()
         val fields = (1..13).map { ToolParam("f$it", "f$it", required = it <= 2) }
         val schema = ToolFailures.schemaOf(ToolSpec("many", "many", fields))
         val text = ToolFailures.text("many", ToolFailureCause.UnknownField(listOf("bogus")),
@@ -67,7 +64,6 @@ class ToolFailuresTest {
     }
 
     @Test fun aWrongTypeNamesTheFieldAndExpectedType() {
-        ToolFailures.resetAll()
         val text = ToolFailures.text("lookup", ToolFailureCause.WrongType("topic", "string"),
             ToolFailureEffect.NOT_EXECUTED, null)
         assertTrue(text, text.contains("topic") && text.contains("string"))
@@ -76,7 +72,6 @@ class ToolFailuresTest {
     }
 
     @Test fun theServicesOwnWordsAreKeptWithTheEffectAnswer() {
-        ToolFailures.resetAll()
         val stopped = ToolFailures.text("read", ToolFailureCause.Reason("目标不存在"), ToolFailureEffect.NOT_EXECUTED)
         assertTrue(stopped, stopped.startsWith(prefix))
         assertTrue(stopped, stopped.contains("目标不存在"))
@@ -89,7 +84,6 @@ class ToolFailuresTest {
     }
 
     @Test fun secretsInAThrowersMessageAreRedacted() {
-        ToolFailures.resetAll()
         val problem = Problem("unavailable", "request failed authorization: Bearer abc.def api_key=sk-live-1")
         val text = ToolFailures.textFor(problem, "write", null)
         assertFalse(text, text.contains("abc.def"))
@@ -97,27 +91,15 @@ class ToolFailuresTest {
         assertTrue(text, text.contains("<redacted>"))
     }
 
-    @Test fun theSecondConsecutiveSameFailureAddsTheDeclarationOnce() {
-        ToolFailures.resetAll()
-        val spec = ToolSpec("write", "write", listOf(
-            ToolParam("note", "note"), ToolParam("commits", "commits", jsonType = JsonType.Boolean),
-            ToolParam("extra", "extra", required = false, jsonType = JsonType.Integer)
-        ))
-        val schema = ToolFailures.schemaOf(spec)
-        val first = ToolFailures.text("write", ToolFailureCause.Reason("boom"), ToolFailureEffect.NOT_EXECUTED, schema)
-        assertFalse(first, first.contains("必填字段"))
-        val second = ToolFailures.text("write", ToolFailureCause.Reason("boom"), ToolFailureEffect.NOT_EXECUTED, schema)
-        assertTrue(second, second.contains("必填字段：note、commits"))
-        assertTrue(second, second.contains("note=string"))
-        assertTrue(second, second.contains("commits=boolean"))
-        assertTrue(second, second.contains("extra=integer"))
-        assertTrue(second, chinese(second.replace("boom", "")) <= 40)
-        val third = ToolFailures.text("write", ToolFailureCause.Reason("boom"), ToolFailureEffect.NOT_EXECUTED, schema)
-        assertFalse(third, third.contains("必填字段"))
-        val other = ToolFailures.text("write", ToolFailureCause.Reason("different"), ToolFailureEffect.NOT_EXECUTED, schema)
-        assertFalse(other, other.contains("必填字段"))
-        val afterReset = ToolFailures.text("write", ToolFailureCause.Reason("different"), ToolFailureEffect.NOT_EXECUTED, schema)
-        assertTrue(afterReset, afterReset.contains("必填字段"))
+    @Test fun aToolThatDoesNotSayWhetherItRanIsNotGuessedAbout() {
+        // A card undo can fail with invalid_arguments after it already changed the card.
+        val late = ToolFailures.textFor(Problem("invalid_arguments", "撤销没有完成"), "card")
+        assertFalse(late, late.contains("没有执行") || late.contains("可能已部分执行"))
+        assertTrue(late, late.endsWith("撤销没有完成"))
+        val thrown = ToolFailures.textFor(java.io.IOException("连接中断"), "fetch")
+        assertFalse(thrown, thrown.contains("没有执行") || thrown.contains("可能已部分执行"))
+        val repeated = (1..3).map { ToolFailures.text("write", ToolFailureCause.Reason("boom"), ToolFailureEffect.NOT_EXECUTED) }
+        assertEquals("the same failure reads the same every time, whoever else is failing", 1, repeated.toSet().size)
     }
 
     @Test fun errorCodesAndEffectsKeepTheirExistingMeaning() {
@@ -129,11 +111,5 @@ class ToolFailuresTest {
         val invalid = InvalidToolArguments("bad", ToolFailureCause.MissingRequired("topic"))
         assertEquals("invalid_arguments", invalid.code)
         assertEquals(ToolFailureEffect.NOT_EXECUTED, invalid.effect)
-        for (code in listOf("permission", "denied", "invalid_arguments", "not_found")) {
-            assertEquals(code, ToolFailureEffect.NOT_EXECUTED, ToolFailureEffect.fromCode(code))
-        }
-        for (code in listOf("unavailable", "timeout", "network")) {
-            assertEquals(code, ToolFailureEffect.POSSIBLY_PARTIAL, ToolFailureEffect.fromCode(code))
-        }
     }
 }

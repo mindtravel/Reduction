@@ -185,7 +185,6 @@ class ToolRegistry(
         return try {
             val result = if (context != null) observe(name, argumentsJson, trace) { raw -> perform(name, raw, trace) }
                 else perform(name, argumentsJson, trace)
-            if (result.status == ToolExecution.Status.SUCCEEDED) ToolFailures.reset(name)
             trace?.event("tool.returned", JSONObject().put("text",result.text).put("status",result.status.name)
                 .put("errorCode",result.errorCode).put("elapsedNs",System.nanoTime()-started)
                 .put("awaitingNotification",result.awaitingNotification).put("notificationProject",result.notificationProject)

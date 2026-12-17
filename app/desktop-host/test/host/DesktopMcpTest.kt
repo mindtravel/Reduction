@@ -355,7 +355,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals("unavailable", executed.errorCode)
         assertTrue(executed.text, executed.text.startsWith(ModelText.text("runtime/tool/failure/prefix")))
         assertTrue(executed.text, executed.text.contains("target window is not in the foreground"))
-        assertTrue(executed.text, executed.text.contains("可能已部分执行"))
+        assertFalse("the service did not say whether it acted, so the result does not guess", executed.text.removePrefix(ModelText.text("runtime/tool/failure/prefix")).contains("执行"))
         val stalled = assertThrows(ToolProblem::class.java) {
             rich.execute("""{"flag":true,"amount":2,"tags":[],"target":{"name":"stalled"},"mode":"two"}""") }
         assertTrue("a timeout is named as one: ${stalled.message}", stalled.message.orEmpty().contains("限定时间"))

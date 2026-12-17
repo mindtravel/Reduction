@@ -177,7 +177,6 @@ class ModelLoop(
                 val started = System.nanoTime()
                 val executionId = UUID.randomUUID().toString()
                 val result = tools.execute(call, executionId, requestId)
-                if (result.succeeded) ToolFailures.reset(call.name)
                 cancellation.ensureActive()
                 hooks.event("tool_result", round, JSONObject().put("callId", call.id).put("name", call.name).put("result", result.text))
                 hooks.onToolFinished(call, (System.nanoTime() - started) / 1_000_000, result)

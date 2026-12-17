@@ -13,7 +13,7 @@ class ToolProblem(
     override val code: String,
     message: String,
     override val effect: com.mindtravel.reduction.runtime.api.model.ToolFailureEffect =
-        com.mindtravel.reduction.runtime.api.model.ToolFailureEffect.fromCode(code),
+        com.mindtravel.reduction.runtime.api.model.ToolFailureEffect.UNKNOWN,
     override val problem: com.mindtravel.reduction.runtime.api.model.ToolFailureCause? = null
 ) : IllegalStateException(message), com.mindtravel.reduction.runtime.api.model.ToolFailureProblem
 
