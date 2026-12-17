@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardChanged
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardPathConflict
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardStore
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryModel
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
@@ -14,50 +16,57 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector
 import org.jsoup.Jsoup
 import org.jsoup.nodes.TextNode
 import org.json.JSONObject
+import java.util.UUID
 
 /** Summary cards live in the user's normal card library through the normal versioned write path. */
 class CardRepositorySummaryCards(private val cards: CardRepository) : SummaryCardStore {
     /** Test seam: runs after the version snapshot is read and before the write is submitted. */
     internal var beforeSubmit: ((Int) -> Unit)? = null
 
-    override fun read(cardId: String?, path: String): SummaryCard? {
-        val row = if (cardId != null) cards.readSnapshot(cardId)
-        else cards.resolve(path)?.let { card -> cards.readSnapshot(card.id.value) }
-        if (row == null) return null
-        return SummaryCard(row.info.id, plain(row.text))
+    override fun read(cardId: String): SummaryCard? {
+        val row = runCatching { cards.readSnapshot(cardId) }.getOrNull() ?: return null
+        return SummaryCard(row.info.id, plain(row.text), row.revision)
     }
 
-    override fun write(cardId: String?, path: String, text: String): SummaryCard {
+    override fun write(
+        cardId: String?, path: String, text: String,
+        operationId: String?, expectedRevision: String?
+    ): SummaryCard {
         var knownId = cardId
         val document = document(text)
-        repeat(MAX_ATTEMPTS) {
+        val baseOperation = operationId ?: UUID.randomUUID().toString()
+        repeat(MAX_ATTEMPTS) { attempt ->
             val currentId = knownId
+            val operation = attemptOperation(baseOperation, attempt)
             val target = runCatching {
                 if (currentId != null) {
                     val snapshot = cards.cardEditorSnapshot(currentId)
                     if (snapshot.isNotBlank()) {
                         val row = JSONObject(snapshot)
                         CardWriteTarget(row.getString("scope"), currentId, row.getString("path"),
-                            row.getString("revision"), null)
+                            expectedRevision ?: row.getString("revision"), null, operation)
                     } else null
                 } else null
-            }.getOrNull() ?: CardWriteTarget(
-                cards.cardWriteScope(), null, path, null, null
+            }.getOrNull()
+            if (target == null && expectedRevision != null) throw SummaryCardChanged()
+            val actual = target ?: CardWriteTarget(
+                cards.cardWriteScope(), null, path, null, null, operation
             )
-            beforeSubmit?.invoke(it)
-            val receipt = JSONObject(cards.submitCardWrite(target.request(document)))
+            beforeSubmit?.invoke(attempt)
+            val receipt = JSONObject(cards.submitCardWrite(actual.request(document)))
             when (val status = receipt.optString("status")) {
                 "created", "saved" -> {
                     val storedId = receipt.getString("cardId")
-                    val stored = read(storedId, path)
-                    return stored ?: SummaryCard(storedId, text.trim())
+                    val stored = read(storedId)
+                    return stored ?: SummaryCard(storedId, text.trim(), receipt.optString("revision").ifBlank { null })
                 }
-                "not_found" -> knownId = null
-                "path_conflict" -> {
-                    val existing = runCatching { cards.resolve(path) }.getOrNull()
-                    knownId = existing?.id?.value ?: throw IllegalStateException("摘要卡片路径已被占用：$path")
+                "not_found" -> {
+                    if (expectedRevision != null) throw SummaryCardChanged()
+                    knownId = null
                 }
-                "version_conflict", "scope_changed" -> Unit
+                "path_conflict" -> throw SummaryCardPathConflict(path)
+                "version_conflict" -> if (expectedRevision != null) throw SummaryCardChanged()
+                "scope_changed" -> Unit
                 else -> throw IllegalStateException("无法保存摘要卡片：$status")
             }
         }
@@ -66,6 +75,11 @@ class CardRepositorySummaryCards(private val cards: CardRepository) : SummaryCar
 
     companion object {
         private const val MAX_ATTEMPTS = 5
+
+        /** Retries of one write keep deterministic operation ids so a crash replay returns the same card. */
+        private fun attemptOperation(base: String, attempt: Int): String =
+            if (attempt == 0) base
+            else UUID.nameUUIDFromBytes("$base:$attempt".toByteArray(Charsets.UTF_8)).toString()
 
         internal fun document(text: String): String {
             val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

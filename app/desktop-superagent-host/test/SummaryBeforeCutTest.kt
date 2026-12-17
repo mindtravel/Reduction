@@ -48,19 +48,30 @@ class SummaryBeforeCutTest {
     @get:Rule val folder = TemporaryFolder()
 
     private class FakeCards : SummaryCardStore {
-        private class Entry(val id: String, val path: String, var text: String)
+        private class Entry(val id: String, val path: String, var text: String, var version: Int = 0)
         private val entries = linkedMapOf<String, Entry>()
+        private val operations = mutableMapOf<String, String>()
         private var next = 0
-        @Synchronized override fun read(cardId: String?, path: String): SummaryCard? {
-            val entry = if (cardId != null) entries[cardId] ?: return null
-            else entries.values.firstOrNull { it.path == path } ?: return null
-            return SummaryCard(entry.id, entry.text)
+        @Synchronized override fun read(cardId: String): SummaryCard? {
+            val entry = entries[cardId] ?: return null
+            return SummaryCard(entry.id, entry.text, "r${entry.version}")
         }
-        @Synchronized override fun write(cardId: String?, path: String, text: String): SummaryCard {
-            val existing = cardId?.let { entries[it] } ?: entries.values.firstOrNull { it.path == path }
-            val entry = existing ?: Entry("card-${++next}", path, text).also { entries[it.id] = it }
+        @Synchronized override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
+            if (operationId != null) operations[operationId]?.let { id ->
+                entries[id]?.let { return SummaryCard(it.id, it.text, "r${it.version}") }
+            }
+            val existing = cardId?.let { entries[it] }
+            if (expectedRevision != null && (existing == null || "r${existing.version}" != expectedRevision))
+                throw com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardChanged()
+            val entry = existing ?: run {
+                if (entries.values.any { it.path == path })
+                    throw com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardPathConflict(path)
+                Entry("card-${++next}", path, text).also { entries[it.id] = it }
+            }
             entry.text = text
-            return SummaryCard(entry.id, text)
+            entry.version++
+            if (operationId != null) operations[operationId] = entry.id
+            return SummaryCard(entry.id, entry.text, "r${entry.version}")
         }
         @Synchronized fun snapshot(): List<Triple<String, String, String>> = entries.values.map { Triple(it.id, it.path, it.text) }
     }

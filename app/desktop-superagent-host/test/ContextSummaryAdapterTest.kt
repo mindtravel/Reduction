@@ -3,6 +3,9 @@ package com.mindtravel.reduction.app.desktopsuperagent.superagent
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.ConversationSummary
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardChanged
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardPathConflict
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelBinding
@@ -37,6 +40,13 @@ class ContextSummaryAdapterTest {
         val cards = CardRepository(store, File(root, "cache"))
         val notifications = mutableListOf<String>()
         init { cards.onChange = { notifications += it } }
+        fun create(path: String, content: String): String {
+            val request = JSONObject().put("scope", cards.cardWriteScope())
+                .put("operationId", UUID.randomUUID().toString()).put("action", "create")
+                .put("path", path).put("content", CardRepositorySummaryCards.document(content))
+                .put("rejectExistingPath", true)
+            return JSONObject(cards.submitCardWrite(request.toString())).getString("cardId")
+        }
         fun editor(id: String, action: String, content: String? = null): String {
             val snapshot = JSONObject(cards.cardEditorSnapshot(id))
             val request = JSONObject().put("scope", snapshot.getString("scope"))
@@ -56,26 +66,26 @@ class ContextSummaryAdapterTest {
         val stored = fixture.cards.resolve(path)
         assertNotNull(stored)
         assertEquals(first.id, stored!!.id.value)
-        assertEquals("第一版\n- 偏好：简短回答\n- 进行中：工单 T-12", summaryCards.read(first.id, path)!!.text)
+        assertEquals("第一版\n- 偏好：简短回答\n- 进行中：工单 T-12", summaryCards.read(first.id)!!.text)
         assertTrue("the write used the normal card notification path", fixture.notifications.isNotEmpty())
 
         val second = summaryCards.write(first.id, path, "第二版")
         assertEquals("the same session rolls the same card", first.id, second.id)
         assertEquals(1, fixture.cards.list().size)
-        assertEquals("第二版", summaryCards.read(first.id, path)!!.text)
+        assertEquals("第二版", summaryCards.read(first.id)!!.text)
 
         assertEquals("saved", fixture.editor(first.id, "save", "用户改写的摘要"))
-        assertEquals("the person's edit is what reads back", "用户改写的摘要", summaryCards.read(first.id, path)!!.text)
+        assertEquals("the person's edit is what reads back", "用户改写的摘要", summaryCards.read(first.id)!!.text)
         val third = summaryCards.write(first.id, path, "第三版")
         assertEquals(first.id, third.id)
-        assertEquals("第三版", summaryCards.read(first.id, path)!!.text)
+        assertEquals("第三版", summaryCards.read(first.id)!!.text)
 
         assertEquals("deleted", fixture.editor(first.id, "delete"))
-        assertNull("a deleted card reads as absent", summaryCards.read(first.id, path))
+        assertNull("a deleted card reads as absent", summaryCards.read(first.id))
         val recreated = summaryCards.write(first.id, path, "重新生成的摘要")
         assertTrue("the next cut creates a new card after deletion", recreated.id != first.id)
         assertEquals(1, fixture.cards.list().size)
-        assertEquals("重新生成的摘要", summaryCards.read(recreated.id, path)!!.text)
+        assertEquals("重新生成的摘要", summaryCards.read(recreated.id)!!.text)
     }
 
     @Test fun summaryCardWriteRetriesWhenAConcurrentEditChangedTheVersion() {
@@ -92,7 +102,7 @@ class ContextSummaryAdapterTest {
         }
         val updated = summaryCards.write(created.id, path, "第二版")
         assertEquals(created.id, updated.id)
-        assertEquals("第二版", summaryCards.read(created.id, path)!!.text)
+        assertEquals("第二版", summaryCards.read(created.id)!!.text)
         assertTrue(raced)
     }
 
@@ -149,5 +159,57 @@ class ContextSummaryAdapterTest {
             assertTrue(failure is ModelFailure || failure.message?.contains("boom") == true)
         }
         assertEquals(1, closes.get())
+    }
+    @Test fun aSameNamedManualCardAndAnotherSessionsCardAreNeverTouchedByASummaryWrite() {
+        val fixture = CardsFixture(folder.newFolder())
+        val summaryCards = CardRepositorySummaryCards(fixture.cards)
+        val path = "助手记忆/主对话·abcdef"
+        val manualId = fixture.create(path, "用户手工写在助手记忆里的卡")
+        val manualBefore = fixture.cards.readSnapshot(manualId)!!
+        try {
+            summaryCards.write(null, path, "本会话摘要")
+            fail("a summary must not create over the person's card")
+        } catch (expected: SummaryCardPathConflict) {
+        }
+        val manualAfter = fixture.cards.readSnapshot(manualId)!!
+        assertEquals("the person's card text is byte-identical", manualBefore.text, manualAfter.text)
+        assertEquals("the person's card revision is unchanged", manualBefore.revision, manualAfter.revision)
+        val own = summaryCards.write(null, ConversationSummary.cardPath(
+            com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo(
+                "orchestrator-abcdef", "/isolated/workspace", "dsh-superagent orchestrator",
+                com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole.orchestrator), 1),
+            "本会话摘要")
+        assertTrue(own.id != manualId)
+        assertEquals("the session has its own card beside the person's", 2, fixture.cards.list().size)
+        assertEquals(manualBefore.revision, fixture.cards.readSnapshot(manualId)!!.revision)
+
+        val firstPath = "助手记忆/另一个同名会话·123456"
+        val first = summaryCards.write(null, firstPath, "第一会话摘要")
+        val firstBefore = fixture.cards.readSnapshot(first.id)!!
+        try {
+            summaryCards.write(null, firstPath, "第二会话摘要")
+            fail("another session must not reuse or overwrite this session's card")
+        } catch (expected: SummaryCardPathConflict) {
+        }
+        assertEquals(firstBefore.text, fixture.cards.readSnapshot(first.id)!!.text)
+        assertEquals(firstBefore.revision, fixture.cards.readSnapshot(first.id)!!.revision)
+        val second = summaryCards.write(null, "$firstPath·2", "第二会话摘要")
+        assertTrue(first.id != second.id)
+        assertEquals("第二会话摘要", summaryCards.read(second.id)!!.text)
+        assertEquals("第一会话摘要", summaryCards.read(first.id)!!.text)
+    }
+
+    @Test fun aSummaryWriteWithAStaleRevisionLeavesThePersonsEditUntouched() {
+        val fixture = CardsFixture(folder.newFolder())
+        val summaryCards = CardRepositorySummaryCards(fixture.cards)
+        val path = "助手记忆/版本"
+        val created = summaryCards.write(null, path, "第一版")
+        assertEquals("saved", fixture.editor(created.id, "save", "用户修改后的摘要"))
+        try {
+            summaryCards.write(created.id, path, "摘要覆盖", null, created.revision)
+            fail("a stale revision must not overwrite the person's edit")
+        } catch (expected: SummaryCardChanged) {
+        }
+        assertEquals("用户修改后的摘要", summaryCards.read(created.id)!!.text)
     }
 }

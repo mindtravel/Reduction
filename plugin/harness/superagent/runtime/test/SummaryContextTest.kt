@@ -17,27 +17,41 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class SummaryContextTest {
     private val info = SessionInfo("orchestrator-abcdef", "/isolated/workspace", "dsh-superagent orchestrator", SessionRole.orchestrator)
     private val direct = Executor { it.run() }
 
     private class FakeCards : SummaryCardStore {
-        class Entry(val id: String, val path: String, var text: String)
+        class Entry(val id: String, val path: String, var text: String, var version: Int = 0)
         val entries = linkedMapOf<String, Entry>()
+        private val operations = mutableMapOf<String, String>()
         private var next = 0
-        override fun read(cardId: String?, path: String): SummaryCard? {
-            val entry = if (cardId != null) entries[cardId] ?: return null
-            else entries.values.firstOrNull { it.path == path } ?: return null
-            return SummaryCard(entry.id, entry.text)
+        fun seed(path: String, text: String): Entry = Entry("seed-${++next}", path, text).also { entries[it.id] = it }
+        fun put(id: String, path: String, text: String, version: Int = 0): Entry =
+            Entry(id, path, text, version).also { entries[id] = it }
+        override fun read(cardId: String): SummaryCard? {
+            val entry = entries[cardId] ?: return null
+            return SummaryCard(entry.id, entry.text, "r${entry.version}")
         }
-        override fun write(cardId: String?, path: String, text: String): SummaryCard {
-            val existing = cardId?.let { entries[it] } ?: entries.values.firstOrNull { it.path == path }
-            val entry = existing ?: Entry("card-${++next}", path, text).also { entries[it.id] = it }
+        override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
+            if (operationId != null) operations[operationId]?.let { id ->
+                entries[id]?.let { return SummaryCard(it.id, it.text, "r${it.version}") }
+            }
+            val existing = cardId?.let { entries[it] }
+            if (expectedRevision != null && (existing == null || "r${existing.version}" != expectedRevision))
+                throw com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardChanged()
+            val entry = existing ?: run {
+                if (entries.values.any { it.path == path }) throw SummaryCardPathConflict(path)
+                Entry("card-${++next}", path, text).also { entries[it.id] = it }
+            }
             entry.text = text
-            return SummaryCard(entry.id, text)
+            entry.version++
+            if (operationId != null) operations[operationId] = entry.id
+            return SummaryCard(entry.id, entry.text, "r${entry.version}")
         }
-        fun edit(id: String, text: String) { entries.getValue(id).text = text }
+        fun edit(id: String, text: String) { entries.getValue(id).let { it.text = text; it.version++ } }
         fun delete(id: String) { entries.remove(id) }
     }
 
@@ -63,10 +77,15 @@ class SummaryContextTest {
         observe: (String, JSONObject) -> Unit = { _, _ -> },
         executor: Executor? = direct,
         timeoutMs: Long = 60_000,
-        window: RecentTurns = RecentTurns(1_600, 800)
+        window: RecentTurns = RecentTurns(1_600, 800),
+        info: SessionInfo = this.info,
+        loadState: () -> String? = { null },
+        saveState: (String) -> Unit = {},
+        redact: (String) -> String = { it }
     ) = SummarySessionContext(
         info = info, summarizer = summarizer, cards = cards, window = window,
-        observe = observe, executor = executor, timeoutMs = timeoutMs
+        loadState = loadState, saveState = saveState,
+        observe = observe, executor = executor, redact = redact, timeoutMs = timeoutMs
     )
 
     private fun drive(context: SummarySessionContext, history: MutableList<ChatMessage>, turns: Int,
@@ -77,6 +96,16 @@ class SummaryContextTest {
             context.prepare(history)
             each(n, first, context.preface(history))
         }
+    }
+
+
+    private fun awaitUntil(timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (System.nanoTime() < deadline) {
+            if (condition()) return
+            Thread.sleep(10)
+        }
+        assertTrue("condition was not met within ${timeoutMs}ms", condition())
     }
 
     @Test fun aCutMergesDroppedTurnsAndThePreviousSummaryIntoOneUpdatedCard() {
@@ -259,29 +288,32 @@ class SummaryContextTest {
         val cards = FakeCards()
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
         val summarizer = SummaryModel { _, _ ->
             started.countDown()
             release.await(10, TimeUnit.SECONDS)
+            finished.countDown()
             "慢摘要"
         }
         val context = context(summarizer, cards, executor = null, timeoutMs = 60_000)
-        val history = mutableListOf<ChatMessage>()
-        for (n in 1..8) {
-            history += turn(n)
-            context.start(history)
-            context.prepare(history)
+        try {
+            val history = mutableListOf<ChatMessage>()
+            for (n in 1..8) {
+                history += turn(n)
+                context.start(history)
+                context.prepare(history)
+            }
+            assertTrue("summary model started in the background", started.await(2, TimeUnit.SECONDS))
+            history += turn(9)
+            history += turn(10)
+            val cut = context.start(history)
+            assertEquals("the request is built while the summary model is still blocked", 1L, finished.count)
+            assertTrue(cut > 0)
+            assertNull("the cut falls back without a ready summary", context.preface(history))
+        } finally {
+            release.countDown()
+            context.close()
         }
-        assertTrue("summary model started in the background", started.await(2, TimeUnit.SECONDS))
-        history += turn(9)
-        history += turn(10)
-        val begin = System.nanoTime()
-        val cut = context.start(history)
-        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin)
-        assertTrue("the cut must not wait for the summary model (took ${elapsedMs}ms)", elapsedMs < 1500)
-        assertTrue(cut > 0)
-        assertNull("the cut falls back without a ready summary", context.preface(history))
-        release.countDown()
-        context.close()
     }
 
     @Test fun theSummaryInstructionNamesWhatToKeepAndWhatToLeaveOutAndCapsTheLength() {
@@ -303,5 +335,373 @@ class SummaryContextTest {
         val stored = cards.entries.values.single().text
         assertTrue("the stored summary respects the length cap: ${stored.length}", stored.codePointCount(0, stored.length) <= ConversationSummary.MAX_CHARS)
         context.close()
+    }
+    @Test fun aManualCardAtTheSamePathIsNeverChangedAndTheSessionCreatesItsOwnCard() {
+        val cards = FakeCards()
+        val manual = cards.seed("助手记忆/主对话·abcdef", "用户手工写在助手记忆里的卡")
+        val summarizer = Recording { n, _ -> "本会话摘要$n" }
+        val context = context(summarizer, cards)
+        assertNull("with no recorded card id the preface must not look a card up by path", context.preface(emptyList()))
+        val history = mutableListOf<ChatMessage>()
+        drive(context, history, 14)
+        assertEquals("the person's card keeps every byte", "用户手工写在助手记忆里的卡", manual.text)
+        assertEquals("the person's card keeps its path", "助手记忆/主对话·abcdef", manual.path)
+        assertEquals("the session creates its own card beside the person's", 2, cards.entries.size)
+        val own = cards.entries.values.single { it.id != manual.id }
+        assertTrue("the session card uses a non-conflicting name: ${own.path}", own.path != manual.path && own.path.startsWith("助手记忆/"))
+        assertTrue("the session card holds this session's summary", own.text.contains("本会话摘要"))
+        context.close()
+    }
+
+    @Test fun anotherSessionWithTheSameNameGetsItsOwnCard() {
+        val cards = FakeCards()
+        val firstInfo = SessionInfo("orchestrator-111abcdef", "/isolated/workspace", "dsh-superagent orchestrator", SessionRole.orchestrator)
+        val secondInfo = SessionInfo("orchestrator-222abcdef", "/isolated/workspace", "dsh-superagent orchestrator", SessionRole.orchestrator)
+        val first = context(Recording { n, _ -> "第一会话摘要$n" }, cards, info = firstInfo)
+        val firstHistory = mutableListOf<ChatMessage>()
+        drive(first, firstHistory, 14)
+        val firstCard = cards.entries.values.single()
+        val firstText = firstCard.text
+        val second = context(Recording { n, _ -> "第二会话摘要$n" }, cards, info = secondInfo)
+        val secondHistory = mutableListOf<ChatMessage>()
+        drive(second, secondHistory, 14)
+        assertEquals("the first session card is unchanged", firstText, firstCard.text)
+        assertEquals("each session keeps its own card", 2, cards.entries.size)
+        val secondCard = cards.entries.values.single { it.id != firstCard.id }
+        assertTrue("the second session uses a non-conflicting name: ${secondCard.path}", secondCard.path != firstCard.path)
+        assertTrue(secondCard.text.contains("第二会话摘要"))
+        assertTrue(first.preface(firstHistory)!!.content!!.contains("第一会话摘要"))
+        assertTrue(second.preface(secondHistory)!!.content!!.contains("第二会话摘要"))
+        first.close()
+        second.close()
+    }
+    @Test fun exitingAfterWritingTheCardButBeforeSavingStateDoesNotStackASecondSummary() {
+        val cards = FakeCards()
+        var persisted: String? = null
+        var exited = false
+        var armCrash = false
+        val crashingCards = object : SummaryCardStore {
+            override fun read(cardId: String): SummaryCard? = cards.read(cardId)
+            override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
+                val result = cards.write(cardId, path, text, operationId)
+                if (armCrash) {
+                    armCrash = false
+                    exited = true
+                }
+                return result
+            }
+        }
+        val save: (String) -> Unit = { value ->
+            if (exited) throw IllegalStateException("process exited before state was saved")
+            persisted = value
+        }
+        val summary = Recording { n, _ -> "摘要$n" }
+        val first = context(summary, crashingCards, loadState = { persisted }, saveState = save)
+        val history = mutableListOf<ChatMessage>()
+        var cutEnd = -1
+        armCrash = true
+        for (n in 1..10) {
+            history += turn(n)
+            val start = first.start(history)
+            first.prepare(history)
+            first.preface(history)
+            if (start > 0) {
+                cutEnd = start
+                break
+            }
+        }
+        assertTrue("a cut happened and wrote the card", cutEnd > 0)
+        assertTrue("the card was written before the process exited", cards.entries.isNotEmpty())
+        val written = cards.entries.values.single().text
+        first.close()
+
+        val restarted = context(Recording { n, _ -> "重启后摘要$n" }, cards,
+            loadState = { persisted }, saveState = { persisted = it })
+        val restartStart = restarted.start(history)
+        assertEquals("the cut boundary was saved before the card write, so restart starts at the same cut",
+            cutEnd, restartStart)
+        val preface = restarted.preface(history)
+        assertNotNull("the saved summary is sent after restart", preface)
+        assertTrue("the preface is the summary the card was written with", preface!!.content!!.contains(written))
+        assertTrue("already summarized history is not sent whole beside its summary", restartStart >= cutEnd)
+        assertEquals("restart does not create a second card", 1, cards.entries.size)
+        restarted.close()
+    }
+    @Test fun tighteningItsStartAndDegreeSurvivesRestart() {
+        val cards = FakeCards()
+        var persisted: String? = null
+        val save: (String) -> Unit = { persisted = it }
+        val history = mutableListOf<ChatMessage>()
+        var n = 0
+        while (RecentTurns.bytesBetween(history, 0, history.size) <= 1_200) history += turn(++n)
+        val remaining = RecentTurns.bytesBetween(history, 0, history.size)
+        assertTrue("history fits the loose budget but not the tightened one: $remaining", remaining in 1_201..1_600)
+        val tight = context(Recording { n, _ -> "摘要$n" }, cards, loadState = { persisted }, saveState = save)
+        assertEquals("no cut before tightening", 0, tight.start(history))
+        assertTrue(tight.tighten())
+        tight.close()
+
+        val restarted = context(Recording { n, _ -> "摘要$n" }, cards, loadState = { persisted }, saveState = save)
+        val reference = RecentTurns(1_600, 800).apply { tighten() }
+        val expected = reference.start(history)
+        assertTrue("tightened window must cut", expected > 0)
+        assertEquals("restart keeps the tightened cut", expected, restarted.start(history))
+        restarted.close()
+
+        val grown = history.toMutableList()
+        repeat(5) { grown += turn(++n) }
+        val restartedAgain = context(Recording { n, _ -> "摘要$n" }, cards, loadState = { persisted }, saveState = save)
+        val expectedAgain = reference.start(grown)
+        assertTrue("tightened degree must still cut after another restart", expectedAgain > expected)
+        assertEquals("restart keeps both the start and the tightening degree", expectedAgain, restartedAgain.start(grown))
+        restartedAgain.close()
+    }
+    @Test fun aSlowCardStoreNeverBlocksBuildingTheRequestOrTheCut() {
+        val inner = FakeCards()
+        val existing = inner.put("card-existing", "助手记忆/主对话·abcdef", "已有摘要", 3)
+        val release = CountDownLatch(1)
+        val entered = CountDownLatch(1)
+        val written = CountDownLatch(1)
+        val slow = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cards = object : SummaryCardStore {
+            override fun read(cardId: String): SummaryCard? {
+                if (slow.get()) { entered.countDown(); release.await(30, TimeUnit.SECONDS) }
+                return inner.read(cardId)
+            }
+            override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
+                if (slow.get()) { entered.countDown(); release.await(30, TimeUnit.SECONDS) }
+                return inner.write(cardId, path, text, operationId).also { if (slow.get()) written.countDown() }
+            }
+        }
+        val ready = CountDownLatch(1)
+        val summarizer = Recording { n, _ -> "新摘要$n" }
+        var persisted: String = """{"start":0,"cardId":"card-existing","text":"已有摘要","revision":"r3"}"""
+        val context = SummarySessionContext(
+            info = info, summarizer = summarizer, cards = cards,
+            window = RecentTurns(1_600, 800),
+            loadState = { persisted }, saveState = { persisted = it },
+            observe = { type, _ -> if (type == "context.summary.ready") ready.countDown() },
+            executor = null
+        )
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val history = mutableListOf<ChatMessage>()
+            var n = 0
+            while (RecentTurns.bytesBetween(history, 0, history.size) < 1_250) history += turn(++n)
+            assertEquals(0, context.start(history))
+            context.prepare(history)
+            assertTrue("summary candidate became ready in background", ready.await(5, TimeUnit.SECONDS))
+            while (RecentTurns.bytesBetween(history, 0, history.size) <= 1_600) history += turn(++n)
+
+            slow.set(true)
+            val preface = pool.submit<ChatMessage?> { context.preface(history) }.get(5, TimeUnit.SECONDS)
+            assertNotNull("preface comes from memory without reading the slow card store", preface)
+            assertTrue(preface!!.content!!.contains("已有摘要"))
+
+            val cut = pool.submit<Int> { context.start(history) }.get(5, TimeUnit.SECONDS)
+            assertTrue("the cut still happens", cut > 0)
+            val prefaceAfterCut = context.preface(history)
+            assertNotNull("the new summary is sent from memory right after the cut", prefaceAfterCut)
+            assertTrue(prefaceAfterCut!!.content!!.contains("新摘要"))
+            assertTrue("the card write runs in the background", entered.await(5, TimeUnit.SECONDS))
+            release.countDown()
+            assertTrue("the background write completes after the slow store answers", written.await(5, TimeUnit.SECONDS))
+            assertEquals("新摘要1", existing.text)
+        } finally {
+            release.countDown()
+            context.close()
+            pool.shutdownNow()
+        }
+    }
+    @Test fun editingTheCardWhileTheSummaryRunsRegeneratesFromThePersonsCardRightAfterTheCut() {
+        val cards = FakeCards()
+        val existing = cards.put("card-existing", "助手记忆/主对话·abcdef", "用户之前的摘要", 0)
+        val persisted = AtomicReference("""{"start":0,"cardId":"card-existing","text":"用户之前的摘要","revision":"r0"}""")
+        val calls = CopyOnWriteArrayList<List<ChatMessage>>()
+        val firstStarted = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val catchUpStarted = CountDownLatch(1)
+        val model = SummaryModel { messages, cancellation ->
+            calls += messages
+            if (calls.size == 1) {
+                cancellation.onCancel { cancelled.countDown() }
+                firstStarted.countDown()
+                cancelled.await(5, TimeUnit.SECONDS)
+                cancellation.ensureActive()
+                "旧候选摘要"
+            } else {
+                catchUpStarted.countDown()
+                "重新生成摘要"
+            }
+        }
+        val context = context(model, cards, executor = null,
+            loadState = { persisted.get() }, saveState = { persisted.set(it) })
+        try {
+            val history = mutableListOf<ChatMessage>()
+            var n = 0
+            while (RecentTurns.bytesBetween(history, 0, history.size) < 1_250) history += turn(++n)
+            assertEquals(0, context.start(history))
+            context.prepare(history)
+            assertTrue("background summary started", firstStarted.await(5, TimeUnit.SECONDS))
+            cards.edit(existing.id, "用户修改后的摘要")
+            while (RecentTurns.bytesBetween(history, 0, history.size) <= 1_600) history += turn(++n)
+            val cut = context.start(history)
+            assertTrue("the cut happens as usual", cut > 0)
+            assertTrue("a summary regenerates right after the cut",
+                catchUpStarted.await(3, TimeUnit.SECONDS))
+            val call = calls[1].last().content!!
+            assertTrue("the person's current card is the base: $call", call.contains("已有的摘要：\n用户修改后的摘要"))
+            assertTrue("the dropped history of this cut is summarized: $call", call.contains("u1"))
+            assertTrue("the cut's history is not sent whole beside a summary",
+                history.drop(cut).none { it.content?.contains("u1") == true })
+            awaitUntil(5_000) { existing.text == "重新生成摘要" }
+            assertEquals("the regenerated summary reaches the person's card", "重新生成摘要", existing.text)
+        } finally {
+            context.close()
+        }
+    }
+
+    @Test fun deletingTheCardWhileTheSummaryRunsRecreatesItFromScratchRightAfterTheCut() {
+        val cards = FakeCards()
+        val existing = cards.put("card-existing", "助手记忆/主对话·abcdef", "用户之前的摘要", 0)
+        val persisted = AtomicReference("""{"start":0,"cardId":"card-existing","text":"用户之前的摘要","revision":"r0"}""")
+        val calls = CopyOnWriteArrayList<List<ChatMessage>>()
+        val firstStarted = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val catchUpStarted = CountDownLatch(1)
+        val model = SummaryModel { messages, cancellation ->
+            calls += messages
+            if (calls.size == 1) {
+                cancellation.onCancel { cancelled.countDown() }
+                firstStarted.countDown()
+                cancelled.await(5, TimeUnit.SECONDS)
+                cancellation.ensureActive()
+                "旧候选摘要"
+            } else {
+                catchUpStarted.countDown()
+                "重新生成摘要"
+            }
+        }
+        val context = context(model, cards, executor = null,
+            loadState = { persisted.get() }, saveState = { persisted.set(it) })
+        try {
+            val history = mutableListOf<ChatMessage>()
+            var n = 0
+            while (RecentTurns.bytesBetween(history, 0, history.size) < 1_250) history += turn(++n)
+            assertEquals(0, context.start(history))
+            context.prepare(history)
+            assertTrue("background summary started", firstStarted.await(5, TimeUnit.SECONDS))
+            cards.delete(existing.id)
+            while (RecentTurns.bytesBetween(history, 0, history.size) <= 1_600) history += turn(++n)
+            val cut = context.start(history)
+            assertTrue("the cut happens as usual", cut > 0)
+            assertTrue("a summary regenerates right after the cut",
+                catchUpStarted.await(3, TimeUnit.SECONDS))
+            val call = calls[1].last().content!!
+            assertTrue("a deleted card is regenerated without the deleted summary: $call",
+                call.contains("已有的摘要：\n（还没有）"))
+            assertTrue("the dropped history of this cut is summarized: $call", call.contains("u1"))
+            awaitUntil(5_000) { cards.entries.values.any { it.text == "重新生成摘要" } }
+            assertEquals("one regenerated card exists", 1, cards.entries.size)
+            assertTrue(cards.entries.values.single().id != existing.id)
+        } finally {
+            context.close()
+        }
+    }
+
+    @Test fun editingTheCardAfterTheCandidateIsReadyFoldsItIntoTheCutImmediately() {
+        val cards = FakeCards()
+        val existing = cards.put("card-existing", "助手记忆/主对话·abcdef", "用户之前的摘要", 0)
+        val persisted = AtomicReference("""{"start":0,"cardId":"card-existing","text":"用户之前的摘要","revision":"r0"}""")
+        val calls = CopyOnWriteArrayList<List<ChatMessage>>()
+        val model = Recording { _, messages -> calls += messages; "摘要${calls.size}" }
+        val context = context(model, cards, loadState = { persisted.get() }, saveState = { persisted.set(it) })
+        try {
+            val history = mutableListOf<ChatMessage>()
+            var n = 0
+            while (RecentTurns.bytesBetween(history, 0, history.size) < 1_250) history += turn(++n)
+            assertEquals(0, context.start(history))
+            context.prepare(history)
+            assertEquals(1, calls.size)
+            cards.edit(existing.id, "用户修改后的摘要")
+            while (RecentTurns.bytesBetween(history, 0, history.size) <= 1_600) history += turn(++n)
+            val cut = context.start(history)
+            assertTrue("the cut happens as usual", cut > 0)
+            assertEquals("the candidate based on the old card is not applied; a new one follows at once", 2, calls.size)
+            val call = calls[1].last().content!!
+            assertTrue("the person's current card is the base: $call", call.contains("已有的摘要：\n用户修改后的摘要"))
+            assertTrue("the dropped history is summarized: $call", call.contains("u1"))
+            assertEquals("摘要2", existing.text)
+        } finally {
+            context.close()
+        }
+    }
+    @Test fun theSummaryInstructionForbidsCredentials() {
+        val instruction = ConversationSummary.INSTRUCTION
+        for (word in listOf("密钥", "令牌", "密码", "验证码", "凭据")) {
+            assertTrue("instruction forbids $word", instruction.contains(word))
+        }
+        assertTrue("instruction says the rule holds even if the conversation showed a credential",
+            instruction.contains("即使") && instruction.contains("出现过"))
+    }
+    @Test fun aSummaryIsFilteredForCredentialsBeforeItIsStoredOrWrittenToTheCard() {
+        val cards = FakeCards()
+        val persisted = AtomicReference<String?>(null)
+        val summarizer = Recording { _, _ -> "摘要：用户令牌 SECRET_TOKEN_123 和密码 p@ssw0rd" }
+        val redact: (String) -> String = { text ->
+            text.replace("SECRET_TOKEN_123", "[已隐藏密钥]").replace("p@ssw0rd", "[已隐藏密码]")
+        }
+        val context = context(summarizer, cards, loadState = { persisted.get() },
+            saveState = { persisted.set(it) }, redact = redact)
+        val history = mutableListOf<ChatMessage>()
+        drive(context, history, 14)
+        val stored = cards.entries.values.single().text
+        assertFalse("the card has no credential: $stored", stored.contains("SECRET_TOKEN_123") || stored.contains("p@ssw0rd"))
+        assertTrue("the card holds the filtered summary", stored.contains("[已隐藏密钥]") && stored.contains("[已隐藏密码]"))
+        val preface = context.preface(history)!!.content!!
+        assertFalse("the preface has no credential", preface.contains("SECRET_TOKEN_123") || preface.contains("p@ssw0rd"))
+        assertFalse("the saved state has no credential: ${persisted.get()}",
+            persisted.get().orEmpty().contains("SECRET_TOKEN_123") || persisted.get().orEmpty().contains("p@ssw0rd"))
+        context.close()
+    }
+    @Test fun exitingBeforeTheCardWriteKeepsTheSummaryAndSyncsTheCardOnRestart() {
+        val cards = FakeCards()
+        var persisted: String? = null
+        var failWrite = true
+        val guarded = object : SummaryCardStore {
+            override fun read(cardId: String): SummaryCard? = cards.read(cardId)
+            override fun write(cardId: String?, path: String, text: String, operationId: String?, expectedRevision: String?): SummaryCard {
+                if (failWrite) throw IllegalStateException("process exited before the card write")
+                return cards.write(cardId, path, text, operationId, expectedRevision)
+            }
+        }
+        val summary = Recording { n, _ -> "摘要$n" }
+        val first = context(summary, guarded, loadState = { persisted }, saveState = { persisted = it })
+        val history = mutableListOf<ChatMessage>()
+        var cutEnd = -1
+        for (n in 1..10) {
+            history += turn(n)
+            val start = first.start(history)
+            first.prepare(history)
+            first.preface(history)
+            if (start > 0) {
+                cutEnd = start
+                break
+            }
+        }
+        assertTrue("a cut happened", cutEnd > 0)
+        assertTrue("the card write did not complete", cards.entries.isEmpty())
+        first.close()
+
+        failWrite = false
+        val restarted = context(Recording { n, _ -> "重启后摘要$n" }, guarded,
+            loadState = { persisted }, saveState = { persisted = it })
+        assertEquals("the saved start is kept", cutEnd, restarted.start(history))
+        val preface = restarted.preface(history)
+        assertNotNull("the saved summary is still sent before the card exists", preface)
+        assertTrue(preface!!.content!!.contains("摘要1"))
+        awaitUntil(3_000) { cards.entries.values.any { it.text == "摘要1" } }
+        assertEquals("restart syncs the one card", 1, cards.entries.size)
+        restarted.close()
     }
 }

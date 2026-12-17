@@ -53,6 +53,10 @@ class RecentTurns(private val highBytes: Long = HIGH_BYTES, private val lowBytes
 
     internal fun currentStart(): Int = synchronized(this) { start }
     internal fun restoreStart(value: Int) { synchronized(this) { start = value.coerceAtLeast(0) } }
+    internal fun divisor(): Int = synchronized(this) { divisor }
+    internal fun restoreTightening(value: Int) { synchronized(this) {
+        divisor = if (value in 1..MAX_DIVISOR && value and (value - 1) == 0) value else 1
+    } }
     internal fun cutTo(value: Int) { synchronized(this) { start = value.coerceAtLeast(0) } }
     internal fun highBudget(): Long = synchronized(this) { highBytes / divisor }
     internal fun lowBudget(): Long = synchronized(this) { lowBytes / divisor }
