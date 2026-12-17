@@ -4,8 +4,13 @@ import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.ConversationSummary
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.RecentTurns
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardChanged
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryCardPathConflict
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummaryModel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SummarySessionContext
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelBinding
@@ -211,5 +216,43 @@ class ContextSummaryAdapterTest {
         } catch (expected: SummaryCardChanged) {
         }
         assertEquals("用户修改后的摘要", summaryCards.read(created.id)!!.text)
+    }
+    @Test fun summaryCredentialsAreFilteredWithModelSecretsBeforeTheCardWrite() {
+        val fixture = CardsFixture(folder.newFolder())
+        val summaryCards = CardRepositorySummaryCards(fixture.cards)
+        val secrets = ModelSecrets()
+        secrets.add("registered-api-key-123")
+        val summarizer = SummaryModel { _, _ ->
+            "摘要：key registered-api-key-123 password=hunter2 Bearer eyJhbGciOi sk-live-abcdef"
+        }
+        val info = SessionInfo("orchestrator-abcdef", "/isolated/workspace",
+            "dsh-superagent orchestrator", SessionRole.orchestrator)
+        val context = SummarySessionContext(
+            info = info, summarizer = summarizer, cards = summaryCards,
+            window = RecentTurns(600, 300),
+            executor = java.util.concurrent.Executor { it.run() },
+            redact = { text -> secrets.redact(text) }
+        )
+        try {
+            val history = mutableListOf<ChatMessage>()
+            for (n in 1..20) {
+                history += ChatMessage(Role.USER, "u$n 请记住卡片名 计划卡$n 路径 /work/plan$n")
+                history += ChatMessage(Role.ASSISTANT, "a$n 收到，已经完成第 $n 件")
+                context.start(history)
+                context.prepare(history)
+                context.preface(history)
+                if (fixture.cards.list().isNotEmpty()) break
+            }
+            val card = fixture.cards.list().single()
+            val text = summaryCards.read(card.id)?.text.orEmpty()
+            assertTrue("the card holds the filtered summary: $text", text.isNotEmpty())
+            assertFalse("registered secret is filtered: $text", text.contains("registered-api-key-123"))
+            assertFalse("password assignment is filtered: $text", text.contains("hunter2"))
+            assertFalse("bearer token is filtered: $text", text.contains("eyJhbGciOi"))
+            assertFalse("key pattern is filtered: $text", text.contains("sk-live-abcdef"))
+            assertTrue("redaction marker is present: $text", text.contains("[redacted]"))
+        } finally {
+            context.close()
+        }
     }
 }

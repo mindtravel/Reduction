@@ -158,6 +158,10 @@ class DesktopSuperAgentWorkspaceHost(
             override fun summaryModel(info:SessionInfo):SummaryModel =
                 RoleSummaryModel { models.open(runtime,info) { ticket(runtime,info) } }
             override fun summaryCards(info:SessionInfo):SummaryCardStore? = summaryCards
+            override fun summaryRedact(info:SessionInfo,text:String):String {
+                modelSecrets.addRoles { settings().roleModels }
+                return modelSecrets.redact(text)
+            }
         }
     }
 
