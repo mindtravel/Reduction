@@ -200,6 +200,7 @@ internal class DesktopMcp(
             System.err.println("MCP program files could not be refreshed: " + it.javaClass.simpleName)
             programFiles
         }
+        if (programFiles != McpProgramFiles.State.CURRENT) System.err.println("MCP program files: $programFiles in $root")
     }
     private fun declaration(plugin: JSONObject): JSONObject? {
         val id = plugin.optString("id"); val declaration = plugin.optJSONObject("mcpServer") ?: return null
