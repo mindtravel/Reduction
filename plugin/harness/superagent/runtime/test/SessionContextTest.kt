@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.harness.superagent.runtime
 
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.RecentTurns
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
@@ -74,4 +75,5 @@ class SessionContextTest {
         repeat(3) { assertTrue(window.tighten()) }
         assertFalse(window.tighten())
     }
+
 }

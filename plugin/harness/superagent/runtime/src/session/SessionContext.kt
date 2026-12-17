@@ -12,6 +12,10 @@ interface SessionContext {
     fun start(history: List<ChatMessage>): Int
     /** The provider refused the request as too long: send less from now on. False when nothing is left to give up. */
     fun tighten(): Boolean
+    /** Messages actually sent after [start]. Stored history is never changed; a memory system may rewrite them. */
+    fun outgoing(history: List<ChatMessage>, start: Int): List<ChatMessage> = history.subList(start, history.size)
+    /** Replaces older pictures with text in outgoing requests; a measurement context keeps the history as it is. */
+    val trimsPictures: Boolean get() = true
     /** Called on the turn thread before a request is built. May start background work; must not block. */
     fun prepare(history: List<ChatMessage>) {}
     /** One message placed before the kept history (for example an earlier-conversation summary), or null. */
@@ -23,6 +27,7 @@ interface SessionContext {
     object Whole : SessionContext {
         override fun start(history: List<ChatMessage>) = 0
         override fun tighten() = false
+        override val trimsPictures = false
     }
 }
 
@@ -97,6 +102,7 @@ class RecentTurns(private val highBytes: Long = HIGH_BYTES, private val lowBytes
         fun bytes(message: ChatMessage): Long {
             var total = (message.content?.toByteArray(Charsets.UTF_8)?.size ?: 0).toLong()
             for (call in message.toolCalls) total += call.name.length + call.arguments.toByteArray(Charsets.UTF_8).size
+            // A picture costs the model about as much as this much text, whatever its file size.
             return total + message.images.size * PICTURE_BYTES + 16
         }
 
