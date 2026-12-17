@@ -29,7 +29,7 @@ internal fun verifyToolPlugins(temp: File) {
         "mcp-demo" to setOf("demo_echo"),
         "mcp-outlook" to setOf("outlook_list_mail_messages", "outlook_get_mail_message"),
         "mcp-rss" to setOf("rss_search_rss", "rss_get_latest_rss"),
-        "mcp-wcu" to setOf("win_launch_app", "win_health", "win_snapshot", "win_accessibility_tree", "win_list_windows", "win_find", "win_element_info", "win_click", "win_double_click", "win_move", "win_drag", "win_scroll", "win_type_text", "win_keypress", "win_focus", "win_invoke", "win_set_value", "win_activate_window", "win_wait", "win_ocr", "win_screenshot", "win_wait_for", "win_close_window", "win_move_window", "win_batch", "win_tools"),
+        "mcp-dsh" to setOf("cua_get_api_reference", "cua_run_code", "cua_reset"),
         "mcp-cua" to setOf("list_windows", "get_window_state", "zoom", "verify_state", "set_window_frame",
             "click", "double_click", "right_click", "drag", "type_text", "press_key", "hotkey", "set_value",
             "scroll", "move_cursor",

@@ -656,12 +656,7 @@ internal class DesktopMcp(
             if (names(action, "unless").any(given::has)) return null
             // A place in the picture means nothing without knowing where the picture sat and how much it was shrunk.
             val place = names(action, "placed").filter(given::has)
-            val shown = when {
-                place.isEmpty() -> emptyList()
-                // A service that speaks in places on the screen needs no picture to place them in.
-                rule.optJSONObject("frame")?.optBoolean("screen") == true -> listOf("scale" to "1", "left" to "0", "top" to "0")
-                else -> shownAt["$server/$window"] ?: return null
-            }
+            val shown = if (place.isEmpty()) emptyList() else shownAt["$server/$window"] ?: return null
             val encoder = java.util.Base64.getEncoder()
             fun value(text: String) = encoder.encodeToString(text.toByteArray(Charsets.UTF_8))
             return listOf("--deliver", action.getString("action"), "--window", value(window)) +
