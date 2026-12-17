@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ModelSession
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolFailures
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import org.json.JSONArray
 import org.json.JSONObject

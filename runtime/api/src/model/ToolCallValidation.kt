@@ -31,14 +31,16 @@ fun inspectModelCalls(calls: List<ToolCall>, tools: List<ToolSpec>, requirement:
             (reader.nextValue() as? JSONObject)?.takeIf { reader.nextClean() == '\u0000' }
                 ?: throw IllegalArgumentException("Expected one JSON object")
         } catch (failure: Exception) {
-            invalid += InvalidToolCall(call, ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具参数必须是完整 JSON 对象", failure))
+            val text = ToolFailures.text(call.name, ToolFailureCause.Reason("参数不是完整的 JSON 对象"),
+                ToolFailureEffect.NOT_EXECUTED, schema)
+            invalid += InvalidToolCall(call, ModelFailure(ModelFailureKind.INVALID_OUTPUT, text, failure))
             continue
         }
         try {
             ToolArguments.validate(schema, value, call.name)
-        } catch (failure: ModelFailure) {
-            if (failure.kind != ModelFailureKind.INVALID_OUTPUT) throw failure
-            invalid += InvalidToolCall(call, failure)
+        } catch (failure: InvalidToolArguments) {
+            val text = ToolFailures.textFor(failure, call.name, schema)
+            invalid += InvalidToolCall(call, ModelFailure(ModelFailureKind.INVALID_OUTPUT, text, failure))
         }
     }
     return invalid
@@ -126,9 +128,27 @@ object ToolArguments {
             "integer" -> item is Number && item.toDouble().isFinite() && item.toString().toBigDecimal().stripTrailingZeros().scale() <= 0
             else -> throw ModelFailure(ModelFailureKind.UNSUPPORTED, "工具参数类型尚不支持：$type")
         }
+        fun typeText(type: Any?): String = when (type) {
+            is String -> type
+            is JSONArray -> (0 until type.length()).joinToString("|") { type.optString(it) }
+            else -> type?.toString() ?: "unknown"
+        }
         // The first reason found is the deepest one; it is told to the model so one retry can fix the call.
-        var why: String? = null
-        fun no(reason: String): Boolean { if (why == null) why = reason; return false }
+        var problem: ToolFailureCause? = null
+        fun no(cause: ToolFailureCause): Boolean { if (problem == null) problem = cause; return false }
+        fun joinField(prefix: String, field: String): String = when {
+            field.isEmpty() -> prefix
+            prefix.isEmpty() -> field
+            field.startsWith("[") -> prefix + field
+            else -> "$prefix.$field"
+        }
+        fun prefixed(prefix: String, cause: ToolFailureCause): ToolFailureCause = when (cause) {
+            is ToolFailureCause.MissingRequired -> ToolFailureCause.MissingRequired(joinField(prefix, cause.field))
+            is ToolFailureCause.WrongType -> ToolFailureCause.WrongType(joinField(prefix, cause.field), cause.expected)
+            is ToolFailureCause.UnknownField -> ToolFailureCause.UnknownField(cause.fields.map { joinField(prefix, it) })
+            is ToolFailureCause.Reason -> ToolFailureCause.Reason("字段 $prefix ${cause.text}")
+        }
+        fun current(): ToolFailureCause = problem ?: ToolFailureCause.Reason("值不符合声明")
         fun check(rule: Any, item: Any?, depth: Int): Boolean {
             if (depth > 128) return false
             if (rule is Boolean) return rule
@@ -144,7 +164,7 @@ object ToolArguments {
                 val type = s.get("type")
                 val matches = if (type is JSONArray) (0 until type.length()).any { typed(type.getString(it), item) }
                     else typed(type as? String ?: return false, item)
-                if (!matches) return no("类型应为 $type")
+                if (!matches) return no(ToolFailureCause.WrongType("", typeText(type)))
             }
             s.optJSONArray("enum")?.let { choices -> if ((0 until choices.length()).none { same(choices.get(it), item) }) return false }
             if (s.has("const") && !same(s.get("const"), item)) return false
@@ -155,28 +175,36 @@ object ToolArguments {
             if (s.has("not") && check(s.get("not"), item, depth + 1)) return false
             if (item is JSONObject) {
                 if (s.has("minProperties") && item.length() < s.getInt("minProperties") || s.has("maxProperties") && item.length() > s.getInt("maxProperties")) return false
-                s.optJSONArray("required")?.let { required -> for (i in 0 until required.length()) if (!item.has(required.getString(i))) return no("缺少必填字段 ${required.getString(i)}") }
+                s.optJSONArray("required")?.let { required -> for (i in 0 until required.length()) if (!item.has(required.getString(i))) return no(ToolFailureCause.MissingRequired(required.getString(i))) }
                 s.optJSONObject("dependentRequired")?.let { dependencies -> dependencies.keys().forEach { key ->
                     if (item.has(key)) { val required = dependencies.getJSONArray(key); for (i in 0 until required.length()) if (!item.has(required.getString(i))) return false }
                 } }
                 val properties = s.optJSONObject("properties") ?: JSONObject()
                 val patterns = s.optJSONObject("patternProperties") ?: JSONObject()
+                val unknown = mutableListOf<String>()
                 for (name in item.keys()) {
                     var matched = properties.has(name)
-                    if (matched && !check(properties.get(name), item.get(name), depth + 1)) { why = "字段 $name：${why ?: "值不符合声明"}".take(200); return false }
+                    if (matched && !check(properties.get(name), item.get(name), depth + 1)) {
+                        problem = prefixed(name, current()); return false
+                    }
                     for (pattern in patterns.keys()) if (Regex(pattern).containsMatchIn(name)) {
                         matched = true
-                        if (!check(patterns.get(pattern), item.get(name), depth + 1)) return false
+                        if (!check(patterns.get(pattern), item.get(name), depth + 1)) { problem = prefixed(name, current()); return false }
                     }
-                    if (!matched && s.has("additionalProperties") && !check(s.get("additionalProperties"), item.get(name), depth + 1)) return no("不认识的字段 $name")
+                    if (!matched && s.has("additionalProperties") && !check(s.get("additionalProperties"), item.get(name), depth + 1)) {
+                        if (problem == null) unknown += name else { problem = prefixed(name, current()); return false }
+                    }
                 }
+                if (unknown.isNotEmpty()) return no(ToolFailureCause.UnknownField(unknown))
             }
             if (item is JSONArray) {
                 if (s.has("minItems") && item.length() < s.getInt("minItems") || s.has("maxItems") && item.length() > s.getInt("maxItems")) return false
                 val prefix = s.optJSONArray("prefixItems")
                 for (i in 0 until item.length()) {
                     val ruleAt = if (prefix != null && i < prefix.length()) prefix.get(i) else s.opt("items")
-                    if (ruleAt != null && !check(ruleAt, item.get(i), depth + 1)) { why = "第 ${i + 1} 项：${why ?: "不符合声明"}".take(200); return false }
+                    if (ruleAt != null && !check(ruleAt, item.get(i), depth + 1)) {
+                        problem = prefixed("[${i + 1}]", current()); return false
+                    }
                     if (s.optBoolean("uniqueItems")) for (earlier in 0 until i) if (same(item.get(earlier), item.get(i))) return false
                 }
                 if (s.has("contains")) {
@@ -202,7 +230,9 @@ object ToolArguments {
             }
             return true
         }
-        if (!check(schema, value, 0)) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT,
-            "工具 $tool 的参数不符合声明" + (why?.let { "：$it" } ?: ""))
+        if (!check(schema, value, 0)) {
+            val cause = problem ?: ToolFailureCause.Reason("值不符合声明")
+            throw InvalidToolArguments(ToolFailures.describe(cause), cause)
+        }
     }
 }

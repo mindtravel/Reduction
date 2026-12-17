@@ -6,10 +6,11 @@ import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.model.inspectModelCalls
-import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
-import com.mindtravel.reduction.runtime.tool.ToolFailures
+import com.mindtravel.reduction.runtime.api.model.ToolFailureCause
+import com.mindtravel.reduction.runtime.api.model.ToolFailureEffect
+import com.mindtravel.reduction.runtime.api.model.ToolFailures
 import com.mindtravel.reduction.runtime.tool.ToolInvocationAborted
 import org.json.JSONObject
 import java.util.concurrent.Callable
@@ -54,12 +55,14 @@ class CapabilityDispatcher(
         onRawResult: ((ToolExecution) -> Unit)? = null
     ): ToolExecution {
         val capability = find(name)
-            ?: return ToolExecution(ModelText.text("runtime/tool/unknown_tool", "name" to name),
+            ?: return ToolExecution(ToolFailures.unknownTool(name),
                 status = ToolExecution.Status.FAILED, errorCode = "unknown_tool")
+        val schema = ToolFailures.schemaOf(capability.declaration)
         val arguments = try {
             JSONObject(argumentsJson)
         } catch (failure: Exception) {
-            return ToolExecution("工具 $name 的参数必须是完整的 JSON 对象", status = ToolExecution.Status.FAILED,
+            return ToolExecution(ToolFailures.text(name, ToolFailureCause.Reason("参数不是完整的 JSON 对象"),
+                ToolFailureEffect.NOT_EXECUTED, schema), status = ToolExecution.Status.FAILED,
                 errorCode = "invalid_arguments")
         }
         val raw = try {
@@ -69,7 +72,8 @@ class CapabilityDispatcher(
         } catch (aborted: ToolInvocationAborted) {
             throw aborted
         } catch (failure: Exception) {
-            ToolFailures.resultFor(failure)
+            ToolExecution(ToolFailures.textFor(failure, name, schema), status = ToolExecution.Status.FAILED,
+                errorCode = ToolFailures.codeFor(failure))
         }
         onRawResult?.invoke(raw)
         if (long == null || capability.keepsWholeResult) return raw
@@ -82,13 +86,14 @@ class CapabilityDispatcher(
         arguments: JSONObject,
         diagnostic: DiagnosticSpan?
     ): ToolExecution {
+        val schema = ToolFailures.schemaOf(capability.declaration)
         if (!authorizer.authorize(capability, arguments)) {
-            return ToolExecution("已拒绝 ${capability.name}：当前没有授权",
-                status = ToolExecution.Status.FAILED, errorCode = "permission")
+            return ToolExecution(ToolFailures.text(capability.name, ToolFailureCause.Reason("当前没有授权"),
+                ToolFailureEffect.NOT_EXECUTED, schema), status = ToolExecution.Status.FAILED, errorCode = "permission")
         }
         if (capability.risk == CapabilityRisk.IRREVERSIBLE && !confirmation.confirm(capability, arguments)) {
-            return ToolExecution("已停止 ${capability.name}：需要用户确认后才能执行",
-                status = ToolExecution.Status.FAILED, errorCode = "denied")
+            return ToolExecution(ToolFailures.text(capability.name, ToolFailureCause.Reason("需要用户确认后才能执行"),
+                ToolFailureEffect.NOT_EXECUTED, schema), status = ToolExecution.Status.FAILED, errorCode = "denied")
         }
         val timeout = capability.timeoutMillis
         return if (timeout == null) capability.execute(argumentsJson, diagnostic)
@@ -105,7 +110,9 @@ class CapabilityDispatcher(
                 future.get(millis, TimeUnit.MILLISECONDS)
             } catch (timeout: TimeoutException) {
                 future.cancel(true)
-                ToolExecution("工具执行超时：${capability.name}", status = ToolExecution.Status.FAILED, errorCode = "timeout")
+                ToolExecution(ToolFailures.text(capability.name, ToolFailureCause.Reason("执行超时 ${capability.name}"),
+                    ToolFailureEffect.POSSIBLY_PARTIAL, ToolFailures.schemaOf(capability.declaration)),
+                    status = ToolExecution.Status.FAILED, errorCode = "timeout")
             } catch (failed: ExecutionException) {
                 when (val cause = failed.cause) {
                     is CancellationException -> throw cause

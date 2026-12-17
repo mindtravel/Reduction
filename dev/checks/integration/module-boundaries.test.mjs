@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {classReferences,codexReferenceExceptions,hardcodedSettings,pluginSharedStateAllowlist,pluginStateProblems,
-  providerProtocolProblems,toolNameAuthorizationProblems,verifyReport,verifySourceLayout} from './module-boundaries.mjs';
+  providerProtocolProblems,toolFailureTextProblems,toolNameAuthorizationProblems,verifyReport,verifySourceLayout} from './module-boundaries.mjs';
 
 function bytecode(name,references=[]) {
   const pool=[], entries=[];
@@ -789,4 +789,26 @@ test('only listed files may name the external Codex desktop app window', t => {
   fs.writeFileSync(siblingFile, 'package com.mindtravel.reduction.app.desktophost.host\nval codex = "x"\n');
   siblingApp.sourceFiles = [siblingFile];
   assert.throws(() => verifyReport(sibling), /BM15.*Codex/);
+});
+
+test('model-visible tool failures are assembled only by the shared component',t=>{
+  const direct=fixture(t);
+  fs.writeFileSync(path.join(direct.modules[2].sourceRoots[0],'Entry.kt'),
+    'package harness\nclass Entry {\n fun f(){ val x = "工具执行失败：" }\n}\n');
+  assert.throws(()=>verifyReport(direct),/BM16.*prefix/);
+
+  const caught=fixture(t);
+  fs.writeFileSync(path.join(caught.modules[2].sourceRoots[0],'Entry.kt'),
+    'package harness\nclass Entry {\n fun f() { try { work() } catch (failure: ToolProblem) { HarnessToolResult(failure.message.orEmpty(), false, failure.code) } }\n}\n');
+  assert.throws(()=>verifyReport(caught),/BM16.*ToolProblem/);
+
+  const helper=fixture(t);
+  fs.writeFileSync(path.join(helper.modules[2].sourceRoots[0],'Entry.kt'),
+    'package harness\nclass Entry {\n fun f() { try { work() } catch (problem: ToolProblem) { failure(problem.code, problem.message ?: "x") } }\n}\n');
+  assert.throws(()=>verifyReport(helper),/BM16.*ToolProblem/);
+
+  const shared=fixture(t);
+  fs.writeFileSync(path.join(shared.modules[2].sourceRoots[0],'Entry.kt'),
+    'package harness\nclass Entry {\n fun f() { try { work() } catch (failure: ToolProblem) { HarnessToolResult(ToolFailures.textFor(failure, "x"), false, failure.code) } }\n}\n');
+  assert.equal(verifyReport(shared).status,'passed');
 });

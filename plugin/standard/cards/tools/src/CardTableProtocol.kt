@@ -63,7 +63,7 @@ object CardTableProtocol {
         val action = op.getString("action")
         try {
             ToolArguments.validate(branch(action),op,"card.do")
-        } catch (_: com.mindtravel.reduction.runtime.api.model.ModelFailure) {
+        } catch (_: com.mindtravel.reduction.runtime.api.model.InvalidToolArguments) {
             val hint = when (action) {
                 query -> "需要失败提示或写入回执中的 operationId。"
                 batch -> "需要 blocks 的 tableRef、revision 和 1 至 128 项 changes；每项用 cellRef 或 row+column，加上 old 和 text。"

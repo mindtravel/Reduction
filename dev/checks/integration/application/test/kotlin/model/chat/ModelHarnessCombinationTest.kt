@@ -351,13 +351,13 @@ class ModelHarnessCombinationTest {
                 val requests = if (name in perCall) ModelLoop.INVALID_CALL_RETRIES + 1 else 1
                 assertEquals(name, requests, provider.wire.size)
                 val expected = when (name) {
-                    "bad-json" -> "工具参数必须是完整 JSON 对象"
-                    "missing-required" -> "工具 lookup 的参数不符合声明：缺少必填字段 topic"
-                    else -> "工具 lookup 的参数不符合声明：字段 topic：类型应为 string"
+                    "bad-json" -> "工具执行失败：参数不是完整的 JSON 对象。没有执行"
+                    "missing-required" -> "工具执行失败：缺少必填字段 topic。没有执行"
+                    else -> "工具执行失败：字段 topic 类型应为 string。没有执行"
                 }
                 if (name in perCall) {
                     assertEquals(name, ModelLoop.INVALID_CALL_RETRIES, receipts.size)
-                    assertTrue(name, receipts.all { it.second == expected })
+                    assertEquals(name, listOf(expected, expected, expected), receipts.map { it.second })
                     assertTrue(name, provider.wire.last().getJSONArray("messages").objects().any {
                         it.optString("role") == "tool" && it.optString("content") == expected
                     })

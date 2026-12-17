@@ -37,6 +37,9 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
 import com.mindtravel.reduction.runtime.tool.registry.ToolAuthorization
 import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ToolFailureCause
+import com.mindtravel.reduction.runtime.api.model.ToolFailureEffect
+import com.mindtravel.reduction.runtime.api.model.ToolFailures
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.model.validateModelCalls
@@ -317,7 +320,9 @@ internal class WorkspaceToolBindings(
         fun runShell(intent: SessionToolIntent, toolset: SuperAgentWorkspaceTools? = null,
                      starting: TicketGrant? = null): HarnessToolResult {
             val args = JSONObject(intent.call.arguments)
-            fun refuse(reason: String) = HarnessToolResult(reason, false, "invalid_arguments").also { record(intent, it) }
+            fun refuse(reason: String) = HarnessToolResult(
+                ToolFailures.text(intent.call.name, ToolFailureCause.Reason(reason), ToolFailureEffect.NOT_EXECUTED, null),
+                false, "invalid_arguments").also { record(intent, it) }
             val explicit = args.opt("run_in_background") ?: false
             val duration = args.opt("timeoutSeconds") ?: WorkspaceToolPolicy.DEFAULT_SHELL_TIMEOUT_SECONDS
             if (explicit !is Boolean) return refuse("run_in_background 必须是布尔值")
@@ -389,6 +394,10 @@ internal class WorkspaceToolBindings(
                 val all: List<ToolSpec> get() = owners.flatMap { it.second } + extra
                 fun owner(name: String): HarnessTools = owners.single { (_, specs) -> specs.any { it.name == name } }.first
             }
+            private fun failureSchema(name: String): JSONObject? =
+                runCatching { Listing().all.firstOrNull { it.name == name } }.getOrNull()?.let(ToolFailures::schemaOf)
+            private fun failureText(call: ToolCall, reason: String): String =
+                ToolFailures.text(call.name, ToolFailureCause.Reason(reason), ToolFailureEffect.NOT_EXECUTED, failureSchema(call.name))
             override fun declarations():List<ToolSpec> {
                 active()
                 return Listing().all
@@ -419,12 +428,12 @@ internal class WorkspaceToolBindings(
                 return try { run(call,executionId,requestId,intent) } catch(refused:IllegalArgumentException) {
                     active()
                     val reason=refused.message?.takeUnless { it=="Failed requirement." } ?: "参数不符合这个工具的要求"
-                    HarnessToolResult("${call.name}：$reason", false, "invalid_arguments").also { answer ->
+                    HarnessToolResult(failureText(call, reason), false, "invalid_arguments").also { answer ->
                         if(!receipts.stored(runtime, executionId)) record(intent, answer)
                     }
                 } catch(missing:org.json.JSONException) {
                     active()
-                    HarnessToolResult("${call.name}：${missing.message}", false, "invalid_arguments").also { answer ->
+                    HarnessToolResult(failureText(call, missing.message ?: "参数不是完整的 JSON 对象"), false, "invalid_arguments").also { answer ->
                         if(!receipts.stored(runtime, executionId)) record(intent, answer)
                     }
                 }
@@ -433,7 +442,7 @@ internal class WorkspaceToolBindings(
                 if (managedJobs != null && call.name == "shell" && !JSONObject(call.arguments).has("workspaceWritable")) {
                     check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
                     if (main) WorkspaceToolPolicy.mainRefusal(call)?.let { reason ->
-                        val denied = HarnessToolResult(reason, false, "permission")
+                        val denied = HarnessToolResult(failureText(call, reason), false, "permission")
                         receipts.persist(runtime, info, intent, denied, JSONArray(), JSONArray())
                         return denied
                     }
@@ -447,15 +456,14 @@ internal class WorkspaceToolBindings(
                             starting = roleGrant()
                         }
                     } catch (denied: ToolProblem) {
-                        return HarnessToolResult(denied.message.orEmpty(), false, denied.code).also { record(intent, it) }
+                        return HarnessToolResult(ToolFailures.textFor(denied, call.name, failureSchema(call.name)), false, denied.code).also { record(intent, it) }
                     }
                     return runShell(intent, toolset, starting)
                 }
                 active()
                 check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
                 fun deny(): HarnessToolResult {
-                    val denied = HarnessToolResult(
-                        JSONObject().put("error", "任务未授权工具组 ${call.name}").toString(), false, "denied")
+                    val denied = HarnessToolResult(failureText(call, "任务未授权工具组"), false, "denied")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
                     return denied
                 }
@@ -464,7 +472,7 @@ internal class WorkspaceToolBindings(
                     if (extraSpecs().none { it.name == call.name }) return deny()
                     val blocked=if(main)WorkspaceToolPolicy.mainRefusal(call) else null
                     return (when {
-                        blocked!=null -> HarnessToolResult(blocked,false,"permission")
+                        blocked!=null -> HarnessToolResult(failureText(call, blocked),false,"permission")
                         WorkspaceToolPolicy.JOB_TOOLS.any { it.name==call.name } -> checkNotNull(managedJobs).executeTool(call, info.id, assignment, cancel)
                         else -> checkNotNull(childService).executeTool(intent, info, child?.root ?: info.id, assignment, cancel, { harnessAllows("subagent") }, ::assignmentActive)
                     }).also { record(intent,it) }
@@ -474,14 +482,16 @@ internal class WorkspaceToolBindings(
                     // A tool the role's groups do not grant is refused by the one decision function,
                     // even when a caller reaches execution without the model seeing a declaration.
                     val denied=runCatching { native().authorize(call) }.exceptionOrNull()
-                    val result=HarnessToolResult((denied as? ToolProblem)?.message ?: "工具未授权：${call.name}",
-                        false, (denied as? ToolProblem)?.code ?: "denied")
+                    val problem = denied as? ToolProblem
+                    val text = if (problem != null) ToolFailures.textFor(problem, call.name, failureSchema(call.name))
+                        else failureText(call, "工具未授权")
+                    val result=HarnessToolResult(text, false, problem?.code ?: "denied")
                     receipts.persist(runtime,info,intent,result,JSONArray(),JSONArray())
                     return result
                 }
                 val target=listing.owner(call.name)
                 if(main && target!==core)WorkspaceToolPolicy.mainRefusal(call)?.let { reason->
-                    val denied=HarnessToolResult(reason,false,"permission")
+                    val denied=HarnessToolResult(failureText(call, reason),false,"permission")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
                     return denied
                 }

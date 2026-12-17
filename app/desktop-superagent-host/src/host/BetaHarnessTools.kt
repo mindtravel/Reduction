@@ -5,6 +5,9 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRol
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.api.model.ToolFailureCause
+import com.mindtravel.reduction.runtime.api.model.ToolFailureEffect
+import com.mindtravel.reduction.runtime.api.model.ToolFailures
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
@@ -61,7 +64,9 @@ internal class MasterToolShelf(
         call.name == SubmitReplyTool.NAME -> {
             (wrapped as? ToolBatchGuard)?.checkBatch()
             if (keepsReply()) submit(call) else HarnessToolResult(
-                JSONObject().put("error", ModelText.text("harness/superagent-beta/master/error/unknown_tool")).toString(), false, "denied")
+                ToolFailures.text(call.name,
+                    ToolFailureCause.Reason(ModelText.text("harness/superagent-beta/master/error/unknown_tool")),
+                    ToolFailureEffect.NOT_EXECUTED, ToolFailures.schemaOf(reply.spec)), false, "denied")
         }
         else -> wrapped.execute(call, executionId, requestId)
     }
@@ -74,8 +79,8 @@ internal class MasterToolShelf(
         HarnessToolResult(outcome.text, outcome.status == ToolExecution.Status.SUCCEEDED,
             outcome.errorCode, completion = outcome.completion)
     } catch (failure: ToolProblem) {
-        HarnessToolResult(failure.message ?: failure.code, false, failure.code)
+        HarnessToolResult(ToolFailures.textFor(failure, call.name, ToolFailures.schemaOf(reply.spec)), false, failure.code)
     } catch (failure: Throwable) {
-        HarnessToolResult(failure.message ?: failure.javaClass.simpleName, false, "tool_failed")
+        HarnessToolResult(ToolFailures.textFor(failure, call.name, ToolFailures.schemaOf(reply.spec)), false, "tool_failed")
     }
 }

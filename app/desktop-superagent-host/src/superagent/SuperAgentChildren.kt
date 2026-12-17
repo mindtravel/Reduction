@@ -4,6 +4,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.model.ToolFailures
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
@@ -49,7 +50,8 @@ class SuperAgentChildren(
             }
             HarnessToolResult(answer,true)
         } catch (failure: ToolProblem) {
-            HarnessToolResult(failure.message.orEmpty(),false,failure.code)
+            val schema = ToolFailures.schemaOf(WorkspaceToolPolicy.CHILD_TOOLS.firstOrNull { it.name == intent.call.name })
+            HarnessToolResult(ToolFailures.textFor(failure, intent.call.name, schema),false,failure.code)
         }
     }
 
