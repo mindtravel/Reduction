@@ -102,7 +102,10 @@ async function openSession(server, context) {
     catch { throw new NotInstalled(); }
     const env = environment(server, launch);
     if (key?.environment) env[key.environment.name] = key.environment.value;
-    const transport = new StdioClientTransport({command: executable, args: launch.arguments || [], cwd: context.home, env, stderr: 'pipe'});
+    // A service shipped as a script runs on the same Node that runs this file.
+    const script = /\.(mjs|cjs|js)$/i.test(executable);
+    const transport = new StdioClientTransport({command: script ? process.execPath : executable,
+      args: [...(script ? [executable] : []), ...(launch.arguments || [])], cwd: context.home, env, stderr: 'pipe'});
     transport.stderr?.resume?.();
     return {transport, dispose: () => transport.close()};
   }
