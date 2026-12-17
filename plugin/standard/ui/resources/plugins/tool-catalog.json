@@ -586,249 +586,58 @@
     }
   },
   {
-    "id": "mcp-wcu",
-    "name": "Windows Computer Use",
-    "mark": "W",
-    "description": "操作 Windows 桌面上的程序和窗口：以带位置的文字为主来读界面，后台点击、输入和滚动。",
-    "setupUrl": "https://github.com/Yu-tao-Li/dsh-computer-use-win",
+    "id": "mcp-dsh",
+    "name": "DSH Computer Use",
+    "mark": "D",
+    "description": "DeepSeek Harness 官方的电脑操作：模型写一小段程序，一次完成读窗口、点击、输入和滚动，默认在后台进行。",
+    "setupUrl": "https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/computer-use/cua-mcp",
     "exclusiveGroup": "computer-use",
     "tools": [
-      "win_launch_app",
-      "win_health",
-      "win_snapshot",
-      "win_accessibility_tree",
-      "win_list_windows",
-      "win_find",
-      "win_element_info",
-      "win_click",
-      "win_double_click",
-      "win_move",
-      "win_drag",
-      "win_scroll",
-      "win_type_text",
-      "win_keypress",
-      "win_focus",
-      "win_invoke",
-      "win_set_value",
-      "win_activate_window",
-      "win_wait",
-      "win_ocr",
-      "win_screenshot",
-      "win_wait_for",
-      "win_close_window",
-      "win_move_window",
-      "win_batch",
-      "win_tools"
+      "cua_get_api_reference",
+      "cua_run_code",
+      "cua_reset"
     ],
     "mcp": {
-      "win_launch_app": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_launch_app",
-        "description": "启动程序、快捷方式或应用。"
-      },
-      "win_health": {
+      "cua_get_api_reference": {
         "risk": "read",
         "idempotent": true,
-        "method": "windows_computer_use_health",
-        "description": "查看屏幕、缩放和显示器信息；日常任务不用。"
+        "method": "cua_get_api_reference",
+        "description": "返回 cua 的完整用法说明；每次对话第一次用 cua_run_code 前先调用。"
       },
-      "win_snapshot": {
-        "risk": "read",
-        "idempotent": true,
-        "method": "windows_computer_use_snapshot",
-        "description": "读取窗口：控件大纲（带位置），可附截图。"
-      },
-      "win_accessibility_tree": {
-        "risk": "read",
-        "idempotent": true,
-        "method": "windows_computer_use_accessibility_tree",
-        "description": "只读取窗口的控件大纲（带位置）。"
-      },
-      "win_list_windows": {
-        "risk": "read",
-        "idempotent": true,
-        "method": "windows_computer_use_list_windows",
-        "description": "列出窗口和浏览器标签页。"
-      },
-      "win_find": {
-        "risk": "read",
-        "idempotent": true,
-        "method": "windows_computer_use_find",
-        "description": "按文字找控件或画面上的字，返回屏幕位置；找不到控件时自动改用文字识别。"
-      },
-      "win_element_info": {
-        "risk": "read",
-        "idempotent": true,
-        "method": "windows_computer_use_element_info",
-        "description": "查看某个控件或某个屏幕位置的详细信息。"
-      },
-      "win_click": {
+      "cua_run_code": {
         "risk": "mutate",
         "idempotent": false,
-        "method": "windows_computer_use_click",
-        "description": "点击控件或屏幕位置。",
-        "mayCommit": true
+        "method": "cua_run_code",
+        "description": "运行一段 TypeScript 程序来读取和操作桌面程序；cua 对象已就绪，程序和窗口对象在多次调用之间保留。"
       },
-      "win_double_click": {
+      "cua_reset": {
         "risk": "mutate",
         "idempotent": false,
-        "method": "windows_computer_use_double_click",
-        "description": "双击控件或屏幕位置。",
-        "mayCommit": true
-      },
-      "win_move": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_move",
-        "description": "把指针移到控件或屏幕位置。"
-      },
-      "win_drag": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_drag",
-        "description": "拖动。",
-        "mayCommit": true
-      },
-      "win_scroll": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_scroll",
-        "description": "滚动控件或屏幕位置处的内容。"
-      },
-      "win_type_text": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_type_text",
-        "description": "向当前焦点输入文字。",
-        "mayCommit": true
-      },
-      "win_keypress": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_keypress",
-        "description": "发送按键或组合键。",
-        "mayCommit": true
-      },
-      "win_focus": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_focus",
-        "description": "让控件获得焦点。"
-      },
-      "win_invoke": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_invoke",
-        "description": "直接触发控件：按下、勾选、展开、滚动。",
-        "mayCommit": true
-      },
-      "win_set_value": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_set_value",
-        "description": "直接设置控件的值。",
-        "mayCommit": true
-      },
-      "win_activate_window": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_activate_window",
-        "description": "把窗口或标签页切到前面。"
-      },
-      "win_wait": {
-        "risk": "read",
-        "idempotent": true,
-        "method": "windows_computer_use_wait",
-        "description": "等待若干毫秒。"
-      },
-      "win_ocr": {
-        "risk": "read",
-        "idempotent": true,
-        "method": "windows_computer_use_ocr",
-        "description": "识别窗口画面上的文字，返回每行文字和屏幕位置。"
-      },
-      "win_screenshot": {
-        "risk": "read",
-        "idempotent": true,
-        "method": "windows_computer_use_screenshot",
-        "description": "截取窗口或标签页的画面。"
-      },
-      "win_wait_for": {
-        "risk": "read",
-        "idempotent": true,
-        "method": "windows_computer_use_wait_for",
-        "description": "等到某个窗口、控件或文字出现。"
-      },
-      "win_close_window": {
-        "risk": "irreversible",
-        "idempotent": false,
-        "method": "windows_computer_use_close_window",
-        "description": "关闭窗口或标签页；未保存的内容可能丢失。"
-      },
-      "win_move_window": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_move_window",
-        "description": "移动或调整窗口。"
-      },
-      "win_batch": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_batch",
-        "description": "一次调用里按顺序做多步，可带每步的预期结果。",
-        "mayCommit": true
-      },
-      "win_tools": {
-        "risk": "mutate",
-        "idempotent": false,
-        "method": "windows_computer_use_tools",
-        "description": "查看和管理这个服务自己的工具设置。"
+        "method": "cua_reset",
+        "description": "丢弃之前程序留下的变量和窗口对象，重新开始。"
       }
     },
     "mcpServer": {
       "methods": [
-        "windows_computer_use_launch_app",
-        "windows_computer_use_health",
-        "windows_computer_use_snapshot",
-        "windows_computer_use_accessibility_tree",
-        "windows_computer_use_list_windows",
-        "windows_computer_use_find",
-        "windows_computer_use_element_info",
-        "windows_computer_use_click",
-        "windows_computer_use_double_click",
-        "windows_computer_use_move",
-        "windows_computer_use_drag",
-        "windows_computer_use_scroll",
-        "windows_computer_use_type_text",
-        "windows_computer_use_keypress",
-        "windows_computer_use_focus",
-        "windows_computer_use_invoke",
-        "windows_computer_use_set_value",
-        "windows_computer_use_activate_window",
-        "windows_computer_use_wait",
-        "windows_computer_use_ocr",
-        "windows_computer_use_screenshot",
-        "windows_computer_use_wait_for",
-        "windows_computer_use_close_window",
-        "windows_computer_use_move_window",
-        "windows_computer_use_batch",
-        "windows_computer_use_tools"
+        "cua_get_api_reference",
+        "cua_run_code",
+        "cua_reset"
       ],
-      "defaults": {"windows_computer_use_snapshot": {"includeScreenshot": false}},
+      "defaults": {},
       "yieldsToUser": true,
-      "direct": {"when": {}, "window": "nativeWindowHandle", "frame": {"screen": true},
-        "methods": {"windows_computer_use_scroll": {"action": "scroll", "pass": ["deltaY"], "placed": ["x", "y"], "unless": ["elementId", "browserTab", "deltaX"]}}},
       "timeouts": {
-        "windows_computer_use_batch": 180,
-        "windows_computer_use_wait_for": 120
+        "cua_run_code": 600
       },
       "launch": {
         "type": "stdio",
-        "file": "../Reduction-tools/dsh-computer-use-win/package/mcp/server.mjs",
-        "arguments": [],
+        "file": "../Reduction-tools/dsh-official/node_modules/@deepseek-ai/dsh/lib/bin.js",
+        "arguments": [
+          "--profile",
+          "cua-mcp"
+        ],
         "environment": {
-          "WCU_HARNESS_ID": "reduction"
+          "DSH_HOME": "../Reduction-tools/dsh-home",
+          "DSH_CUA_CONSENT": "allow"
         }
       }
     }

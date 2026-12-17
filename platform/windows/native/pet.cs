@@ -1208,8 +1208,6 @@ partial class Pet {
       if (action == "scroll") {
         int amount = Math.Max(1, number("--amount", 3)); amount = word("--by") == "page" ? amount * 4 : (amount + 2) / 3;
         notches = word("--direction") == "up" ? amount : word("--direction") == "down" || word("--direction") == "" ? -amount : 0;
-        // Some services give the wheel itself: 120 a notch, positive downwards.
-        if (given.ContainsKey("--deltaY")) notches = -(int)Math.Round(number("--deltaY", 0) / 120.0);
       }
       if (action == "key") {
         string name = word("--key");
