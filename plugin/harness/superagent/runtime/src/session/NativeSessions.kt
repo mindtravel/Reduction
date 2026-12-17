@@ -100,7 +100,8 @@ class NativeSessions(
             check(projectionPending.isEmpty() && delayed.isEmpty()) { "Session history still has missing tool responses after recovery" }
         }
     }
-    private class Binding(@Volatile var info: SessionInfo, val target: SessionTarget, val context: SessionContext) {
+    private class Binding(@Volatile var info: SessionInfo, val target: SessionTarget, val context: SessionContext,
+                          val pictures: PictureSummaries, val pictureText: PictureText) {
         val lock = Any()
         val history = HistoryState()
         @Volatile var run: CompletableFuture<Unit>? = null
@@ -117,6 +118,7 @@ class NativeSessions(
     private val bindings = ConcurrentHashMap<String,Binding>()
     private val listeners = CopyOnWriteArrayList<NativeSessionListener>()
     private val stopping = AtomicBoolean()
+    private val summaryCancel = CancelSignal()
     private val shutdownResult = AtomicReference<CompletableFuture<Unit>?>()
     private val controlThread = AtomicReference<Thread?>()
     private val ownsWorkers = workers == null
@@ -129,11 +131,16 @@ class NativeSessions(
     override fun ensure(info: SessionInfo): CompletableFuture<Unit> = command {
         checkOpen(); host.checkActive(info)
         val target = delivery.ensure(info)
-        val binding = bindings.getOrPut(info.id) { Binding(info,target,context()) }
+        val binding = bindings.getOrPut(info.id) {
+            val pictures = PictureSummaries(info.id, inbox, { host.summaryModel(info) },
+                { type, data -> host.observe(info, type, data) }, workers, summaryCancel)
+            Binding(info, target, context(), pictures, PictureText(summary = pictures::summary))
+        }
         binding.info = info
         synchronized(binding.lock) {
             syncHistory(binding)
             binding.lastText = binding.history.converted.lastOrNull { it.message.role == Role.ASSISTANT }?.message?.content ?: ""
+            if (binding.context.trimsPictures) binding.pictures.schedule(binding.history.projected.map { it.second.message })
         }
     }
     override fun prompt(sessionId: String, requestId: String, text: String, mode: DeliveryMode,
@@ -337,10 +344,17 @@ class NativeSessions(
                         stepSources=JSONArray().put(DiagnosticMaterials.source(0,system,"session_system_prompt",binding.info.id))
                         // Only the part the session context selects is sent; the stored history stays whole.
                         val stored=history.map {it.second.message}
-                        val first=binding.context.start(stored)
-                        for(index in first until sources.size) stepSources.put(
-                            if(first==0)sources[index] else JSONObject(sources[index].toString()).put("messageIndex",index-first+1))
-                        return listOf(system)+stored.subList(first,stored.size)
+                        if (binding.context.trimsPictures) binding.pictures.schedule(stored)
+                        val rendered=if (binding.context.trimsPictures) binding.pictureText.shorten(stored) else stored
+                        val first=binding.context.start(rendered)
+                        for(index in first until sources.size) {
+                            val source=if(first==0)JSONObject(sources[index].toString())
+                                else JSONObject(sources[index].toString()).put("messageIndex",index-first+1)
+                            if(rendered[index]!=stored[index])
+                                source.put("revision",DiagnosticMaterials.digest(rendered[index].toJson().toString()))
+                            stepSources.put(source)
+                        }
+                        return listOf(system)+binding.context.outgoing(rendered,first)
                     }
                     override fun diagnosticSourcesForStep(messages:List<ChatMessage>)=stepSources
                     override fun messageAppended(message:ChatMessage,kind:String,id:String,callId:String?) {
@@ -597,6 +611,7 @@ class NativeSessions(
             if(shutdownResult.compareAndSet(previous,result))break
         }
         stopping.set(true)
+        summaryCancel.cancel()
         bindings.values.forEach { cancel(it.info.id,true) }
         command {
             bindings.values.forEach(::retryCleanup)

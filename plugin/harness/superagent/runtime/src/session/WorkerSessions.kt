@@ -43,6 +43,8 @@ interface WorkerSessions {
 /** Only these ports adapt the role model, tools, prompt and diagnostics to Reduction. */
 interface NativeSessionsHost {
     fun openModel(info: SessionInfo): ModelSession
+    /** Role-configured model for background picture summaries; null when the host does not supply one. */
+    fun summaryModel(info: SessionInfo): ModelSession? = null
     fun tools(info: SessionInfo, cancellation: CancelSignal): HarnessTools
     fun systemPrompt(info: SessionInfo): String
     fun checkActive(info: SessionInfo)

@@ -143,6 +143,10 @@ class DesktopSuperAgentWorkspaceHost(
                 ticket(runtime,info)
                 return models.open(runtime, info) { ticket(runtime, info) }
             }
+            override fun summaryModel(info:SessionInfo):ModelSession? {
+                ticket(runtime,info)
+                return models.openForSummary(runtime, info) { ticket(runtime, info) }
+            }
             override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=
                 tools.wrap(runtime,info,toolBindings.bind(runtime,info,cancellation,shellJobs,subagents))
             override fun recoverToolResult(info:SessionInfo,intent:SessionToolIntent):HarnessToolResult? {

@@ -135,17 +135,7 @@ class WorkspaceRoleModels(
     fun modelRequest(info: SessionInfo, input: ModelInput) = diagnostics.modelRequest(info, input)
 
     fun open(runtime: WorkspaceRuntime, info: SessionInfo, checkActive: () -> Unit): ModelSession =
-        SelectingModelSession({ selected(runtime, info.role) }, { selected ->
-            val context = diagnostic(info)
-            val model = if (selected.plugin == localModels.provider) localModels.open(selected.model()) else {
-                check(!selected.missingApi()) { "Role model is not configured: " + ModelProfileResolver.resolve(selected).reason }
-                val api = selected.api()
-                diagnostics.register(api?.key.orEmpty(), context)
-                val request = ChatRequest(api?.key.orEmpty(), selected.model(), emptyList(), emptyList(), modelPlugin = selected.plugin,
-                    apiBase = api?.baseUrl.orEmpty(), toolLifetime = ToolLifetime.Run(),
-                    pluginOptions = api?.pluginOptions ?: ModelPluginOptions(), diagnostic = context)
-                gateway.openModelSession(request)
-            }
+        openSelected(runtime, info, checkActive) { model, context ->
             object : ModelSession by model {
                 override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) {
                     try {
@@ -157,5 +147,31 @@ class WorkspaceRoleModels(
                     }
                 }
             }
+        }
+
+    /** Background picture summaries report failures as diagnostics only, never as a ticket failure. */
+    fun openForSummary(runtime: WorkspaceRuntime, info: SessionInfo, checkActive: () -> Unit): ModelSession =
+        openSelected(runtime, info, checkActive) { model, context ->
+            object : ModelSession by model {
+                override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) {
+                    model.stream(input.copy(diagnostic = context), emit)
+                }
+            }
+        }
+
+    private fun openSelected(runtime: WorkspaceRuntime, info: SessionInfo, checkActive: () -> Unit,
+                             wrap: (ModelSession, DiagnosticSpan) -> ModelSession): ModelSession =
+        SelectingModelSession({ selected(runtime, info.role) }, { selected ->
+            val context = diagnostic(info)
+            val model = if (selected.plugin == localModels.provider) localModels.open(selected.model()) else {
+                check(!selected.missingApi()) { "Role model is not configured: " + ModelProfileResolver.resolve(selected).reason }
+                val api = selected.api()
+                diagnostics.register(api?.key.orEmpty(), context)
+                val request = ChatRequest(api?.key.orEmpty(), selected.model(), emptyList(), emptyList(), modelPlugin = selected.plugin,
+                    apiBase = api?.baseUrl.orEmpty(), toolLifetime = ToolLifetime.Run(),
+                    pluginOptions = api?.pluginOptions ?: ModelPluginOptions(), diagnostic = context)
+                gateway.openModelSession(request)
+            }
+            wrap(model, context)
         }, checkActive)
 }

@@ -12,11 +12,16 @@ interface SessionContext {
     fun start(history: List<ChatMessage>): Int
     /** The provider refused the request as too long: send less from now on. False when nothing is left to give up. */
     fun tighten(): Boolean
+    /** Messages actually sent after [start]. Stored history is never changed; a memory system may rewrite them. */
+    fun outgoing(history: List<ChatMessage>, start: Int): List<ChatMessage> = history.subList(start, history.size)
+    /** Replaces older screenshots with text in outgoing requests; a measurement context keeps the history as it is. */
+    val trimsPictures: Boolean get() = true
 
     /** Sends the stored history as it is. For measurements of request building only. */
     object Whole : SessionContext {
         override fun start(history: List<ChatMessage>) = 0
         override fun tighten() = false
+        override val trimsPictures = false
     }
 }
 
@@ -60,12 +65,12 @@ class RecentTurns(private val highBytes: Long = HIGH_BYTES, private val lowBytes
         const val HIGH_BYTES = 600_000L
         const val LOW_BYTES = 360_000L
         private const val MAX_DIVISOR = 16
-        private const val PICTURE_BYTES = 6_000L
 
         fun bytes(message: ChatMessage): Long {
             var total = (message.content?.toByteArray(Charsets.UTF_8)?.size ?: 0).toLong()
             for (call in message.toolCalls) total += call.name.length + call.arguments.toByteArray(Charsets.UTF_8).size
-            return total + message.images.size * PICTURE_BYTES + 16
+            for (image in message.images) total += image.base64.length.toLong()
+            return total + 16
         }
     }
 }
