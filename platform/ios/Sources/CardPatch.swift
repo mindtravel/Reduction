@@ -106,8 +106,13 @@ enum CardPatch {
 }
 
 extension PhoneStore {
-    func applyCards(_ patch: String) throws -> String {
+    func applyCards(_ patch: String, allowEditing: Bool = true) throws -> String {
         let edits = try CardPatch.parse(patch)
+        if !allowEditing {
+            for edit in edits {
+                guard case .add = edit else { throw SiriIssue.needsApp }
+            }
+        }
         var touched: [String] = []
         try change { next in
             for edit in edits {

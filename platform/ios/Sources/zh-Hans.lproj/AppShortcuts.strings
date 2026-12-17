@@ -1,2 +1,7 @@
-"打开 ${applicationName}" = "打开 ${applicationName}";
+"${applicationName} 听我说" = "${applicationName} 听我说";
+"用 ${applicationName} 语音对话" = "用 ${applicationName} 语音对话";
 "和 ${applicationName} 对话" = "和 ${applicationName} 对话";
+"问一下 ${applicationName}" = "问一下 ${applicationName}";
+"问问 ${applicationName}" = "问问 ${applicationName}";
+"查看 ${applicationName} 今天的计划" = "查看 ${applicationName} 今天的计划";
+"查看 ${applicationName} 的待办" = "查看 ${applicationName} 的待办";

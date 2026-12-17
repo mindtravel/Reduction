@@ -7,22 +7,23 @@ final class PhoneCore {
     var applySurface: ((UIColor, UIUserInterfaceStyle) -> Void)?
     let store: PhoneStore
     private let audio: PhoneAudio
-    private let notifications = MemoNotifications()
+    private let notifications: MemoNotifications
     private let speech: PhoneSpeech
     let computer: PhoneComputer
     private let pages = ToolPages()
     private let emit: PageEvent
     private let exportArticle: (String, Int, String) -> Void
     private let log = Logger(subsystem: "com.mindtravel.reduction.ios", category: "Phone")
-    private var chat: (id: String, task: Task<Void, Never>)?
+    private var chat: (id: String, task: Task<String, Error>, fromSiri: Bool)?
     private var transcription: Task<Void, Never>?
     private var pictures: [String: [ModelPicture]] = [:]
     private var mutedReply: String?
 
-    init(directory: URL, cache: URL, emit: @escaping PageEvent,
+    init(directory: URL, cache: URL, schedulesReminders: Bool, emit: @escaping PageEvent,
          confirm: @escaping (String, String) async -> Bool, exportArticle: @escaping (String, Int, String) -> Void) throws {
         self.emit = emit
         self.exportArticle = exportArticle
+        notifications = MemoNotifications(enabled: schedulesReminders)
         store = try PhoneStore(directory: directory)
         audio = try PhoneAudio(directory: cache.appendingPathComponent("Recording"))
         speech = try PhoneSpeech(audio: audio, directory: cache.appendingPathComponent("Speech"), emit: emit)
@@ -90,7 +91,10 @@ final class PhoneCore {
             return .string(try receipt.encoded())
         case "loadHistory": return .string(try store.historyJSON())
         case "clearHistory":
-            if let chat { chat.task.cancel(); emit("onChatAborted", [.string(chat.id)]) }
+            if let chat {
+                chat.task.cancel()
+                if !chat.fromSiri { emit("onChatAborted", [.string(chat.id)]) }
+            }
             chat = nil
             speech.stop()
             pictures.removeAll()
@@ -291,73 +295,126 @@ final class PhoneCore {
     }
 
     func submit(id: String, raw: String, images: JSON = .null) throws -> Bool {
+        try startChat(id: id, raw: raw, images: images, fromSiri: false) != nil
+    }
+
+    func startSiriTurn(_ message: String) throws -> Task<String, Error> {
+        try Task.checkCancellation()
+        guard !message.trimmed.isEmpty else { throw SiriIssue.empty }
+        guard chat == nil else { throw SiriIssue.busy }
+        guard let task = try startChat(id: UUID().uuidString, raw: message, images: .null, fromSiri: true) else {
+            throw SiriIssue.empty
+        }
+        return task
+    }
+
+    func askFromSiri(_ message: String) async throws -> String {
+        let task = try startSiriTurn(message)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        let timer = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            task.cancel()
+        }
+        defer { timer.cancel() }
+        do {
+            return try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+        } catch is CancellationError {
+            if !Task.isCancelled && ContinuousClock.now >= deadline { throw SiriIssue.timedOut }
+            throw CancellationError()
+        }
+    }
+
+    private func startChat(id: String, raw: String, images: JSON, fromSiri: Bool) throws -> Task<String, Error>? {
         guard chat == nil else { throw ReductionError("请等待当前回复完成") }
         let referenceDate = MemoDays.name()
         let key = try store.assistantKey()
+        if fromSiri && key.isEmpty { throw SiriIssue.missingKey }
         guard !key.isEmpty else { throw ReductionError("请在设置中填写 DeepSeek API Key") }
         let attached = try messagePictures(images)
         let text = raw.trimmed.isEmpty && !attached.isEmpty ? "已发送图片" : raw.trimmed
-        guard !text.isEmpty else { return false }
+        guard !text.isEmpty else { return nil }
         try store.remember("user", text, referenceDate: referenceDate, pictures:attached.map(\.name))
         if !attached.isEmpty, let id = store.state.history.last?.id { pictures[id] = attached }
         let keep = Set(store.state.history.suffix(6).map(\.id))
         pictures = pictures.filter { keep.contains($0.key) }
         mutedReply = nil
         computer.changed()
-        emit("onReplyBegin", [.string(id), .string(text)])
-        let task = Task { await answer(id: id, api: DeepSeek(key: key), referenceDate: referenceDate) }
-        chat = (id, task)
-        return true
+        if !fromSiri { emit("onReplyBegin", [.string(id), .string(text)]) }
+        let task = Task {
+            try await answer(id: id, api: DeepSeek(key: key), referenceDate: referenceDate, fromSiri: fromSiri)
+        }
+        chat = (id, task, fromSiri)
+        return task
     }
 
-    private func answer(id: String, api: DeepSeek, referenceDate: String) async {
-        defer { if chat?.id == id { chat = nil } }
+    private func answer(id: String, api: DeepSeek, referenceDate: String, fromSiri: Bool) async throws -> String {
+        // 后台由 Siri 朗读，仅在本轮结束时刷新页面，避免占用输入框和重复播报。
+        defer {
+            if chat?.id == id {
+                chat = nil
+                if fromSiri { emit("onHistoryChanged", []) }
+            }
+        }
+        let pageEvent = fromSiri ? nil : emit
+        let playback = fromSiri ? nil : speech
+        var saved = false
         do {
+            try Task.checkCancellation()
             let settings = try store.settings()
-            let tools = PhoneTools.available(settings: settings, online: computer.state == "connected")
+            let tools = PhoneTools.available(settings: settings, online: computer.state == "connected", fromSiri: fromSiri)
             let allowed = Set(tools.map { $0["function"]["name"].text })
             let model = settings["model"].text
             var messages = historyForModel(referenceDate: referenceDate)
             for _ in 0..<12 {
                 try Task.checkCancellation()
-                if settings["autoSpeak"].flag && mutedReply != id {
-                    speech.begin(id:id,api:try DeepSeek(key:store.voiceKey()),voice:settings["voice"].text)
+                if let playback, settings["autoSpeak"].flag && mutedReply != id {
+                    playback.begin(id:id,api:try DeepSeek(key:store.voiceKey()),voice:settings["voice"].text)
                 }
                 let reply = try await api.chat(model: model, messages: messages, tools: tools) { token in
-                    guard self.chat?.id == id, !Task.isCancelled else { return }
-                    self.emit("onChatToken", [.string(id), .string(token)])
-                    self.speech.append(token)
+                    guard let pageEvent, self.chat?.id == id, !Task.isCancelled else { return }
+                    pageEvent("onChatToken", [.string(id), .string(token)])
+                    playback?.append(token)
                 }
                 try Task.checkCancellation()
                 if reply.calls.isEmpty {
                     guard !reply.text.trimmed.isEmpty else { throw ReductionError("DeepSeek 没有返回文字") }
                     try store.remember("assistant", reply.text, referenceDate: referenceDate)
-                    emit("onChatDone", [.string(id), .string(reply.text)])
-                    speech.finish()
+                    pageEvent?("onChatDone", [.string(id), .string(reply.text)])
+                    playback?.finish()
                     computer.changed()
-                    return
+                    return reply.text
                 }
-                speech.stop()
+                playback?.stop()
                 messages.append(["role": "assistant", "content": .string(reply.text), "tool_calls": .array(reply.calls.map(\.message))])
                 var attachments: [JSON] = []
                 for call in reply.calls {
                     try Task.checkCancellation()
                     let started = nowMilliseconds()
-                    emit("onToolStarted", [.string(id), .string(call.name), .string(call.name), .string(call.arguments)])
+                    pageEvent?("onToolStarted", [.string(id), .string(call.name), .string(call.name), .string(call.arguments)])
                     let text: String
                     let success: Bool
                     do {
                         guard allowed.contains(call.name) else { throw ReductionError("工具当前未启用") }
-                        let result = try await run(call.name, args: JSON(text: call.arguments.isEmpty ? "{}" : call.arguments),
-                                                   api: api, referenceDate: referenceDate)
+                        let args = try JSON(text: call.arguments.isEmpty ? "{}" : call.arguments)
+                        let result = try await run(call.name, args: args, api: api, referenceDate: referenceDate, fromSiri: fromSiri)
+                        if call.name == "patch_cards" || (call.name == "todo" && args["action"].text == "add") {
+                            saved = true
+                        }
                         text = pages.store(result.text)
                         attachments.append(contentsOf: result.pictures.map(\.part))
                         success = true
+                    } catch let issue as SiriIssue {
+                        throw issue
                     } catch {
+                        try Task.checkCancellation()
                         text = error.localizedDescription
                         success = false
                     }
-                    emit("onToolFinished", [.string(id), .string(call.name), .number(Double(nowMilliseconds() - started)), .bool(success), .string(text)])
+                    pageEvent?("onToolFinished", [.string(id), .string(call.name), .number(Double(nowMilliseconds() - started)), .bool(success), .string(text)])
                     messages.append(["role": "tool", "tool_call_id": .string(call.id), "content": .string(text)])
                 }
                 if !attachments.isEmpty {
@@ -365,13 +422,18 @@ final class PhoneCore {
                 }
             }
             throw ReductionError("本轮工具调用次数达到上限")
-        } catch is CancellationError {
-            return
         } catch {
-            guard chat?.id == id else { return }
+            if fromSiri {
+                if saved { throw SiriIssue.saved }
+                try Task.checkCancellation()
+                if let issue = error as? SiriIssue { throw issue }
+                throw SiriIssue.service
+            }
+            guard chat?.id == id, !Task.isCancelled else { throw CancellationError() }
             speech.stop()
             emit("onChatError", [.string(id), .string(error.localizedDescription)])
             log.error("对话请求失败 \(error.localizedDescription, privacy: .private)")
+            throw error
         }
     }
 
@@ -400,19 +462,20 @@ final class PhoneCore {
         }
     }
 
-    private func run(_ name: String, args: JSON, api: DeepSeek, referenceDate: String) async throws -> ToolAnswer {
+    private func run(_ name: String, args: JSON, api: DeepSeek, referenceDate: String, fromSiri: Bool) async throws -> ToolAnswer {
+        try Task.checkCancellation()
         switch name {
         case "calculator": return ToolAnswer(text: try PhoneTools.calculator(args["expression"].text))
         case "web_search": return ToolAnswer(text: try await api.search(args["query"].text))
         case "patch_cards":
-            let text = try store.applyCards(args["patch"].text)
+            let text = try store.applyCards(args["patch"].text, allowEditing: !fromSiri)
             cardsChanged()
             return ToolAnswer(text: text)
         case "read_card": return try PhoneTools.read(args, store: store)
         case "search_cards": return ToolAnswer(text: try PhoneTools.search(args, store: store))
         case "todo":
-            let text = try store.applyMemo(args, referenceDate: referenceDate)
-            memosChanged()
+            let text = try store.applyMemo(args, referenceDate: referenceDate, allowEditing: !fromSiri)
+            if args["action"].text != "list" { memosChanged() }
             return ToolAnswer(text: text)
         case "read_more": return ToolAnswer(text: try pages.read(args))
         case "session_status": return ToolAnswer(text: try await computer.sessionStatus())

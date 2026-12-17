@@ -53,13 +53,17 @@ enum PhoneTools {
         ]]
     }
 
-    static func available(settings: JSON, online: Bool) -> [JSON] {
+    static func available(settings: JSON, online: Bool, fromSiri: Bool = false) -> [JSON] {
+        let patch = fromSiri
+            ? "仅限新建卡片。用 *** Add Card: 名称，下一行 Purpose: 用途，正文每行以 + 开头。编辑旧卡需打开应用。"
+            : "以补丁一次修改多张卡片。原子应用，操作包括 Add、Update、Delete、Move Card。Add 后另写 Purpose:，正文行以 + 开头；Update 用 @@ 和以空格、+、- 开头的上下文。"
+        let memo = fromSiri ? "只可登记或查询待办。修改已有待办需打开应用。" : "登记、改动或查询用户自己的待办。"
         var tools = [
-            specification("patch_cards", "以补丁一次修改多张卡片。原子应用，操作包括 Add、Update、Delete、Move Card。Add 后另写 Purpose:，正文行以 + 开头；Update 用 @@ 和以空格、+、- 开头的上下文。", [("patch", "string", "完整卡片补丁")], required: ["patch"]),
+            specification("patch_cards", patch, [("patch", "string", "完整卡片补丁")], required: ["patch"]),
             specification("read_card", "读取卡片原文、附带的图片和 PDF 页图。", [("name", "string", "卡片名称"), ("pages", "string", "可指定页码，如 5-8")], required: ["name"]),
             specification("search_cards", "按词搜索卡片名称和正文。", [("query", "string", "用空格分隔的关键词"), ("folder", "string", "可选文件夹"), ("match", "string", "all 或 any")], required: ["query"]),
-            specification("todo", "登记、改动或查询用户自己的待办。date 用 yyyy-MM-dd，未指定时可留空。part 可填早上、上午、下午、晚上、none。", [
-                ("action", "string", "add、update、done、delete 或 list"), ("id", "integer", "待办编号"), ("text", "string", "待办内容"),
+            specification("todo", memo + "date 用 yyyy-MM-dd，未指定时可留空。part 可填早上、上午、下午、晚上、none。", [
+                ("action", "string", fromSiri ? "add 或 list" : "add、update、done、delete 或 list"), ("id", "integer", "待办编号"), ("text", "string", "待办内容"),
                 ("date", "string", "具体日期 yyyy-MM-dd"), ("part", "string", "时段"), ("done", "boolean", "是否完成"),
                 ("repeat", "string", "每天、工作日、每周、每月，取消周期填 none")
             ], required: ["action"]),
@@ -71,7 +75,7 @@ enum PhoneTools {
         if settings["webSearchEnabled"].flag {
             tools.append(specification("web_search", "使用 DeepSeek 搜索网页。", [("query", "string", "搜索词")], required: ["query"]))
         }
-        if online && (settings["opencodeEnabled"].flag || settings["opencodeWriteEnabled"].flag) {
+        if !fromSiri && online && (settings["opencodeEnabled"].flag || settings["opencodeWriteEnabled"].flag) {
             tools.append(specification("session_status", "查看自己电脑上的编程会话摘要。", [], required: []))
             tools.append(specification("run_agent", "在用户自己的电脑上用设置中选定的子代理执行器派发沙箱任务，或查询、结束已有任务。", [
                 ("action", "string", "start、status 或 stop"), ("task", "string", "任务描述"),

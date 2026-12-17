@@ -160,7 +160,7 @@ extension PhoneStore {
         return state.memos[index]
     }
 
-    func applyMemo(_ args: JSON, referenceDate: String = MemoDays.name()) throws -> String {
+    func applyMemo(_ args: JSON, referenceDate: String = MemoDays.name(), allowEditing: Bool = true) throws -> String {
         let action = args["action"].text
         if action == "list" { return memoText(absoluteDates: true) }
         if action == "add" {
@@ -179,6 +179,7 @@ extension PhoneStore {
             }
             return "已登记 #\(id) \(text) · \(MemoDays.label(memo))"
         }
+        guard allowEditing else { throw SiriIssue.needsApp }
         let id = args["id"].integer == 0 ? Int(args["id"].text.trimmed) ?? 0 : args["id"].integer
         guard let index = state.memos.firstIndex(where: { $0.id == id }) else { throw ReductionError("待办 #\(id) 不存在") }
         switch action {
@@ -230,9 +231,12 @@ extension PhoneStore {
 @MainActor
 final class MemoNotifications {
     private let center = UNUserNotificationCenter.current()
+    private let enabled: Bool
     private let log = Logger(subsystem: "com.mindtravel.reduction.ios", category: "Reminders")
     private var wanted: [PhoneMemo]?
     private var task: Task<Void, Never>?
+
+    init(enabled: Bool) { self.enabled = enabled }
 
     func authorized() async -> Bool {
         let status = await center.notificationSettings().authorizationStatus
@@ -242,6 +246,7 @@ final class MemoNotifications {
     func request() async throws -> Bool { try await center.requestAuthorization(options: [.alert, .sound, .badge]) }
 
     func update(_ items: [PhoneMemo]) {
+        guard enabled else { return }
         wanted = items
         guard task == nil else { return }
         task = Task {

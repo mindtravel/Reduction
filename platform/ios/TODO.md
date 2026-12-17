@@ -2,7 +2,7 @@
 
 ## 平台限制
 
-- [ ] **TODO(iOS)** 锁屏后长期待命，随时响应「Hi Reduction」。iOS 会挂起第三方应用，应用退出后也无法保证继续监听。当前支持应用内主动录音、朗读，以及用 Siri 或操作按钮运行「打开 Reduction」快捷指令。 [Apple 后台执行说明](https://developer.apple.com/forums/thread/685525) · [App Intents](https://developer.apple.com/documentation/appintents)
+- [ ] **TODO(iOS)** 锁屏后长期待命，随时响应「Hi Reduction」。iOS 会挂起第三方应用，应用退出后也无法保证继续监听。当前支持应用内主动录音和朗读，也可以通过 [Siri 语音入口](../../docs/platform/ios.md#siri-语音入口)在后台提问、记录待办和查询计划。 [Apple 后台执行说明](https://developer.apple.com/forums/thread/685525) · [App Intents](https://developer.apple.com/documentation/appintents)
 - [ ] **TODO(iOS)** 用耳机播放键从任意应用全局开麦。iOS 把耳机媒体按键交给当前或最近播放媒体的应用。录音和朗读可使用系统分配的蓝牙音频路由。 [Apple 媒体按键文档](https://developer.apple.com/documentation/mediaplayer/handling-external-player-events-notifications)
 - [ ] **TODO(iOS)** 统一读取 AirPods 和其它蓝牙耳机的电量。可评估为主动提供标准电量服务的配件单独接入。 [Apple Core Bluetooth](https://developer.apple.com/documentation/corebluetooth)
 - [ ] **TODO(iOS)** 在其它应用上方任意放置和拖动卡片。iOS 的公开入口是小组件、锁屏和灵动岛的实时活动。 [Apple ActivityKit](https://developer.apple.com/documentation/activitykit)

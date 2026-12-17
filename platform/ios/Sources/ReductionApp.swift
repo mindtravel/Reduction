@@ -21,6 +21,7 @@ struct ReductionPhoneApp: App {
 final class PhoneNotifications: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        ReductionShortcuts.updateAppShortcutParameters()
         return true
     }
 
@@ -30,18 +31,61 @@ final class PhoneNotifications: NSObject, UIApplicationDelegate, UNUserNotificat
 }
 
 struct OpenReduction: AppIntent {
+    // 保留旧快捷指令的标识，系统的“打开应用”无需重复注册。
+    static let isDiscoverable = false
     static let title: LocalizedStringResource = "打开 Reduction"
     static let description = IntentDescription("打开 Reduction 开始对话或查看待办。")
     static let openAppWhenRun = true
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground(.immediate) }
 
     @MainActor
     func perform() async throws -> some IntentResult { .result() }
 }
 
-struct ReductionShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: OpenReduction(), phrases: ["打开 \(.applicationName)", "和 \(.applicationName) 对话"],
-                    shortTitle: "打开 Reduction", systemImageName: "mic.fill")
+// Siri 可以早于第一个窗口启动。两个入口始终使用同一份内存快照和对话任务。
+@MainActor
+final class PhoneRuntime {
+    static let shared: PhoneRuntime = {
+        #if DEBUG
+        if CommandLine.arguments.contains("-isolatedSiriLibrary") {
+            return PhoneRuntime(directory: testRoot.appending(path: "Library"), cache: testRoot)
+        }
+        #endif
+        return PhoneRuntime(directory: URL.applicationSupportDirectory.appending(path: "Reduction"),
+                            cache: URL.cachesDirectory.appending(path: "Reduction"), schedulesReminders: true)
+    }()
+    #if DEBUG
+    private static let testRoot = URL.cachesDirectory.appending(path: "ReductionSiriUITests")
+    #endif
+    weak var page: PhonePageController?
+    private let directory: URL
+    private let cache: URL
+    private let schedulesReminders: Bool
+    private var instance: PhoneCore?
+
+    init(directory: URL, cache: URL, schedulesReminders: Bool = false) {
+        self.directory = directory
+        self.cache = cache
+        self.schedulesReminders = schedulesReminders
+    }
+
+    func core() throws -> PhoneCore {
+        if let instance { return instance }
+        #if DEBUG
+        // 每次启动测试前和恢复个人库时，清理同一处测试缓存。
+        if self === Self.shared && FileManager.default.fileExists(atPath: Self.testRoot.path) {
+            try FileManager.default.removeItem(at: Self.testRoot)
+        }
+        #endif
+        let core = try PhoneCore(directory: directory, cache: cache, schedulesReminders: schedulesReminders,
+            emit: { [weak self] name, args in self?.page?.send(name, args) },
+            confirm: { [weak self] title, content in await self?.page?.confirm(title, content) ?? false },
+            exportArticle: { [weak self] html, height, title in
+                self?.page?.exportArticle(html, height: height, title: title)
+            })
+        instance = core
+        return core
     }
 }
 
@@ -62,6 +106,7 @@ final class PhonePageController: UIViewController, WKNavigationDelegate, WKUIDel
     private var needsPageLoad = true
     private var isInBackground = false
     private var bridgeReady = false
+    private var pendingRefresh = Set<String>()
     private var exporting: Task<Void, Never>?
 
     init() {
@@ -133,14 +178,9 @@ final class PhonePageController: UIViewController, WKNavigationDelegate, WKUIDel
 
     private func loadPage() {
         do {
-            let fm = FileManager.default
-            let data = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            let cache = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             let root = Bundle.main.bundleURL.appendingPathComponent("WebAssets", isDirectory: true)
-            let core = try PhoneCore(directory: data.appendingPathComponent("Reduction"), cache: cache.appendingPathComponent("Reduction"),
-                                     emit: { [weak self] name, args in self?.send(name, args) },
-                                     confirm: { [weak self] title, content in await self?.confirm(title, content) ?? false },
-                                     exportArticle: { [weak self] html, height, title in self?.exportArticle(html, height: height, title: title) })
+            let core = try PhoneRuntime.shared.core()
+            PhoneRuntime.shared.page = self
             core.applySurface = { [weak self] color, style in
                 guard let self else { return }
                 self.overrideUserInterfaceStyle = style
@@ -231,10 +271,17 @@ final class PhonePageController: UIViewController, WKNavigationDelegate, WKUIDel
             errorLabel.isHidden = true
             web.isUserInteractionEnabled = true
             core?.foreground()
+            for name in pendingRefresh { send(name, name == "onCardsChanged" ? [""] : []) }
+            pendingRefresh.removeAll()
         }
     }
 
-    private func send(_ name: String, _ args: [JSON]) {
+    fileprivate func send(_ name: String, _ args: [JSON]) {
+        if (!bridgeReady || pageNavigation != nil || isInBackground),
+           ["onHistoryChanged", "onCardsChanged", "onMemosChanged"].contains(name) {
+            pendingRefresh.insert(name)
+            return
+        }
         do {
             let event = try JSON.array([.string(name), .array(args)]).encoded()
             web.evaluateJavaScript("((event) => window.Native?.[event[0]]?.(...event[1]))(\(event))", completionHandler: nil)
@@ -288,7 +335,7 @@ final class PhonePageController: UIViewController, WKNavigationDelegate, WKUIDel
         resumePage()
     }
 
-    private func confirm(_ title: String, _ message: String) async -> Bool {
+    fileprivate func confirm(_ title: String, _ message: String) async -> Bool {
         guard view.window != nil, UIApplication.shared.applicationState == .active else { return false }
         return await withCheckedContinuation { continuation in
             let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
@@ -298,7 +345,7 @@ final class PhonePageController: UIViewController, WKNavigationDelegate, WKUIDel
         }
     }
 
-    private func exportArticle(_ html: String, height: Int, title: String) {
+    fileprivate func exportArticle(_ html: String, height: Int, title: String) {
         guard exporting == nil, let port = pageURL?.port, view.window != nil else { return }
         let base = URL(string: "http://127.0.0.1:\(port)/")!
         let dataStore = web.configuration.websiteDataStore

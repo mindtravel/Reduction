@@ -57,7 +57,18 @@ struct DeepSeek: Sendable {
         var payload: [String: JSON] = ["model": .string(model), "messages": .array(messages), "stream": true,
                                       "thinking": ["type": "disabled"]]
         if !tools.isEmpty { payload["tools"] = .array(tools) }
-        let (stream, response) = try await URLSession.shared.bytes(for: request("v1/chat/completions", body: JSON.object(payload).data()))
+        let (stream, response) = try await URLSession.shared.bytes(for: request("chat/completions", body: JSON.object(payload).data()))
+        let requestTask = stream.task
+        defer { requestTask.cancel() }
+        return try await withTaskCancellationHandler {
+            try await readReply(stream, response: response, token: token)
+        } onCancel: {
+            requestTask.cancel()
+        }
+    }
+
+    private func readReply(_ stream: URLSession.AsyncBytes, response: URLResponse,
+                           token: (String) async -> Void) async throws -> ModelReply {
         if let response = response as? HTTPURLResponse, !(200..<300).contains(response.statusCode) {
             var bytes = Data()
             for try await byte in stream {
