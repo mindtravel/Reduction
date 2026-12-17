@@ -10,6 +10,7 @@ export const bridgeMethods = {
   mikaPhoneSettings: ['string', 'string'],
   loadSettings: ['string'],
   saveSettings: ['string', 'string'],
+  settingsGuideBlocked: ['void', 'boolean'],
   modelSettingsConflict: ['string', 'string'],
   loadHistory: ['string'],
   setPointerContext: ['void', 'string'],
@@ -99,6 +100,9 @@ export const bridgeMethods = {
   requestBluetoothPermission: ['void'],
   copyText: ['void', 'string'],
   getAppInfo: ['string'],
+  dataUsage: ['string'],
+  cleanupDataNow: ['string'],
+  openExportsFolder: ['boolean'],
   shareDiagnostics: ['void'],
   setWakeWordEnabled: ['boolean', 'boolean'],
   cardDraftSnapshot: ['boolean', 'string', 'string', 'string'],
@@ -122,6 +126,7 @@ export const desktopOnlyMethods = [
     'agentActivity', 'agentActivityHistory', 'agentActivityDetail',
   'setPointerContext', 'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
   'readCardSource', 'saveCardSource', 'showCardSource', 'revealCardPath',
+  'dataUsage', 'cleanupDataNow', 'openExportsFolder', 'settingsGuideBlocked',
 ] as const satisfies readonly BridgeMethod[];
 
 /** Android capabilities with no equivalent desktop action. */

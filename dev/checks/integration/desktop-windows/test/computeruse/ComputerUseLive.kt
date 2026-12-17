@@ -405,9 +405,8 @@ object ComputerUseLive {
             kotlin.check(systemPrompt.contains(ModelText.text("harness/superagent-beta/worker/computer-use"))) {
                 "product task prompt must contain the three computer-use behavior rules"
             }
-            kotlin.check(originals.filterKeys { it in setOf("click", "list_windows", "get_window_state") }
-                .values.all { it.spec.description.contains("使用须知") }) {
-                "offered Cua tools must carry the plugin usage notes in their own descriptions"
+            kotlin.check(originals.values.count { it.spec.description.contains("使用须知") } == 1) {
+                "the plugin usage notes reach the model once, on one Cua tool"
             }
             evidence.put("systemPromptSource", "composedSessionPrompt(worker) with production default PromptConfig and runtime prompts")
             val measured = originals.values.map { tool ->

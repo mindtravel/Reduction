@@ -1,6 +1,8 @@
 """Source selection, capture and restore shared by CI and internal builds on Linux/WSL."""
 import argparse
+import collections
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
@@ -11,6 +13,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import threading
 from zipfile import ZipFile
 
 from android_transport import require, sha
@@ -31,6 +34,19 @@ MODEL_INPUTS = set(model_input_paths("platform/android"))
 # What a build leaves behind inside a snapshot. Two tracked folders are themselves named `build`.
 GENERATED_DIRS = {"build", "node_modules", "__pycache__", ".gradle", ".git", ".kotlin"}
 TRACKED_BUILD_DIRS = ("dev/build/", "dev/checks/dev/build/")
+# Reading independent source files from a Windows-mounted tree is latency-bound; a small
+# pool keeps the same checks while overlapping file reads.
+SOURCE_READ_WORKERS = 4
+
+
+def _map_reads(read, names, workers=None):
+    """Read names with bounded concurrency, returning results in input order."""
+    names = list(names)
+    if not names:
+        return []
+    bound = max(1, min(workers or SOURCE_READ_WORKERS, len(names)))
+    with ThreadPoolExecutor(max_workers=bound) as pool:
+        return list(pool.map(read, names))
 
 
 def safe_name(name):
@@ -60,19 +76,21 @@ def source_reader(repo):
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         handles = {(): os.open(repo, flags)}
         stack.callback(os.close, handles[()])
+        lock = threading.RLock()
 
         def directory(parts):
-            if parts not in handles:
-                parent = directory(parts[:-1])
-                try:
-                    fd = os.open(parts[-1], flags, dir_fd=parent)
-                except NotADirectoryError:
-                    if stat.S_ISLNK(os.stat(parts[-1], dir_fd=parent, follow_symlinks=False).st_mode):
-                        raise ValueError(f"Linked input directory: {'/'.join(parts)}") from None
-                    raise FileNotFoundError("Tracked source directory removed") from None
-                handles[parts] = fd
-                stack.callback(os.close, fd)
-            return handles[parts]
+            with lock:
+                if parts not in handles:
+                    parent = directory(parts[:-1])
+                    try:
+                        fd = os.open(parts[-1], flags, dir_fd=parent)
+                    except NotADirectoryError:
+                        if stat.S_ISLNK(os.stat(parts[-1], dir_fd=parent, follow_symlinks=False).st_mode):
+                            raise ValueError(f"Linked input directory: {'/'.join(parts)}") from None
+                        raise FileNotFoundError("Tracked source directory removed") from None
+                    handles[parts] = fd
+                    stack.callback(os.close, fd)
+                return handles[parts]
 
         def read(name):
             path = PurePosixPath(name)
@@ -101,15 +119,17 @@ def inventory(repo):
     # --exclude-standard filters untracked files in the first listing; apply it to indexed paths too.
     ignored = git(repo, "ls-files", "--cached", "--ignored", "--exclude-standard", "-z").decode("utf-8")
     candidates = set(paths.split("\0")).difference(ignored.split("\0")) | MODEL_INPUTS
-    records = {}
+    names = sorted(name for name in candidates if name and selected(name))
     with source_reader(repo) as read:
-        for name in sorted(candidates):
-            if not name or not selected(name):
-                continue
+        def inspect(name):
             item = read(name)
-            if item is not None:
-                data, mode = item
-                records[name] = [hashlib.sha256(data).hexdigest(), mode]
+            if item is None:
+                return name, None
+            data, mode = item
+            return name, [hashlib.sha256(data).hexdigest(), mode]
+
+        rows = _map_reads(inspect, names)
+    records = {name: record for name, record in rows if record is not None}
     require(version_file(repo).relative_to(repo).as_posix() in records and "settings.gradle.kts" in records,
             "Incomplete Reduction sources")
     require(len({n.casefold() for n in records}) == len(records), "Case-colliding input names on Windows")
@@ -215,22 +235,44 @@ def require_worktree_identity(repo, identity):
     raise ValueError(f"Development inputs changed during capture; retry the new snapshot{detail}")
 
 
-def write_source_archive(repo, archive, records):
+def write_source_archive(repo, archive, records, identity=None):
     """Publish a reproducible tar only after its bytes and the final worktree inventory agree."""
-    identity = worktree_identity(repo)
+    if identity is None:
+        identity = worktree_identity(repo)
     with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
         staged = Path(temp) / "source.tar"
         with source_reader(repo) as read, tarfile.open(staged, "w", format=tarfile.PAX_FORMAT) as tar:
-            for name, (digest, mode) in sorted(records.items()):
+            items = sorted(records.items())
+
+            def load(item):
+                name, (digest, mode) = item
                 require(selected(name), f"Excluded source archive input: {name}")
-                item = read(name)
-                require(item is not None, f"Input removed while freezing: {name}")
-                data, actual_mode = item
+                read_item = read(name)
+                require(read_item is not None, f"Input removed while freezing: {name}")
+                data, actual_mode = read_item
                 require(actual_mode == mode and hashlib.sha256(data).hexdigest() == digest,
                         f"Input changed while freezing: {name}")
-                info = tarfile.TarInfo(name)
-                info.size, info.mode = len(data), mode
-                tar.addfile(info, io.BytesIO(data))
+                return name, data, mode
+
+            workers = max(1, min(SOURCE_READ_WORKERS, len(items)))
+            pending = collections.deque()
+            iterator = iter(items)
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                def fill():
+                    while len(pending) < workers:
+                        try:
+                            item = next(iterator)
+                        except StopIteration:
+                            return
+                        pending.append(pool.submit(load, item))
+
+                fill()
+                while pending:
+                    name, data, mode = pending.popleft().result()
+                    info = tarfile.TarInfo(name)
+                    info.size, info.mode = len(data), mode
+                    tar.addfile(info, io.BytesIO(data))
+                    fill()
         require(inventory(repo) == records, "Development inputs changed during capture; retry the new snapshot")
         require_worktree_identity(repo, identity)
         staged.replace(archive)

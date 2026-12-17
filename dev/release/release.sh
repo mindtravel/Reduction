@@ -514,7 +514,7 @@ if not sealed_manifest or manifest!=sealed_manifest: raise SystemExit(1)
 print(installed)
 PY
         )"; then
-            INSTALLED_RELEASE="$release"
+            remember_installed_release "$release"
             say "install: skipped ($release is installed and running)"
             if [ "$source" = sealed ]; then
                 place_update_files "$channel" "$version" "$install_name" "$sealed_release" "$sealed_manifest"
@@ -567,27 +567,139 @@ if running!=installed:
 print(installed)
 PY
     )" || exit 1
-    INSTALLED_RELEASE="$install_release"
+    remember_installed_release "$install_release"
     if [ "$source" = sealed ]; then
         place_update_files "$channel" "$version" "$install_name" "$sealed_release" "$sealed_manifest"
         rm -f "$STATE/$channel/try.json"
     fi
 }
 
+parse_quick_receipt() {
+    python3 -B - "$1" <<'PY'
+import json,sys
+from pathlib import Path
+try:
+    lines=Path(sys.argv[1]).read_text(errors="replace").splitlines()
+except OSError:
+    raise SystemExit(1)
+for line in reversed(lines):
+    try: record=json.loads(line)
+    except ValueError: continue
+    if isinstance(record,dict) and isinstance(record.get("candidate"),str) and isinstance(record.get("versionName"),str):
+        print(record["candidate"]); print(record["versionName"]); raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
+
+describe_failure_text() {
+    local log="$1" summary="${2:-}" task="${3:-}" error="${4:-}"
+    local -a args=(--log "$log" --format)
+    [ -n "$summary" ] && args+=(--summary "$summary")
+    [ -n "$task" ] && args+=(--task "$task")
+    [ -n "$error" ] && args+=(--error "$error")
+    python3 -B "$ROOT/dev/release/release_failure.py" "${args[@]}" 2>/dev/null ||
+        printf 'unknown task: release failed; log: %s\n' "$log"
+}
+
+print_result_failures() {
+    local group="$1" result="$2" fallback_log="$3" reason
+    if [ ! -s "$result" ]; then
+        reason="$(describe_failure_text "$fallback_log" "" "$group" "")"
+        printf 'try: %s failed: %s\n' "$group" "$reason" >&2
+        return 0
+    fi
+    python3 -B - "$group" "$result" "$fallback_log" <<'PY'
+import json,sys
+from pathlib import Path
+group,result_path,fallback=sys.argv[1:4]
+record=None
+if result_path:
+    try: record=json.loads(Path(result_path).read_bytes())
+    except (OSError,ValueError): record=None
+if not isinstance(record,dict):
+    print(f"try: {group} failed: no result receipt; log: {fallback}",file=sys.stderr)
+    raise SystemExit(0)
+failures=record.get("failures") or []
+log=record.get("log") or fallback
+if not failures:
+    message=record.get("error") or "no error text"
+    print(f"try: {group} failed: {record.get('task') or group}: {message}; log: {log}",file=sys.stderr)
+for row in failures[:1]:
+    task=row.get("task") or record.get("task") or group
+    message=row.get("message") or record.get("error") or "no error text"
+    print(f"try: {group} failed: {task}: {message}; log: {log}",file=sys.stderr)
+if len(failures)>1:
+    print(f"try: {group} failed: {len(failures)-1} more failure(s) in the same log",file=sys.stderr)
+PY
+}
+
+remember_installed_release() {
+    INSTALLED_RELEASE="$1"
+    if [ -n "${REDUCTION_INSTALL_RELEASE_FILE:-}" ]; then
+        printf '%s\n' "$1" > "$REDUCTION_INSTALL_RELEASE_FILE"
+    fi
+}
+
 write_try_receipt() {
-    local channel="$1" candidate="$2" version="$3" release="$4" outcome="$5" log="$6"
-    python3 -B - "$STATE/$channel/try.json" "$channel" "$candidate" "$version" "$release" "$outcome" "$log" <<'PY'
+    local channel="$1" candidate="$2" version="$3" release="$4"
+    local build_outcome="$5" build_log="$6" install_outcome="$7"
+    local frontend_result="$8" frontend_log="$9" frontend_status="${10}"
+    local windows_result="${11}" windows_log="${12}" windows_status="${13}"
+    local gate_result="${14}" gate_log="${15}" gate_status="${16}"
+    python3 -B - "$STATE/$channel/try.json" "$channel" "$candidate" "$version" "$release" \
+        "$build_outcome" "$build_log" "$install_outcome" \
+        "$frontend_result" "$frontend_log" "$frontend_status" \
+        "$windows_result" "$windows_log" "$windows_status" \
+        "$gate_result" "$gate_log" "$gate_status" <<'PY'
 import json,os,sys,tempfile
 from datetime import datetime,timezone
 from pathlib import Path
-path=Path(sys.argv[1])
-channel,candidate,version,release,outcome,log=sys.argv[2:8]
-payload={"schema":1,"channel":channel,"candidate":candidate,"version":version,
+args=sys.argv[1:]
+(path_s,channel,candidate,version,release,build_outcome,build_log,install_outcome,
+ frontend_result,frontend_log,frontend_status,
+ windows_result,windows_log,windows_status,
+ gate_result,gate_log,gate_status)=args
+def read_result(result_path,fallback_log,status,task):
+    record=None
+    if result_path:
+        try: record=json.loads(Path(result_path).read_bytes())
+        except (OSError,ValueError): record=None
+    if isinstance(record,dict):
+        outcome=record.get("outcome") or "not-run"
+        if status not in ("","0") and outcome=="passed": outcome="failed"
+        return {"task":record.get("task") or task,"outcome":outcome,
+                "log":record.get("log") or fallback_log or None,
+                "failures":record.get("failures") or [],"error":record.get("error")}
+    outcome="failed" if status not in ("","0") else "not-run"
+    return {"task":task,"outcome":outcome,"log":fallback_log or None,"failures":[],"error":None}
+frontend=read_result(frontend_result,frontend_log,frontend_status,"frontend")
+windows=read_result(windows_result,windows_log,windows_status,"windows-checks")
+gate=read_result(gate_result,gate_log,gate_status,":verifyRelease")
+gate_top={"task":":verifyRelease","outcome":gate["outcome"]}
+if gate["log"]: gate_top["log"]=gate["log"]
+def group_entry(row, task=None):
+    entry={"task":task or row["task"],"outcome":row["outcome"]}
+    if row["log"]: entry["log"]=row["log"]
+    return entry
+payload={"schema":1,"channel":channel,"candidate":candidate or None,"version":version or None,
          "quick":True,"sealed":False,"releaseId":release or None,
-         "gate":{"task":":verifyRelease","outcome":outcome},
-         "status":"installed-unsealed","at":datetime.now(timezone.utc).isoformat()}
-if log:
-    payload["gate"]["log"]=log
+         "build":{"outcome":build_outcome},
+         "install":{"outcome":install_outcome},
+         "gate":gate_top,
+         "checks":{"frontend":group_entry(frontend,"frontend"),
+                   "windows":group_entry(windows,"windows-checks"),
+                   "verifyRelease":group_entry(gate,":verifyRelease")},
+         "status":"installed-unsealed" if install_outcome=="passed" else ("install-unverified" if install_outcome=="failed" else "not-installed"),
+         "at":datetime.now(timezone.utc).isoformat()}
+if build_log: payload["build"]["log"]=build_log
+failures=[]
+for group,row in (("frontend",frontend),("windows",windows),("verifyRelease",gate)):
+    for failure in row.get("failures") or []:
+        if isinstance(failure,dict):
+            failures.append({"group":group,"task":failure.get("task"),
+                             "message":failure.get("message"),"log":row.get("log")})
+if failures: payload["failures"]=failures
+path=Path(path_s)
 path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
 fd,name=tempfile.mkstemp(dir=str(path.parent))
 try:
@@ -614,8 +726,12 @@ PY
 }
 
 try_candidate() {
-    local channel=beta quick_json candidate version="" outcome log reason previous doctor_log started
-    say "try: quick desktop candidate -> $channel install -> gate"
+    local channel=beta candidate version="" reason previous doctor_log started
+    local quick_log quick_parsed failure_task failure_log failure_error failure_candidate
+    local install_status install_release_file
+    local frontend_result frontend_log windows_result windows_log gate_result gate_log
+    local frontend_status windows_status gate_status started_checks started_gate p_frontend p_windows
+    say "try: quick desktop candidate -> $channel install -> checks"
     mkdir -p "$STATE"
     timing_root
     doctor_log="$STATE/ship-doctor.log"
@@ -631,58 +747,124 @@ try_candidate() {
     fi
     timing_record doctor "$started"
     say "doctor: ok"
+    quick_log="$STATE/ship-try-quick.log"
     REDUCTION_TIMING_EVIDENCE="${SHIP_TIMING_ROOT}/quick"
     export REDUCTION_TIMING_EVIDENCE
     started="$(now_ns)"
-    if ! quick_json="$(bash "$ROOT/dev/release/channels.sh" quick --desktop-only --channel "$channel")"; then
+    if ! bash "$ROOT/dev/release/channels.sh" quick --desktop-only --channel "$channel" --defer-checks \
+            >"$quick_log" 2>&1; then
         timing_record quick "$started"
         unset REDUCTION_TIMING_EVIDENCE
+        failure_task="quick"
+        failure_log="$quick_log"
+        failure_error=""
+        failure_candidate=""
+        if [ -f "$STATE/internal/quick/last-failure.json" ]; then
+            eval "$(python3 -B - "$STATE/internal/quick/last-failure.json" <<'PY'
+import json,shlex,sys
+try: record=json.loads(open(sys.argv[1],encoding='utf-8').read())
+except Exception: record={}
+print("failure_task="+shlex.quote(str(record.get("lane") or "quick")))
+print("failure_log="+shlex.quote(str(record.get("log") or "")))
+print("failure_error="+shlex.quote(str(record.get("error") or "")))
+print("failure_candidate="+shlex.quote(str(record.get("candidate") or "")))
+PY
+)"
+        fi
+        [ -n "$failure_log" ] || failure_log="$quick_log"
+        write_try_receipt "$channel" "$failure_candidate" "" "" failed "$failure_log" not-run \
+            "" "" "" "" "" "" "" "" ""
         timing_table try
-        die "try: quick build failed"
+        reason="$(describe_failure_text "$failure_log" "" "$failure_task" "$failure_error")"
+        printf 'try: quick build failed: %s\n' "$reason" >&2
+        exit 1
     fi
     timing_record quick "$started"
     unset REDUCTION_TIMING_EVIDENCE
-    # Tools the build starts may print their own lines first; the receipt is the last line.
-    quick_json="$(printf '%s\n' "$quick_json" | tail -n 1)"
-    candidate="$(printf '%s' "$quick_json" | python3 -B -c 'import json,sys; print(json.load(sys.stdin)["candidate"])')" ||
-        die "try: quick build returned no candidate"
-    version="$(printf '%s' "$quick_json" | python3 -B -c 'import json,sys; print(json.load(sys.stdin)["versionName"])')" ||
-        die "try: quick build returned no version"
+    quick_parsed="$(parse_quick_receipt "$quick_log")" || die "try: quick build returned no candidate"
+    candidate="$(printf '%s\n' "$quick_parsed" | sed -n '1p')"
+    version="$(printf '%s\n' "$quick_parsed" | sed -n '2p')"
+    [ -n "$candidate" ] || die "try: quick build returned no candidate"
+    [ -n "$version" ] || die "try: quick build returned no version"
     say "try: quick candidate $candidate"
     if ! bash "$ROOT/dev/release/channels.sh" quick-check "$channel" "$candidate"; then
         die "try: quick candidate $candidate cannot be installed into $channel; nothing was installed"
     fi
+    write_try_receipt "$channel" "$candidate" "$version" "" passed "$quick_log" not-run \
+        "" "" "" "" "" "" "" "" ""
     say "try: installing unsealed candidate $candidate"
+    install_release_file="$SHIP_TIMING_ROOT/installed-release"
     started="$(now_ns)"
-    install_desktop "$channel" "$version" "$candidate"
+    install_status=0
+    ( REDUCTION_INSTALL_RELEASE_FILE="$install_release_file" \
+        install_desktop "$channel" "$version" "$candidate" ) || install_status=$?
     timing_record install "$started"
-    write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" not-run ""
-    say "预览已装好，可以测了"
-    log="$STATE/ship-try-gate.log"
-    say "try: running the release gate after install"
-    started="$(now_ns)"
-    if bash "$ROOT/dev/release/channels.sh" quick-gate "$candidate" >"$log" 2>&1; then
-        outcome=passed
-    else
-        outcome=failed
+    if [ "$install_status" -ne 0 ]; then
+        write_try_receipt "$channel" "$candidate" "$version" "" passed "$quick_log" failed \
+            "" "" "" "" "" "" "" "" ""
+        timing_table try
+        # The installer may already have replaced files before its health or identity check failed.
+        previous="$(previous_sealed_version "$channel" || true)"
+        if [ -n "$previous" ]; then
+            printf 'try: install failed; the program on this machine may be replaced and is not verified; restore: bash %s install %s %s\n' \
+                "$ROOT/dev/release/release.sh" "$channel" "$previous" >&2
+        else
+            printf 'try: install failed; the program on this machine may be replaced and is not verified; no sealed %s version is available to restore\n' \
+                "$channel" >&2
+        fi
+        exit 1
     fi
-    timing_record gate "$started"
-    write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" "$outcome" "$log"
-    if [ "$outcome" = passed ]; then
-        say "try: gate passed; ${INSTALLED_RELEASE:-the unsealed candidate} remains installed"
+    INSTALLED_RELEASE="$(cat "$install_release_file" 2>/dev/null || true)"
+    write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" passed "$quick_log" passed \
+        "" "" "" "" "" "" "" "" ""
+    say "预览已装好，可以测了"
+    frontend_result="$STATE/ship-try-frontend.json"
+    frontend_log="$STATE/ship-try-frontend.log"
+    windows_result="$STATE/ship-try-windows.json"
+    windows_log="$STATE/ship-try-windows.log"
+    gate_result="$STATE/ship-try-gate.json"
+    gate_log="$STATE/ship-try-gate.log"
+    rm -f "$frontend_result" "$windows_result" "$gate_result"
+    say "try: running post-install checks (frontend, windows)"
+    frontend_status=0
+    windows_status=0
+    started_checks="$(now_ns)"
+    ( bash "$ROOT/dev/release/channels.sh" quick-checks "$candidate" frontend \
+        --log "$frontend_log" --result "$frontend_result" >"$frontend_log" 2>&1 ) &
+    p_frontend=$!
+    ( bash "$ROOT/dev/release/channels.sh" quick-checks "$candidate" windows \
+        --log "$windows_log" --result "$windows_result" >"$windows_log" 2>&1 ) &
+    p_windows=$!
+    wait "$p_frontend" || frontend_status=$?
+    wait "$p_windows" || windows_status=$?
+    timing_record frontend "$started_checks"
+    timing_record windows "$started_checks"
+    say "try: running the release gate after install"
+    started_gate="$(now_ns)"
+    gate_status=0
+    ( bash "$ROOT/dev/release/channels.sh" quick-gate "$candidate" \
+        --result "$gate_result" >"$gate_log" 2>&1 ) || gate_status=$?
+    timing_record gate "$started_gate"
+    write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" passed "$quick_log" passed \
+        "$frontend_result" "$frontend_log" "$frontend_status" \
+        "$windows_result" "$windows_log" "$windows_status" \
+        "$gate_result" "$gate_log" "$gate_status"
+    if [ "$frontend_status" -eq 0 ] && [ "$windows_status" -eq 0 ] && [ "$gate_status" -eq 0 ]; then
+        say "try: gate passed; frontend and windows checks passed; ${INSTALLED_RELEASE:-the unsealed candidate} remains installed"
         timing_table try
         return 0
     fi
     timing_table try
-    reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
-    [ -n "$reason" ] || reason="release gate failed"
+    [ "$frontend_status" -eq 0 ] || print_result_failures frontend "$frontend_result" "$frontend_log"
+    [ "$windows_status" -eq 0 ] || print_result_failures windows "$windows_result" "$windows_log"
+    [ "$gate_status" -eq 0 ] || print_result_failures verifyRelease "$gate_result" "$gate_log"
     previous="$(previous_sealed_version "$channel" || true)"
     if [ -n "$previous" ]; then
-        printf 'try: gate failed: %s; the unsealed install is kept; restore: bash %s install %s %s\n' \
-            "${reason:0:2000}" "$ROOT/dev/release/release.sh" "$channel" "$previous" >&2
+        printf 'try: failed; the unsealed install is kept; restore: bash %s install %s %s\n' \
+            "$ROOT/dev/release/release.sh" "$channel" "$previous" >&2
     else
-        printf 'try: gate failed: %s; the unsealed install is kept; no sealed %s version is available to restore\n' \
-            "${reason:0:2000}" "$channel" >&2
+        printf 'try: failed; the unsealed install is kept; no sealed %s version is available to restore\n' \
+            "$channel" >&2
     fi
     exit 1
 }

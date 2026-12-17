@@ -1,4 +1,5 @@
 import { callBridge } from '../../core/bridge.js';
+import { decodeCardChange, decodeCardSnapshot } from '../../core/host-payload.js';
 import { CardWriteQueue } from './card-write-queue.js';
 
 /** Browser/native transport adapter. Operation identity and retry decisions belong to CardWriteQueue. */
@@ -41,9 +42,8 @@ const snapshots = new Map();
 
 function parseSnapshot(cardId, raw) {
   try {
-    const value = JSON.parse(raw);
+    const value = decodeCardSnapshot(JSON.parse(raw));
     if (value?.cardId === cardId && typeof value.content === 'string' &&
-        (value.display === undefined || typeof value.display === 'string') &&
         typeof value.path === 'string' && revisionPattern.test(value.scope) &&
         revisionPattern.test(value.revision)) return value;
   } catch { /* An unavailable or damaged answer is not a card version. */ }
@@ -93,15 +93,25 @@ export function fetchCardSnapshot(cardId, {display = false} = {}) {
   return rememberCardSnapshot(value);
 }
 
-/** Host notifications: empty string invalidates all cards; otherwise an object of ID to version. */
+/** Host notifications: empty string invalidates all cards; otherwise an object of ID to change. */
 export function decodeCardChanges(payload) {
   if (payload === '') return {all: true, revisions: new Map()};
   const value = JSON.parse(payload);
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid card changes');
   const revisions = new Map();
-  for (const [id, revision] of Object.entries(value)) {
-    if (typeof revision !== 'string') throw new TypeError('Invalid card revision');
-    revisions.set(id, revision);
+  for (const [id, entry] of Object.entries(value)) {
+    revisions.set(id, decodeCardChange(entry, 'card change ' + id));
   }
   return {all: false, revisions};
+}
+
+/** Short text for a block mark; old records without a source stay unknown. */
+export function cardChangeSourceText(source) {
+  if (!source || typeof source !== 'object') return '在别处改过';
+  const label = typeof source.label === 'string' ? source.label : '';
+  if (source.kind === 'assistant') return label ? '助手改过 · ' + label : '助手改过';
+  if (source.kind === 'device') return (label || '另一台设备') + '改过';
+  if (source.kind === 'import') return '导入改过';
+  if (source.kind === 'self') return '本机改过';
+  return '在别处改过';
 }

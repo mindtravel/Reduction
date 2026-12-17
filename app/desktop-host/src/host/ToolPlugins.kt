@@ -163,6 +163,9 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
 
     fun closeAccounts() { mcp?.closeAccounts() }
     fun localTurn() { mcp?.localTurn() }
+    /** The stop key beside the pet; true when that stopped the assistant. */
+    fun stopDesktop(): Boolean = mcp?.stopDesktop() ?: false
+    fun desktopActing(): Boolean = mcp?.desktopActing() ?: false
 
     fun account(input: JSONObject): JSONObject =
         requireNotNull(mcp) { "此平台暂不支持 MCP 账号" }.account(input)

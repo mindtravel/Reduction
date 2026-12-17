@@ -230,6 +230,100 @@ class SyncExchangeTest {
         assertSame(Record.Deleted, desktop.snapshot().cards[id])
     }
 
+    // The field sets shipped before card-change sources were added. Old peers check them for exact equality.
+    private val oldAcceptFields = setOf("protocol", "peer", "sequence", "ack", "base", "snapshot")
+    private val oldAcceptModelFields = oldAcceptFields + setOf("modelSettings", "modelBase")
+    private val oldFinishFields = setOf("protocol", "peer", "sequence", "snapshot")
+    private val oldFinishModelFields = oldFinishFields + "modelSettings"
+
+    private fun assertOldAcceptFields(packet: JSONObject, models: Boolean = false) =
+        PersonalWire.fields(packet, *(if (models) oldAcceptModelFields else oldAcceptFields).toTypedArray())
+
+    private fun assertOldFinishFields(packet: JSONObject, models: Boolean = false) =
+        PersonalWire.fields(packet, *(if (models) oldFinishModelFields else oldFinishFields).toTypedArray())
+
+    @Test fun exchangeReportsChangedCardsForAttribution() {
+        val desktopCard = CardId.new()
+        val phoneCard = CardId.new()
+        desktop.transaction { put(Card(desktopCard, "desktop card", document = "desktop edit")) }
+        phone.transaction { put(Card(phoneCard, "phone card", document = "phone edit")) }
+        val pending = PersonalExchange(phone).begin(desktop.libraryId, pairing.identity, peer)
+        val accepted = PersonalExchange(desktop).accept(pending.request)
+        assertTrue(phoneCard.value in accepted.cards)
+        assertFalse(desktopCard.value in accepted.cards)
+        val applied = PersonalExchange(phone).finish(pending, accepted.payload) { true }
+        assertTrue(desktopCard.value in applied.cards)
+        assertFalse(phoneCard.value in applied.cards)
+        assertEquals("desktop edit", phone.card(desktopCard)?.document)
+    }
+
+    @Test fun wireFieldsMatchOldPeerExactChecksInBothDirections() {
+        val phoneCard = CardId.new()
+        val desktopCard = CardId.new()
+        phone.transaction { put(Card(phoneCard, "手机卡", document = "from phone")) }
+        desktop.transaction { put(Card(desktopCard, "电脑卡", document = "from desktop")) }
+        val pending = PersonalExchange(phone).begin(desktop.libraryId, pairing.identity, peer)
+        assertEquals(oldAcceptFields, pending.request.keys().asSequence().toSet())
+        assertOldAcceptFields(pending.request)
+        val accepted = PersonalExchange(desktop).accept(pending.request)
+        assertEquals(oldFinishFields, accepted.payload.keys().asSequence().toSet())
+        assertOldFinishFields(accepted.payload)
+        val applied = PersonalExchange(phone).finish(pending, accepted.payload) { true }
+        assertTrue(phoneCard.value in accepted.cards)
+        assertFalse(desktopCard.value in accepted.cards)
+        assertTrue(desktopCard.value in applied.cards)
+        assertFalse(phoneCard.value in applied.cards)
+        val extra = JSONObject(pending.request.toString()).put("device", "old peer rejects extra fields")
+        assertThrows(IllegalArgumentException::class.java) { assertOldAcceptFields(extra) }
+        val oldReplyExtra = JSONObject(accepted.payload.toString()).put("device", "old peer rejects extra fields")
+        assertThrows(IllegalArgumentException::class.java) { assertOldFinishFields(oldReplyExtra) }
+    }
+
+    @Test fun modelSharingWireFieldsMatchOldPeerExactChecksInBothDirections() {
+        val cipher = object : com.mindtravel.reduction.data.storage.library.PersonalModelSettingsCipher {
+            override fun seal(value: String) = java.util.Base64.getEncoder().encodeToString(value.toByteArray(Charsets.UTF_8))
+            override fun open(value: String) = String(java.util.Base64.getDecoder().decode(value), Charsets.UTF_8)
+        }
+        phone.bindModelSettingsCipher(cipher)
+        desktop.bindModelSettingsCipher(cipher)
+        val profile = JSONObject().put("plugin", "deepseek")
+            .put("deepseek", JSONObject().put("baseUrl", "https://example.invalid/v1")
+                .put("model", "model").put("key", "key").put("pluginOptions", JSONObject()))
+        phone.transaction { modelSettings.write("assistant", profile) }
+        val pending = PersonalExchange(phone).begin(desktop.libraryId, pairing.identity, peer)
+        assertEquals(oldAcceptModelFields, pending.request.keys().asSequence().toSet())
+        assertOldAcceptFields(pending.request, models = true)
+        val accepted = PersonalExchange(desktop).accept(pending.request)
+        assertEquals(oldFinishModelFields, accepted.payload.keys().asSequence().toSet())
+        assertOldFinishFields(accepted.payload, models = true)
+        PersonalExchange(phone).finish(pending, accepted.payload) { true }
+    }
+
+    @Test fun conflictCardsAndLocalChangesAreNotAttributedToThePeer() {
+        val conflict = CardId.new()
+        val remote = CardId.new()
+        val local = CardId.new()
+        phone.transaction {
+            put(Card(conflict, "同一张", document = "base"))
+            put(Card(remote, "只改远程", document = "base"))
+        }
+        roundTrip()
+        phone.transaction {
+            put(card(conflict)!!.copy(document = "phone edit"))
+            put(card(remote)!!.copy(document = "phone edit"))
+        }
+        desktop.transaction {
+            put(card(conflict)!!.copy(document = "desktop edit"))
+            put(Card(local, "只在电脑改", document = "local edit"))
+        }
+        val pending = PersonalExchange(phone).begin(desktop.libraryId, pairing.identity, peer)
+        val accepted = PersonalExchange(desktop).accept(pending.request)
+        assertTrue(remote.value in accepted.cards)
+        assertFalse(conflict.value in accepted.cards)
+        assertFalse(local.value in accepted.cards)
+        for (entry in accepted.conflicts) entry.copyId?.let { assertFalse(it in accepted.cards) }
+    }
+
     @Test fun mismatchedIdentityAndStaleReplyCannotChangeTheClientsStore() {
         roundTrip()
         val pending = begin()

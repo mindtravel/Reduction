@@ -1,7 +1,7 @@
 import { createTextField } from '../../components/text-field.js';
 import { CUSTOM_PROFILE, MODEL_PROFILES, modelResolution, pairedApiRoute } from '../../core/settings-defaults.js';
 import { decodeAppInfo } from "../../core/host-payload.js";
-import { callBridge } from '../../core/bridge.js';
+import { callBridge, callBridgeAsync } from '../../core/bridge.js';
 import { clearHistory as clearStoredHistory } from '../chat/history-store.js';
 import { readSettingsForEdit, saveSettings as persistSettings, saveTaskModels, settingsFailure } from './settings-store.js';
 import {createModelConflictView} from './model-settings-conflicts.js';
@@ -11,6 +11,7 @@ import './local-api-settings.js';
 import { persistVoiceService, voiceServiceEdited } from './voice-service-settings.js';
 import { openPromptLibrary, promptLibraryValue } from './prompt-library.js';
 import { registerUpdateBlocker } from '../chat/update-install.js';
+import { invalidateHarnessProbe } from './tool-plugins.js';
 
 const field = id => document.getElementById(id);
 const roleSelectors = {assistant: 'assistantProfile', worker: 'workerPlugin'};
@@ -126,6 +127,13 @@ renderRoleSelectors();
 let openedSettings;
 let savedForm;
 let formState='Closed', formEpoch=0, liveSettings, pollTimer, unconfirmed=false, priorSettingsBack;
+let conflictBusy=false, reportedSettingsBlocked=false;
+function reportSettingsBlocked(){
+  const blocked=formState==='Saving'||conflictBusy;
+  if(blocked===reportedSettingsBlocked)return;
+  reportedSettingsBlocked=blocked;
+  callBridge('settingsGuideBlocked', blocked);
+}
 const clone=value=>JSON.parse(JSON.stringify(value));
 function markSettings(next,message='') {
   formState=next;ui.els.settingsSheet.dataset.modelState=next;
@@ -138,6 +146,7 @@ function markSettings(next,message='') {
     discard.hidden = !['Editing', 'Conflict', 'Unavailable'].includes(next);
     discard.disabled = discard.hidden || conflicts.busy;
   }
+  reportSettingsBlocked();
 }
 function formDirty(){return savedForm!==undefined&&settingsFormSnapshot()!==savedForm;}
 function roleDirty(role){return !!openedSettings&&JSON.stringify(roleModels[role])!==JSON.stringify(openedSettings.roleModels[role]);}
@@ -188,7 +197,8 @@ function rebaseResolvedRole(role,actual) {
 }
 const conflicts=createModelConflictView({
   original:()=>openedSettings,token:()=>formEpoch,draft:role=>clone(roleModels[role]),isDirty:roleDirty,
-  commit:rebaseResolvedRole,scopeChanged:libraryChanged
+  commit:rebaseResolvedRole,scopeChanged:libraryChanged,
+  busyChanged:busy=>{conflictBusy=busy;reportSettingsBlocked();}
 });
 for(const panel of rolePanels){
   const capabilities=document.createElement('p');capabilities.className='model-sync-state';
@@ -376,6 +386,76 @@ let clearTimer = null;
 const directoryList = document.getElementById('agentDirectories');
 
 const desktopFolders = document.documentElement.classList.contains('desktop-client');
+
+const usageElements = {
+  library: 'dataUsageLibrary', history: 'dataUsageHistory', diagnostics: 'dataUsageDiagnostics',
+  work: 'dataUsageWork', exports: 'dataUsageExports', retired: 'dataUsageRetired'
+};
+function formatStorageBytes(value) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  return (bytes / (1024 * 1024 * 1024)).toFixed(1) + ' GB';
+}
+function renderDataUsage(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return;
+  const usage = snapshot.usage || {};
+  for (const [key, id] of Object.entries(usageElements)) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = formatStorageBytes(usage[key]);
+  }
+  const last = document.getElementById('dataUsageLastCleanup');
+  if (last) {
+    const at = Number(snapshot.lastCleanupAt) || 0;
+    last.textContent = at > 0 ? '上次清理：' + new Date(at).toLocaleString('zh-CN', {hour12: false}) : '上次清理：尚未清理';
+  }
+  const note = document.getElementById('dataUsageWorkNote');
+  if (note) {
+    const retained = Array.isArray(snapshot.retainedWork) ? snapshot.retainedWork.length : 0;
+    note.hidden = retained === 0;
+    note.textContent = retained > 0 ? '保留 ' + retained + ' 个未交付或使用中的工作目录' : '';
+  }
+}
+function refreshDataUsage() {
+  if (!desktopFolders) return;
+  callBridgeAsync('dataUsage')
+    .then(raw => { if (typeof raw === 'string' && raw) renderDataUsage(JSON.parse(raw)); })
+    .catch(() => {});
+}
+const cleanupDataButton = document.getElementById('cleanupDataNow');
+if (cleanupDataButton) cleanupDataButton.addEventListener('click', async () => {
+  if (cleanupDataButton.disabled) return;
+  const status = document.getElementById('cleanupDataStatus');
+  cleanupDataButton.disabled = true;
+  if (status) status.textContent = '正在清理…';
+  try {
+    const raw = await callBridgeAsync('cleanupDataNow');
+    if (typeof raw !== 'string') throw new Error('cleanup unavailable');
+    const result = JSON.parse(raw);
+    let moved = 0, deleted = 0, bytes = 0;
+    for (const item of result.actions || []) {
+      moved += item.action === 'moved' ? Number(item.count) || 0 : 0;
+      deleted += item.action === 'deleted' ? Number(item.count) || 0 : 0;
+      bytes += Number(item.bytes) || 0;
+    }
+    const message = moved + deleted === 0 ? '没有需要清理的内容'
+      : result.firstRun ? '已移入待删除 ' + moved + ' 项（' + formatStorageBytes(bytes) + '），30 天后自动删除'
+      : '已处理 ' + (moved + deleted) + ' 项（' + formatStorageBytes(bytes) + '）';
+    if (status) status.textContent = message;
+    ui.toast(message);
+    refreshDataUsage();
+  } catch (_) {
+    if (status) status.textContent = '清理未完成，请稍后重试';
+    ui.toast('清理未完成，请稍后重试');
+  } finally {
+    cleanupDataButton.disabled = false;
+  }
+});
+const openExportsButton = document.getElementById('openExportsFolder');
+if (openExportsButton) openExportsButton.addEventListener('click', () => {
+  if (callBridge('openExportsFolder') !== true) ui.toast('未能打开导出文件夹');
+});
 let choosingFolder = false;
 let directoryRadioSequence = 0;
 
@@ -616,13 +696,48 @@ function populateSettings(actual) {
 export function openSettings() {
   if(formState==='Saving'||conflicts.busy)return;
   if(window.onAndroidBack!==settingsBack){priorSettingsBack=window.onAndroidBack;window.onAndroidBack=settingsBack;}
+  const wasHidden=ui.els.settingsSheet.classList.contains('hidden');
   taskConfig=undefined;
   ++formEpoch;markSettings('Reading','正在读取资料库设置…');
   ui.openSheet(ui.els.settingsSheet,ui.els.settingsBackdrop);
   try {populateSettings(readSettingsForEdit());}
   catch {markSettings('Unavailable','共享配置暂时无法读取，草稿已保留。');renderSharedStatus();}
-  if(desktopFolders)window.dispatchEvent(new Event('reduction-task-harness-changed'));
+  if(desktopFolders&&!wasHidden)window.dispatchEvent(new Event('reduction-task-harness-changed'));
+  refreshDataUsage();
   scheduleStatusRefresh();
+}
+
+function openRoleAt(detail) {
+  document.getElementById('settings-page-tab-0')?.click();
+  const role = detail?.role === 'worker' ? 'worker' : 'assistant';
+  const panel = rolePanels.find(item => item.dataset.modelRole === role) || rolePanels[0];
+  if (!panel) return;
+  panel.open = true;
+  const select = field(roleSelectors[panel.dataset.modelRole]);
+  if (detail?.provider && taskConfig && roleModels) {
+    taskOption(select, panel.dataset.modelRole);
+    const options = [...select.options];
+    const match = options.find(option => option.dataset.task === detail.provider &&
+        option.dataset.model === detail.model)
+      || options.find(option => option.dataset.task === detail.provider);
+    if (match && select.value !== match.value) {
+      select.value = match.value;
+      select.dispatchEvent(new Event('change', {bubbles:true}));
+    }
+  }
+  panel.scrollIntoView({block:'center'});
+  select?.focus({preventScroll:true});
+}
+window.addEventListener('reduction-settings-open-at', event => {
+  const detail = event.detail;
+  if (detail === 'roles' || (detail && typeof detail === 'object' && detail.role)) openRoleAt(detail);
+});
+export function openSettingsAt(target) {
+  if(formState==='Saving'||conflicts.busy)return false;
+  if(ui.els.settingsSheet.classList.contains('hidden'))openSettings();
+  if(ui.els.settingsSheet.classList.contains('hidden'))return false;
+  window.dispatchEvent(new CustomEvent('reduction-settings-open-at',{detail:target ?? 'connect'}));
+  return true;
 }
 
 function refreshAppInfo() {
@@ -722,8 +837,10 @@ async function saveSharedSettings() {
       const saved=await saveTaskModels(taskConfig,taskChanges);
       if(turn!==formEpoch)return;
       taskConfig=saved;
+      invalidateHarnessProbe();
     }catch{
       if(turn!==formEpoch)return;
+      invalidateHarnessProbe();
       markSettings('Conflict','资料库已保存，本机模型未能确认。请重新读取设置后再试。');
       renderSharedStatus();return;
     }
@@ -731,7 +848,8 @@ async function saveSharedSettings() {
   populateSettings(result.settings);ui.updateHint();
   callBridge('setWakeWordEnabled',result.settings.wakeWordEnabled);
   if(result.settings.headsetMicEnabled)callBridge('requestBluetoothPermission');
-  ui.closeSheets();window.dispatchEvent(new Event('workspace-bindings-saved'));
+  ui.closeSheets();
+  window.dispatchEvent(new Event('workspace-bindings-saved'));
   ui.toast(taskEdited?'设置已保存，已确认本机模型。':'设置已保存到资料库，同步状态以对端确认为准。');
 }
 

@@ -66,6 +66,7 @@ class DiagnosticLog private constructor(
     private val incomplete = linkedSetOf<String>()
     private val warnings = linkedMapOf<String, JSONObject>()
     private val segments = mutableMapOf<String, File>()
+    private val segmentTouched = mutableMapOf<String, Long>()
     private val predecessors = mutableMapOf<String, String?>()
     private var sequence = 0L
     private var deviceId = "unavailable"
@@ -237,6 +238,7 @@ class DiagnosticLog private constructor(
                     channel.force(true)
                 }
             }
+            segmentTouched[traceId] = System.currentTimeMillis()
             if (indexLoaded) {
                 indexEvent(row, data)
                 indexPositions.put(target.relativeTo(storageDirectory).invariantSeparatorsPath, target.length())
@@ -244,7 +246,7 @@ class DiagnosticLog private constructor(
             }
             row
         } catch (error: Exception) {
-            failed(traceId.takeIf { it.matches(ID) }, "event_write_failed", error); segments.remove(traceId); null
+            failed(traceId.takeIf { it.matches(ID) }, "event_write_failed", error); segments.remove(traceId); segmentTouched.remove(traceId); null
         } finally { identityLock?.release(); identityChannel?.close() }
     }
 
@@ -508,6 +510,17 @@ class DiagnosticLog private constructor(
         }
         return JSONObject().put("sha256", hash).put("bytes", bytes.size).put("traceId", traceId)
     }
+    /**
+     * Traces this process appended to recently; maintenance never moves their directories. The
+     * segment map itself keeps completed traces for the life of the process, so plain keys would
+     * protect every trace forever and cleanup would never run.
+     */
+    fun activeTraceIds(): Set<String> = synchronized(lock) {
+        val cutoff = System.currentTimeMillis() - ACTIVE_TRACE_MILLIS
+        segmentTouched.entries.removeAll { it.value < cutoff }
+        segmentTouched.keys.toSet()
+    }
+
     fun status(): JSONObject = synchronized(lock) {
         space()
         JSONObject().put("schemaVersion", VERSION).put("directory", directory.absolutePath).put("storageDirectory", storageDirectory.absolutePath)
@@ -663,6 +676,7 @@ class DiagnosticLog private constructor(
             catch (_: java.nio.file.FileAlreadyExistsException) { continue }
             predecessors[traceId] = previous?.nameWithoutExtension
             segments[traceId] = target
+            segmentTouched[traceId] = System.currentTimeMillis()
             return target
         }
     }
@@ -765,6 +779,8 @@ class DiagnosticLog private constructor(
     }
     companion object {
         const val VERSION = 2
+        /** A trace untouched for this long is no longer being appended to by this process. */
+        private const val ACTIVE_TRACE_MILLIS = 15L * 60L * 1000L
         const val LEGACY_VERSION = 1
         private val ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,159}")
         private val INDEX_FIELDS=setOf("conversationId","originMessageId","submissionId","captureId","ticket","executionCallId","requestId","transportRequestId","deliveryId")

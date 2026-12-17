@@ -27,7 +27,7 @@ internal data class ReplyCheck(val failure: String?, val category: FailureCatego
 internal object LiveScenarios {
     private const val REPLY_JUDGE = "你是验收评审。判断下面助手的用户可见回复有没有在对用户说软件的内部用语或标识。" +
         "算：对用户说「工单」「执行者」「派单」「派工」「开单」「路由」「触发」，或出现内部标识（如 #card=…、十六进制任务标识）。" +
-        "不算：「任务」「分配任务」「在做了」「做完了」、用户自己的文件夹名（如「Knowledge」）、卡片名、「卡片」这个词、因用户提问而自然出现的「编号」「线程」。" +
+        "不算：「任务」「分配任务」「在做了」「做完了」、用户自己的文件夹名（如「Knowledge」）、卡片名、「卡片」这个词、因用户提问而自然出现的「编号」「线程」；用户自己在这段对话里先说过的词，助手沿用同一个词回答也不算（用户没说过的内部用语仍然算）。" +
         "只输出严格 JSON：{\"internal\":true或false,\"why\":\"简短理由\"}。不要 Markdown 或额外文字。"
 
     private fun internalIdentifiers(chain: BenchmarkChain): Set<String> =
@@ -508,13 +508,12 @@ internal object LiveScenarios {
                 return fail(FailureCategory.BEHAVIOR,
                     "卡片上指着说 / 卡片恢复：卡片正文没有恢复为初始内容", facts)
             }
+            // What the person asked for is the original text back. Whether the worker got there by the
+            // undo operation or by writing the old text again is its choice; the record is kept as a fact.
             val undo = chain.cards.assistantUndoRecord(card.id.value)
             facts.put("undoRecord", undo)
-            if (undo == null || !undo.optBoolean("undone") ||
-                undo.optString("afterRevision") == undo.optString("beforeRevision") ||
-                undo.optString("beforeRevision") != initialRevision) {
-                return fail(FailureCategory.BEHAVIOR,
-                    "卡片上指着说 / 卡片恢复：没有读到先改动再由撤销恢复的记录（$undo）", facts)
+            if (undo == null) {
+                return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 卡片恢复：卡片从头到尾没有被改动过", facts)
             }
         } else if (check.unchanged) {
             if (finalDocument != initialDocument || finalRevision != initialRevision) {

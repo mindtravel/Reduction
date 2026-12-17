@@ -10,12 +10,20 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 /** The one personal database file name every host opens; stored identifiers depend on it. */
 const val PERSONAL_LIBRARY_FILE = "personal.sqlite3"
 
+/**
+ * Old personal-data files whose presence forbids creating an empty library. Automatic cleanup in
+ * the desktop host must never move them: see DataDirectoryManifest's protected entries.
+ */
+val LEGACY_PERSONAL_MARKERS = listOf(
+    "cards", "memos.json", "chat_history.json", "chat_history.json.cleared", "appearance.json", "backup-before-personal",
+)
+
 /** Open only the current database. Older files are evidence for an explicit offline conversion. */
 fun openPersonalLibrary(directory: File, openConnection: () -> LedgerConnection): PersonalStore {
     val database = File(directory, PERSONAL_LIBRARY_FILE).toPath()
     require(!Files.isSymbolicLink(database)) { "个人库路径不能是符号链接" }
     val existing = Files.exists(database, NOFOLLOW_LINKS) && Files.isRegularFile(database, NOFOLLOW_LINKS) && Files.size(database) > 0
-    val old = listOf("cards", "memos.json", "chat_history.json", "chat_history.json.cleared", "appearance.json", "backup-before-personal")
+    val old = LEGACY_PERSONAL_MARKERS
         .filter { Files.exists(File(directory, it).toPath(), NOFOLLOW_LINKS) }
     check(existing || old.isEmpty()) { "发现旧个人资料，须先离线转换；未创建空库：" + old.joinToString("、") }
     val store = PersonalStore(openConnection())

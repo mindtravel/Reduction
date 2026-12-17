@@ -9,6 +9,8 @@ bash dev/release/release.sh quick --desktop-only
 
 它仍然先冻结源码，然后按改动选择要跑的道（desktop、android、windows-package、frontend、models），并行执行，最后合成一个**快速候选**。这个候选能装在本机试用，但它的回执明确写着 `"gate": {"outcome": "not-run"}`，并列出这次真正跑了哪些道。`prepare` 会拒绝它，并提示改用 `ship`。要发到 Beta/Stable，仍然运行完整门禁的 `ship`，它产生的是**封存候选**。
 
+`release.sh try` 构建快速候选时传入 `--defer-checks`：只编译桌面分发、生成页面资源并打出 Windows 安装包，不在安装前跑 `frontend` 道（快速界面与安装包 HTTP）和 Windows 真机检查；候选记录保留 `webAssets` 和 `checks`（三组均为 `not-run`），装好本机后才用 `channels.sh quick-checks` 和 `quick-gate` 在冻结源码与已打包 ZIP 上补跑，并把每组结果和日志写回候选记录与 `beta/try.json`。封存路径（`internal`/`ship`）不读取这些试装结论，缺证据或试装失败时照旧重新运行全部检查，不会放行。
+
 两种候选永远不混用：
 
 | | 快速候选（quick） | 封存候选（internal / ship） |

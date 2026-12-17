@@ -46,6 +46,7 @@ try {
         return json({ok: true, id: body.id, ...local[body.id]});
       }
       if (['/chief/questions', '/chief/topics', '/chief/directory'].includes(url.pathname)) return json([]);
+      if (url.pathname === '/chief/tool-plugins' && init?.method === 'POST') return json({plugins: []});
       if (url.pathname === '/task-harness' && init?.method === 'POST') {
         const body = JSON.parse(init.body);
         if (Object.keys(body).length === 0) return json({kind: 'superagent', active: 'superagent',

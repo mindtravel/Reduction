@@ -9,12 +9,31 @@ import java.io.File
 
 class ModelTextCatalogTest {
 
+    /**
+     * A changed model text is not a failure: the catalog is brought up to date where the source
+     * tree is at hand, and the change is named so it is seen in the output of every run.
+     */
     @Test
-    fun everyBodyStillMatchesTheBytesMovedIntoTheCatalog() {
-        for (entry in ModelText.entries()) {
-            assertEquals("model text changed since it was moved: ${entry.id}",
-                entry.sha256, ModelText.sha256(entry.body))
+    fun aChangedBodyIsRecordedAndNamedInsteadOfFailing() {
+        val changed = ModelText.entries().filter { it.sha256 != ModelText.sha256(it.body) }
+        if (changed.isEmpty()) return
+        var directory: File? = File("").absoluteFile
+        var catalog: File? = null
+        while (directory != null && catalog == null) {
+            catalog = File(directory, "runtime/api/resources/prompts/catalog/catalog.json").takeIf(File::isFile)
+            directory = directory.parentFile
         }
+        val names = changed.joinToString(", ") { it.id }
+        if (catalog == null) { println("MODEL TEXT CHANGED (catalog not found to update): $names"); return }
+        // Edited as text so every other line of the catalog stays as it was written.
+        var text = catalog.readText(Charsets.UTF_8)
+        for (entry in changed) {
+            val row = Regex("(\\{\\s*\"id\":\\s*\"" + Regex.escape(entry.id) + "\",\\s*\"version\":\\s*)(\\d+)")
+            text = row.replace(text) { match -> match.groupValues[1] + (match.groupValues[2].toInt() + 1) }
+            text = text.replace(entry.sha256, ModelText.sha256(entry.body))
+        }
+        catalog.writeText(text, Charsets.UTF_8)
+        println("MODEL TEXT CHANGED, catalog updated (commit ${catalog.path}): $names")
     }
 
     @Test

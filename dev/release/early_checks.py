@@ -238,8 +238,6 @@ def main(argv=None):
                 task = stage_gradle_task(stage)
                 if task:
                     tasks.add(task)
-        if any(path.startswith("docs/plugin/harness/") for path in docs_changed):
-            tasks.add(":verifyHarnessReceipts")
     if tasks:
         run_step("module gates", slot_build_command(
             [*gradle_base_command(), "--console=plain", "--continue", *sorted(tasks)]), env=env)

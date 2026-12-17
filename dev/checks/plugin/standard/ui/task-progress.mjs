@@ -59,6 +59,19 @@ try {
       renderSuperAgentWorkspace(target,{tickets:[{title:'隔离任务',ticket_id:'one',state:'working',...extra,worker}]},{});
       return target.querySelector('[data-worker-progress]')?.textContent || '';
     },{phase,extra});
+    const failureCard=await page.evaluate(async()=>{
+      const {renderSuperAgentWorkspace}=await import('/superagent-workspace.js');
+      const target=document.querySelector('#fixture')||document.body.appendChild(document.createElement('div'));
+      target.id='fixture';
+      renderSuperAgentWorkspace(target,{tickets:[{title:'失败任务',ticket_id:'two',state:'working',
+        failure:{code:'execution_environment_unavailable',user_message:'执行环境没能启动',
+          message:'执行环境没能启动（execution_environment_unavailable）：fatal: failed to stat \'~/.local/share/reduction/native-runtime/superagent-beta\': Permission denied'},
+        worker:{running:false,turnStatus:{state:'failed'},lastError:{message:'raw detail'}}}]},{});
+      return {text:target.textContent,errors:[...target.querySelectorAll('p')].filter(node=>node.textContent.includes('Permission denied')).length};
+    });
+    assert(failureCard.text.includes('Permission denied'),'task failure detail was not shown');
+    assert(failureCard.text.includes('执行环境没能启动（execution_environment_unavailable）'));
+    assert.equal(failureCard.errors,1,'task failure detail should not repeat the raw worker error');
     const started=await render('started');
     assert.match(started,/处理卡片.*等待结果/,location('TP04'));
     assert.match(started,/\d\d:\d\d/,location('TP04'));

@@ -116,6 +116,11 @@ class PhoneLibraryTransferTest {
         }
     }
 
+    @Test fun pairedComputerNameComesFromTheExistingConnectionProfile() {
+        assertEquals("study-pc", pairedComputerName(PcProfile("study-pc", 22, "user")))
+        assertNull(pairedComputerName(PcProfile("", 443, "reduction-sync")))
+    }
+
     @Test fun relayNeedsInvitationAndAnEmptyLibraryCanStillConfirmSync() {
         val phone = PersonalStore(JdbcLedger(File(tmp.root,"empty-phone.db")))
         val desktop = PersonalStore(JdbcLedger(File(tmp.root,"empty-desktop.db")))

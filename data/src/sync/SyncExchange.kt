@@ -18,10 +18,12 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
     ) {
         override fun toString() = "Pending(personal exchange; credentials redacted)"
     }
-    data class Result(val payload: JSONObject, val changed: Boolean, val conflicts: List<PersonalConflict>) {
+    data class Result(val payload: JSONObject, val changed: Boolean, val conflicts: List<PersonalConflict>,
+                      val cards: List<String> = emptyList()) {
         override fun toString() = "Result(changed=$changed; payload redacted)"
     }
-    data class Applied(val changed: Boolean, val more: Boolean, val conflicts: List<PersonalConflict>)
+    data class Applied(val changed: Boolean, val more: Boolean, val conflicts: List<PersonalConflict>,
+                       val cards: List<String> = emptyList())
 
     fun begin(desktop: LibraryId, pinnedDesktop: String, phone: String): Pending = store.transaction {
         require(pinnedDesktop.isNotBlank())
@@ -81,6 +83,7 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
                 setMeta("sync.lastPhone", PersonalBaseline.from(incoming).encode().toString())
                 merged
             }
+            val changedCards = cardsFromPeer(current, result)
             val resultModels = if (currentModels == null || sequence == previous) currentModels else {
                 val modelBase = if (previous > ack)
                     ModelSettingsSync.baseline(meta(ModelSettingsSync.LAST_PHONE)?.let(::JSONObject) ?: JSONObject())
@@ -94,7 +97,8 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
                 .put("sequence", sequence).put("snapshot", PersonalWire.encodeCatalog(result))
             resultModels?.let { payload.put("modelSettings", it.encode()) }
             Result(payload, current != result || currentModels != resultModels,
-                result.conflicts.filterKeys { it !in current.conflicts }.values.toList())
+                result.conflicts.filterKeys { it !in current.conflicts }.values.toList(),
+                changedCards)
         }
     }
 
@@ -119,6 +123,7 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
             val merged = if (current == pending.sent) remote else
                 PersonalMerge.mergeCatalog(PersonalBaseline.from(pending.sent), current, remote, otherIsPromptAuthority = true)
             replaceCatalog(merged)
+            val changedCards = cardsFromPeer(current, merged)
             val currentModels = modelSettings.forSync()
             require((pending.models != null) == (currentModels != null)) { "模型配置同步状态已变化" }
             val mergedModels = if (currentModels == null) null else
@@ -132,7 +137,18 @@ class PersonalExchange internal constructor(private val store: PersonalStore) {
             setMeta("sync.baseline", PersonalBaseline.from(remote).encode().toString())
             require(stillPaired()) { "提交时配对电脑已变化" }
             Applied(current != merged || currentModels != mergedModels, merged != remote || mergedModels != remoteModels,
-                merged.conflicts.filterKeys { it !in current.conflicts }.values.toList())
+                merged.conflicts.filterKeys { it !in current.conflicts }.values.toList(),
+                changedCards)
         }
+    }
+
+    /** Cards whose new content actually came from the peer; conflict artifacts stay unattributed. */
+    private fun cardsFromPeer(before: PersonalSnapshot, after: PersonalSnapshot): List<String> {
+        val conflictCards = after.conflicts.values
+            .flatMap { listOfNotNull(it.entityId, it.copyId) }.toSet()
+        return (before.cards.keys + after.cards.keys)
+            .filter { before.cards[it] != after.cards[it] }
+            .map { it.value }
+            .filterNot { it in conflictCards }
     }
 }

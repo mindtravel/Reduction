@@ -93,7 +93,7 @@ fun workspaceToolFactory(
     val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root,
         fileScope = policy::requireFile) }
     val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check, PromptPack,
-        replyKey = { context.binding.replyKey() })
+        replyKey = { context.binding.replyKey() }, taskTitle = { context.binding.task?.title })
     val originals = TaskOriginals(objects, state)
     val selection = binding.materials.snapshot()
     val record = binding.workRecord
@@ -168,7 +168,10 @@ fun workspaceToolFactory(
             discoveryEnabled = { allowed("alphaxiv_discover") },
             organizeEnabled = { binding.grants().personal && binding.grants().permitsTool("organize_cards") },
             memoTool = memoTool,
-            memoEnabled = { binding.grants().permitsTool("todo") })
+            memoEnabled = { binding.grants().permitsTool("todo") },
+            settingsGuide = if (binding.main) binding.openSettings?.let { open ->
+                com.mindtravel.reduction.app.desktopsuperagent.host.SettingsGuideTool(open)
+            } else null)
     ) { current -> registerBusiness(current, context.signal, context.binding.task) }
 }
 

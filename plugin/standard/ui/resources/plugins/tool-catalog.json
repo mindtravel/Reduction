@@ -60,7 +60,7 @@
     "description": "操作 Windows 桌面上的程序和窗口：查看窗口和控件、点击、输入、移动窗口并核对结果。",
     "setupUrl": "https://github.com/trycua/cua",
     "exclusiveGroup": "computer-use",
-    "usage": "使用须知：\n- 工具结果末尾的 JSON 是结构化结果，包含窗口位置、窗口标题、控件树和窗口顺序（windows 里 z_index 越大越靠前）。\n- 知道接下来几步时，用 run_steps 一次交出多步并带 observe，一次拿回变化，不要每步单独调用再单独读；需要循环或判断的流程用 run_script 写成一段程序一次跑完。两者都带上目标 pid。不熟悉写法先读 get_guide。\n- 控件树为空（自绘界面）时，用 parse_visual_regions 从截图识别文字和图标的位置再操作，不要估坐标；截图只要能看清，尺寸不必开大。\n- 目标窗口不在最前时用 bring_to_front 切到最前，不要用命令行或脚本去抢窗口焦点。用 list_windows 查看窗口顺序；出现弹窗或同名窗口、无法确认目标时停下说明。\n- 一批动作结束后用 get_window_state 或 verify_state 核对结果；工具报错时按报错内容处理。\n- 移动窗口用 set_window_frame；尽量用真实鼠标点击、拖拽选中并输入，需要时移动指针；不直接改文件。",
+    "usage": "使用须知：\n- 先想完整件事，尽量一次调用做完：固定的一串动作用 run_steps（带 observe），要循环或判断的用 run_script；还没出现的界面也能写进同一批，按 role 和 name 指目标。写法见 get_guide（batching）。\n- 一批做完再看一次结果，不用每步都读。\n- 读不到控件的窗口（elements=0，如微信）以截图为准，用 parse_visual_regions 找位置，不估坐标，不看「no change」。\n- 默认后台操作，不抢用户的鼠标和窗口；工具说目标不接受后台输入时，才对那一步改用前台。\n- 认不准目标窗口或出现弹窗时停下说明。",
     "tools": [
       "list_windows",
       "get_window_state",
@@ -158,28 +158,28 @@
         "risk": "mutate",
         "idempotent": false,
         "method": "click",
-        "description": "用真实鼠标点击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
+        "description": "点击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
         "mayCommit": true
       },
       "double_click": {
         "risk": "mutate",
         "idempotent": false,
         "method": "double_click",
-        "description": "用真实鼠标双击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
+        "description": "双击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
         "mayCommit": true
       },
       "right_click": {
         "risk": "mutate",
         "idempotent": false,
         "method": "right_click",
-        "description": "用真实鼠标右键点击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
+        "description": "右键点击窗口里的控件或位置。动作后用 get_window_state 读回内容和位置并核对。",
         "mayCommit": true
       },
       "drag": {
         "risk": "mutate",
         "idempotent": false,
         "method": "drag",
-        "description": "用真实鼠标按住拖动选中或移动。动作后用 get_window_state 读回内容和位置并核对。",
+        "description": "按住拖动选中或移动。动作后用 get_window_state 读回内容和位置并核对。",
         "mayCommit": true
       },
       "type_text": {
@@ -220,7 +220,7 @@
         "risk": "mutate",
         "idempotent": true,
         "method": "move_cursor",
-        "description": "把真实鼠标指针移到指定位置；需要真实鼠标定位时使用。"
+        "description": "移动屏幕上显示的代理指针，让用户看到正在操作哪里；它只是标记，不是用户的鼠标指针。"
       },
       "run_steps": {
         "risk": "mutate",
@@ -240,7 +240,7 @@
         "risk": "mutate",
         "idempotent": true,
         "method": "bring_to_front",
-        "description": "把指定窗口切到最前。目标窗口不在最前时先用它。"
+        "description": "把指定窗口切到最前；会打断用户正在做的事，只在目标不接受后台操作时用。"
       },
       "parse_visual_regions": {
         "risk": "read",
@@ -564,6 +564,8 @@
       ],
       "defaults": {},
       "consentScope": "pid",
+      "yieldsToUser": true,
+      "timeouts": {"run_steps": 180, "run_script": 180},
       "includeStructured": true,
       "launch": {
         "type": "stdio",

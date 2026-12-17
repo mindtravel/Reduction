@@ -712,6 +712,36 @@ partial class Pet {
     }
   }
 
+  [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] static extern IntPtr StopKeyStyle(IntPtr window, int index);
+  [DllImport("user32.dll", EntryPoint="SetWindowLongPtrW")] static extern IntPtr StopKeyStyle(IntPtr window, int index, IntPtr value);
+  Window stopKey;
+  /// The brake beside the pet. The assistant never takes the mouse, so this is how the person stops it.
+  void ShowStopKey(bool acting) {
+    if (!acting) { if (stopKey != null && stopKey.IsVisible) stopKey.Hide(); return; }
+    if (stopKey == null) {
+      Button key = new Button {
+        Content = "\u25A0 \u505C\u6B62", FontSize = 14, FontWeight = FontWeights.SemiBold, Padding = new Thickness(14, 6, 14, 6),
+        Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(0xD9, 0x30, 0x25)),
+        BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Focusable = false, ToolTip = "\u505C\u6B62\u7535\u8111\u64CD\u4F5C"
+      };
+      key.Click += delegate {
+        stopKey.Hide();
+        Ask("/stop-desktop", "POST", delegate(Dictionary<string, object> response) { }, "{}");
+      };
+      stopKey = new Window {
+        WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowInTaskbar = false,
+        Topmost = true, ShowActivated = false, Focusable = false, ResizeMode = ResizeMode.NoResize,
+        SizeToContent = SizeToContent.WidthAndHeight, Content = key, Title = "Reduction Stop", Owner = window
+      };
+      // Pressing it must not take the keyboard away from what the person is working in.
+      stopKey.SourceInitialized += delegate {
+        IntPtr handle = new WindowInteropHelper(stopKey).Handle;
+        StopKeyStyle(handle, -20, new IntPtr(StopKeyStyle(handle, -20).ToInt64() | 0x08000000L | 0x80L));
+      };
+    }
+    stopKey.Left = window.Left + window.Width / 2 + 70; stopKey.Top = window.Top + window.Height - 64;
+    if (!stopKey.IsVisible) stopKey.Show();
+  }
   static MenuItem Add(ContextMenu menu, string text, Action act) {
     MenuItem item = new MenuItem(); item.Header = text; item.Click += delegate { act(); }; menu.Items.Add(item); return item;
   }
@@ -818,6 +848,8 @@ partial class Pet {
     }
     hasPetState = true;
     state = (string)now["state"];
+    object acting; now.TryGetValue("acting", out acting);
+    ShowStopKey(acting is bool && (bool)acting);
     if (state == "listening" || state == "thinking" || state == "speaking") OpenPet();
     long id = Convert.ToInt64(now["lineId"]);
     if (lineId < 0) lineId = id;                                   // nothing old is repeated when the pet starts

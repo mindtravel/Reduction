@@ -356,6 +356,7 @@ internal class DesktopSuperAgent(
         lateinit var host: DesktopSuperAgentWorkspaceHost
         host = DesktopSuperAgentWorkspaceHost(
             binding = binding,
+            openSettings = tools.openSettings,
             summaryCards = CardRepositorySummaryCards(cards),
             authority = WorkspaceHostAuthority(
                 settings = ::settings,
