@@ -180,7 +180,8 @@ class DesktopMcpTest {
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
                         approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null, yieldsToUser: Boolean = false, timeouts: JSONObject? = null,
-                        richParams: JSONObject? = null, observeAfter: JSONObject? = null): FakeMcp {
+                        richParams: JSONObject? = null, observeAfter: JSONObject? = null,
+                        direct: JSONObject? = null, straight: ((List<String>) -> JSONObject?)? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -298,9 +299,10 @@ if (process.argv.includes('--session')) session(); else oneShot();
                     if (cleanupTool != null) put("cleanupTool", cleanupTool)
                     if (yieldsToUser) put("yieldsToUser", true)
                     if (observeAfter != null) put("observeAfter", observeAfter)
+                    if (direct != null) put("direct", direct)
                     if (timeouts != null) put("timeouts", timeouts)
                 })
-        val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft,
+        val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft, direct = straight,
             approval = approval, approvalTimeoutMillis = approvalTimeoutMillis,
             queryTimeoutMillis = queryTimeoutMillis, closeTimeoutMillis = closeTimeoutMillis)
         desktop.configure(listOf(plugin))
@@ -425,6 +427,64 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertTrue("and is asked to observe", fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments").getBoolean("quiet"))
         val read = tools.getValue("read_note").execute("""{"note":"one"}""")
         assertFalse("a read is not followed by another read", read.contains(DesktopMcp.OBSERVED_AFTER))
+        mcp.closeTask(signal)
+    }
+
+    @Test fun inputThatWouldTakeThePersonsKeysGoesStraightToTheWindowFirst() {
+        val rule = JSONObject().put("when", JSONObject().put("mode", "front")).put("window", "note")
+            .put("methods", JSONObject().put("write_note", JSONObject().put("action", "text")
+                .put("pass", JSONArray().put("words")).put("placed", JSONArray().put("x")).put("unless", JSONArray().put("element"))))
+            .put("frame", JSONObject().put("window", "note").put("scale", "shrunk").put("bounds", "sat"))
+            .put("batch", JSONObject().put("method", "bare_tool").put("steps", "steps").put("tool", "tool").put("arguments", "args").put("delay", "wait"))
+        val sent = mutableListOf<List<String>>()
+        var changed = 0.5
+        var reachable = true
+        val fake = fakeMcp(yieldsToUser = true, direct = rule, observeAfter = JSONObject().put("method", "read_note")
+            .put("require", JSONArray().put("note")).put("carry", JSONArray().put("note")).put("unless", JSONArray().put("steps")),
+            straight = { arguments -> sent += arguments; if (reachable) JSONObject().put("delivered", true).put("changed", changed) else null },
+            approval = { _, callback -> callback(McpApproval.ALLOW_TASK) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        fun queries() = fake.log().filter { it.optString("kind") == "query" }.map { it.optString("method") }
+        fun text(value: String) = java.util.Base64.getEncoder().encodeToString(value.toByteArray())
+
+        val plain = tools.getValue("write_note").execute("""{"note":"7","words":"你好"}""")
+        assertTrue("a call that does not ask for the person's keys goes to the service", plain.startsWith("done:write_note") && sent.isEmpty())
+
+        val straight = tools.getValue("write_note").execute("""{"note":"7","words":"你好","mode":"front"}""")
+        assertTrue(straight, straight.startsWith(DesktopMcp.SENT_STRAIGHT) && straight.contains("done:read_note"))
+        assertEquals(listOf("--deliver", "text", "--window", text("7"), "--words", text("你好")), sent.single())
+        assertEquals("the service only showed the window afterwards", listOf("write_note", "read_note", "read_note"), queries())
+
+        assertTrue("a kind of target the window cannot be handed stays with the service",
+            tools.getValue("write_note").execute("""{"note":"7","words":"x","mode":"front","element":"e1"}""").startsWith("done:write_note"))
+        assertEquals(1, sent.size)
+
+        changed = 0.0
+        val unchanged = tools.getValue("write_note").execute("""{"note":"7","words":"再来","mode":"front"}""")
+        assertTrue(unchanged, unchanged.startsWith(DesktopMcp.SENT_STRAIGHT + DesktopMcp.STRAIGHT_UNCHANGED))
+        assertEquals(2, sent.size)
+        val again = tools.getValue("write_note").execute("""{"note":"7","words":"再来","mode":"front"}""")
+        assertTrue("asked again after nothing changed, the service does it its way", again.startsWith("done:write_note"))
+        assertEquals("and the window is not sent the same thing twice", 2, sent.size)
+
+        changed = 0.3
+        val batch = tools.getValue("bare_tool").execute(
+            """{"note":"7","mode":"front","wait":0,"steps":[{"tool":"write_note","args":{"words":"a"}},{"tool":"write_note","args":{"words":"b"}}]}""")
+        assertTrue(batch, batch.startsWith(DesktopMcp.SENT_STRAIGHT) && batch.contains("done:read_note"))
+        assertEquals(listOf(text("a"), text("b")), sent.takeLast(2).map { it.last() })
+        val mixed = tools.getValue("bare_tool").execute(
+            """{"note":"7","mode":"front","steps":[{"tool":"write_note","args":{"words":"a"}},{"tool":"other","args":{}}]}""")
+        assertTrue("a batch with a step the window cannot be handed stays whole with the service", mixed.startsWith("done:bare_tool"))
+        assertEquals(4, sent.size)
+
+        val unplaced = tools.getValue("write_note").execute("""{"note":"9","words":"x","x":40,"mode":"front"}""")
+        assertTrue("a place in a picture the service never described stays with the service", unplaced.startsWith("done:write_note"))
+        assertEquals(4, sent.size)
+
+        reachable = false
+        assertTrue("without the helper the service does it", tools.getValue("write_note").execute("""{"note":"7","words":"x","mode":"front"}""").startsWith("done:write_note"))
         mcp.closeTask(signal)
     }
 

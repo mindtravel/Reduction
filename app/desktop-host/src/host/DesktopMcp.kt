@@ -55,6 +55,7 @@ internal class DesktopMcp(
     private val approvalTimeoutMillis: Long = 300_000L,
     private val queryTimeoutMillis: Long = 45_000L,
     private val closeTimeoutMillis: Long = 5_000L,
+    private val direct: ((List<String>) -> JSONObject?)? = null,
     private val runScript: ((List<String>, File, Map<String, String>) -> Pair<Int, String>)? = null,
 ) {
     private var catalog: List<JSONObject> = emptyList()
@@ -578,8 +579,9 @@ internal class DesktopMcp(
                 }
                 if (takenOver) throw ToolProblem("denied", TAKEN_OVER)
                 actedNs.set(System.nanoTime()); acting.incrementAndGet()
+                var straight = false
                 val reply = try {
-                    (query ?: ::readQuery)(server, method, input, signal)
+                    directly(server, method, input)?.also { straight = true } ?: (query ?: ::readQuery)(server, method, input, signal)
                 } catch (error: Exception) {
                     // The stop key closes the connection under a running batch; say why it ended.
                     if (takenOver) throw ToolProblem("denied", TAKEN_OVER)
@@ -588,10 +590,11 @@ internal class DesktopMcp(
                     acting.decrementAndGet(); actedNs.set(System.nanoTime())
                 }
                 active()
-                val after = observedAfter(server, input, signal) ?: return deliver(reply)
+                val after = observedAfter(server, input, signal, always = straight) ?: return deliver(reply)
                 return deliver(McpReply(reply.text + "\n\n" + OBSERVED_AFTER + "\n" + after.text, reply.pictures + after.pictures))
             }
             private fun deliver(reply: McpReply): ToolExecution {
+                rememberShown(server, reply.text)
                 val pictures = reply.pictures
                 require(pictures.size == ChatImage.listFromJson(JSONArray(pictures.map {
                     JSONObject().put("name", it.name).put("mediaType", it.mediaType).put("base64", it.base64) }).toString()).size) { "工具图片不完整或超限，请分批重试" }
@@ -604,10 +607,80 @@ internal class DesktopMcp(
      * rides on the action's own result, so the model does not spend a second call to look. Skipped when
      * the call observes by itself (`own` fills that in per tool), when the target is not named, or when the read fails.
      */
-    private fun observedAfter(server: String, input: JSONObject, signal: CancelSignal): McpReply? {
+    /**
+     * Input a service would take the person's keyboard and pointer for is first handed straight to the
+     * window. Each action is sent once. When the window's picture did not change, the same request made
+     * again goes to the service as asked.
+     */
+    private val sentStraight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val shownAt = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
+    /** Remembers, from what the service last said about a window, where its picture sat and how much it was shrunk. */
+    private fun rememberShown(server: String, text: String) {
+        val frame = server(server)?.optJSONObject("direct")?.optJSONObject("frame") ?: return
+        fun number(name: String, within: String = text) =
+            Regex("\"" + Regex.escape(name) + "\"\\s*:\\s*(-?[0-9.]+)").find(within)?.groupValues?.get(1)
+        val window = number(frame.optString("window")) ?: return
+        val scale = number(frame.optString("scale")) ?: return
+        val bounds = Regex("\"" + Regex.escape(frame.optString("bounds")) + "\"\\s*:\\s*\\{[^}]*\\}").find(text)?.value ?: return
+        shownAt["$server/$window"] = listOf("scale" to scale, "left" to (number("x", bounds) ?: return), "top" to (number("y", bounds) ?: return))
+    }
+    private fun directly(server: String, method: String, input: JSONObject): McpReply? {
+        val rule = server(server)?.optJSONObject("direct") ?: return null
+        val asked = rule.optJSONObject("when") ?: return null
+        if (asked.keySet().any { input.opt(it)?.toString() != asked.get(it).toString() }) return null
+        val window = input.opt(rule.optString("window"))?.toString() ?: return null
+        val actions = rule.optJSONObject("methods") ?: return null
+        fun names(from: JSONObject, key: String) = from.optJSONArray(key)?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
+        fun call(method: String, given: JSONObject): List<String>? {
+            val action = actions.optJSONObject(method) ?: return null
+            if (names(action, "unless").any(given::has)) return null
+            // A place in the picture means nothing without knowing where the picture sat and how much it was shrunk.
+            val place = names(action, "placed").filter(given::has)
+            val shown = if (place.isEmpty()) emptyList() else shownAt["$server/$window"] ?: return null
+            val encoder = java.util.Base64.getEncoder()
+            fun value(text: String) = encoder.encodeToString(text.toByteArray(Charsets.UTF_8))
+            return listOf("--deliver", action.getString("action"), "--window", value(window)) +
+                (names(action, "pass") + place).filter(given::has).flatMap { listOf("--$it", value(given.get(it).toString())) } +
+                shown.flatMap { (name, number) -> listOf("--$name", value(number)) }
+        }
+        val batch = rule.optJSONObject("batch")?.takeIf { it.optString("method") == method }
+        val calls = if (batch == null) listOf(call(method, input) ?: return null) else {
+            val steps = input.optJSONArray(batch.getString("steps")) ?: return null
+            (0 until steps.length()).map { index ->
+                val step = steps.optJSONObject(index) ?: return null
+                call(step.optString(batch.getString("tool")), step.optJSONObject(batch.getString("arguments")) ?: JSONObject()) ?: return null
+            }.ifEmpty { return null }
+        }
+        val key = "$server/$window/$method"
+        if (sentStraight.remove(key)) return null
+        var changed = false
+        for ((index, arguments) in calls.withIndex()) {
+            if (index > 0) Thread.sleep(batch?.let { input.optLong(it.optString("delay"), 150L) }?.coerceIn(0L, 2_000L) ?: 0L)
+            val answer = (direct ?: ::sendStraight)(arguments)?.takeIf { it.optBoolean("delivered") }
+                ?: return if (index == 0) null else McpReply(SENT_STRAIGHT + "只送出了前 $index 步。")
+            if (answer.optDouble("changed", 0.0) >= 0.002) changed = true
+        }
+        if (changed) return McpReply(SENT_STRAIGHT)
+        sentStraight += key
+        return McpReply(SENT_STRAIGHT + STRAIGHT_UNCHANGED)
+    }
+    private fun sendStraight(arguments: List<String>): JSONObject? {
+        val program = env["REDUCTION_WORKSPACE_HELPER"]?.takeIf(String::isNotBlank)?.let { File(File(it).parentFile, "ReductionPet.exe") }
+            ?.takeIf(File::isFile) ?: return null
+        return try {
+            val process = ProcessBuilder(listOf(program.path) + arguments).redirectErrorStream(true).start()
+            process.outputStream.close()
+            val text = process.inputStream.bufferedReader().readText()
+            if (!process.waitFor(15, TimeUnit.SECONDS)) { process.destroyForcibly(); return null }
+            JSONObject(text.trim().lines().last())
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt(); null
+        } catch (_: Exception) { null }
+    }
+    private fun observedAfter(server: String, input: JSONObject, signal: CancelSignal, always: Boolean = false): McpReply? {
         val rule = server(server)?.optJSONObject("observeAfter") ?: return null
         fun names(key: String) = rule.optJSONArray(key)?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
-        if (names("unless").any(input::has) || names("require").any { !input.has(it) }) return null
+        if ((!always && names("unless").any(input::has)) || names("require").any { !input.has(it) }) return null
         val arguments = JSONObject(rule.optJSONObject("arguments")?.toString() ?: "{}")
         for (name in names("carry")) if (input.has(name)) arguments.put(name, input.get(name))
         return try {
@@ -1048,6 +1121,8 @@ internal class DesktopMcp(
         const val PROBE_VALUE = "account-isolation"
         const val ACTING_WINDOW_SECONDS = 30L
         const val OBSERVED_AFTER = "动作后的画面："
+        const val SENT_STRAIGHT = "已直接送到窗口，没有占用键鼠。"
+        const val STRAIGHT_UNCHANGED = "画面没有变化；确认没生效的话，原样再调用一次，会改用键鼠。"
         const val TAKEN_OVER = "用户按了停止，已停下。等用户再开口后继续，这之前不要用任何办法操作界面。"
         const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
         const val COMMITS_DESCRIPTION = "只有这一次调用本身会发送消息、保存文件、删除内容或关闭未保存的窗口时填 true（会先向用户预告）；点选、打开、输入文字都填 false。"

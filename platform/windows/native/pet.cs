@@ -1119,6 +1119,7 @@ partial class Pet {
   static EventWaitHandle PanelAsked, PetAsked, ExitAsked;
 
   [STAThread] static void Main(string[] args) {
+    if (args.Length > 0 && args[0] == "--deliver") { Environment.Exit(WindowInput.Run(args)); return; }
     string snapshot = null, pose = "idle", skin = null, riverArt = null; double at = 3;
     for (int i = 0; i + 1 < args.Length; i += 2) {
       if (args[i] == "--snapshot") snapshot = args[i + 1]; else if (args[i] == "--pose") pose = args[i + 1];
@@ -1144,6 +1145,87 @@ partial class Pet {
         return;
       }
       new Pet().Run(args);
+    }
+  }
+
+  // Input for one window, sent to that window as messages: the person's keyboard, pointer and
+  // foreground window are never used. The window is never told it is active: some programs
+  // answer that by taking the real foreground. Each action is sent once. The answer says how much of the window's picture changed and
+  // claims nothing beyond that.
+  //   ReductionPet.exe --deliver scroll|click|key|text --window <id> [--x --y] [--direction --amount --by] [--key] [--text]
+  // Every value is base64 of its UTF-8 text. x and y are pixels of the picture the caller was shown:
+  // --left --top say where that picture starts on the screen and --scale how much it was shrunk.
+  static class WindowInput {
+    [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int L, T, R, B; }
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")] static extern bool Post(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box r);
+    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref Spot p);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    static IntPtr Pair(int low, int high) { return (IntPtr)(((high & 0xFFFF) << 16) | (low & 0xFFFF)); }
+    static byte[] Picture(IntPtr h) {
+      Box r; if (!GetWindowRect(h, out r) || r.R - r.L < 2 || r.B - r.T < 2) return new byte[0];
+      int w = r.R - r.L, t = r.B - r.T;
+      using (var bitmap = new System.Drawing.Bitmap(w, t)) {
+        using (var g = System.Drawing.Graphics.FromImage(bitmap)) { IntPtr dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); }
+        var data = bitmap.LockBits(new System.Drawing.Rectangle(0, 0, w, t), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var bytes = new byte[data.Stride * t]; Marshal.Copy(data.Scan0, bytes, 0, bytes.Length); bitmap.UnlockBits(data); return bytes;
+      }
+    }
+    static double Changed(byte[] before, byte[] after) {
+      if (before.Length == 0 || before.Length != after.Length) return before.Length == after.Length ? 0 : 1;
+      int different = 0, seen = 0;
+      for (int i = 0; i + 2 < before.Length; i += 16) { seen++; if (before[i] != after[i] || before[i + 1] != after[i + 1] || before[i + 2] != after[i + 2]) different++; }
+      return seen == 0 ? 0 : different / (double)seen;
+    }
+    public static int Run(string[] args) {
+      SetProcessDPIAware();
+      var given = new Dictionary<string, string>();
+      try { for (int i = 2; i + 1 < args.Length; i += 2) given[args[i]] = Encoding.UTF8.GetString(Convert.FromBase64String(args[i + 1])); }
+      catch (FormatException) { Console.WriteLine("{\"delivered\":false,\"reason\":\"unreadable value\"}"); return 2; }
+      Func<string, int, int> number = (name, otherwise) => { string v; double n; return given.TryGetValue(name, out v) && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out n) ? (int)Math.Round(n) : otherwise; };
+      Func<string, string> word = name => { string v; return given.TryGetValue(name, out v) ? v.Trim().ToLowerInvariant() : ""; };
+      string action = args.Length > 1 ? args[1] : "";
+      IntPtr window = (IntPtr)number("--window", 0);
+      Box frame;
+      if (window == IntPtr.Zero || !IsWindow(window) || !GetWindowRect(window, out frame)) { Console.WriteLine("{\"delivered\":false,\"reason\":\"no such window\"}"); return 2; }
+      string shrunk; double scale;
+      if (!given.TryGetValue("--scale", out shrunk) || !double.TryParse(shrunk, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out scale) || scale <= 0) scale = 1;
+      int left = number("--left", frame.L), top = number("--top", frame.T);
+      int x = Math.Max(frame.L + 1, Math.Min(frame.R - 2, given.ContainsKey("--x") ? left + (int)Math.Round(number("--x", 0) / scale) : (frame.L + frame.R) / 2));
+      int y = Math.Max(frame.T + 1, Math.Min(frame.B - 2, given.ContainsKey("--y") ? top + (int)Math.Round(number("--y", 0) / scale) : (frame.T + frame.B) / 2));
+      var inside = new Spot { X = x, Y = y }; ScreenToClient(window, ref inside);
+      string text; if (!given.TryGetValue("--text", out text)) text = "";
+      int notches = 0, key = 0;
+      if (action == "scroll") {
+        int amount = Math.Max(1, number("--amount", 3)); amount = word("--by") == "page" ? amount * 4 : (amount + 2) / 3;
+        notches = word("--direction") == "up" ? amount : word("--direction") == "down" || word("--direction") == "" ? -amount : 0;
+      }
+      if (action == "key") {
+        string name = word("--key");
+        var named = new Dictionary<string, int> { { "return", 0x0D }, { "enter", 0x0D }, { "tab", 0x09 }, { "escape", 0x1B }, { "space", 0x20 }, { "backspace", 0x08 }, { "delete", 0x2E },
+          { "home", 0x24 }, { "end", 0x23 }, { "pageup", 0x21 }, { "pagedown", 0x22 }, { "left", 0x25 }, { "up", 0x26 }, { "right", 0x27 }, { "down", 0x28 } };
+        if (!named.TryGetValue(name, out key) && name.Length == 1 && char.IsLetterOrDigit(name[0]) && name[0] < 128) key = char.ToUpperInvariant(name[0]);
+      }
+      if ((action == "scroll" && notches == 0) || (action == "key" && key == 0) || (action == "text" && text.Length == 0)) { Console.WriteLine("{\"delivered\":false,\"reason\":\"not something this can send\"}"); return 2; }
+      Action send = () => {
+        if (action == "scroll") {
+          for (int i = 0; i < Math.Min(40, Math.Abs(notches)); i++) { Post(window, 0x020A, (IntPtr)((notches > 0 ? 120 : -120) << 16), Pair(x, y)); Thread.Sleep(25); } }
+        else if (action == "click") { IntPtr at = Pair(inside.X, inside.Y); Post(window, 0x0200, IntPtr.Zero, at); Post(window, 0x0201, (IntPtr)1, at); Thread.Sleep(40); Post(window, 0x0202, IntPtr.Zero, at); }
+        else if (action == "key") { Post(window, 0x0100, (IntPtr)key, (IntPtr)1); Thread.Sleep(30); Post(window, 0x0101, (IntPtr)key, unchecked((IntPtr)(long)0xC0000001)); }
+        else if (action == "text") foreach (char unit in text) { Post(window, 0x0102, (IntPtr)unit, (IntPtr)1); Thread.Sleep(8); }
+      };
+      if (action != "scroll" && action != "click" && action != "key" && action != "text") { Console.WriteLine("{\"delivered\":false,\"reason\":\"unknown action\"}"); return 2; }
+      IntPtr front = GetForegroundWindow();
+      byte[] before = Picture(window);
+      send(); Thread.Sleep(number("--settle", 450));
+      double changed = Changed(before, Picture(window));
+      Console.WriteLine("{\"delivered\":true,\"changed\":" + changed.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) +
+        ",\"foregroundKept\":" + (GetForegroundWindow() == front ? "true" : "false") + "}");
+      return 0;
     }
   }
 }
