@@ -175,150 +175,99 @@ export function htmlFields(source, commit, undo, tables) {
         const element = node?.nodeType === 1 ? node : node?.parentElement;
         return element?.closest?.(BLOCK) ?? null;
       }
-      function leafBlocks() {
-        const blocks = [...frame.body.querySelectorAll(BLOCK)].filter(block => !block.closest(NONEDITABLE));
-        return blocks.filter(block => !blocks.some(other => other !== block && block.contains(other)));
+      // The screen is the document being edited. Saving rebuilds the authored tree from it in one pass:
+      // an element keeps its authored node (and so everything the screen does not show about it), text
+      // and order come from the screen, and what the screen never showed goes back where it was.
+      const OPAQUE = excluded + ',' + NONEDITABLE;
+      const ADDED_UI = 'button,input,canvas';
+      const WRAPPERS = ['card-copy-wrap', 'text-table-scroll'];
+      const baseline = new Map();
+      const followers = new Map();
+      const unseen = new Map();
+      let addedAtBind = new WeakSet();
+      function authoredAttributes(element) {
+        const shell = cleanElement(element.cloneNode(false));
+        for (const name of [...(shell.classList ?? [])]) if (/^(card|reduction)-/.test(name)) shell.classList.remove(name);
+        if (shell.classList?.length === 0) shell.removeAttribute('class');
+        // Selection and accessibility state is the editor's, not the author's.
+        return new Map([...shell.attributes].filter(attribute => !/^(aria-|role$|draggable$)/.test(attribute.name))
+          .map(attribute => [attribute.name, attribute.value]));
       }
-      function sourceOf(block) {
-        if (!block) return null;
-        const source = sourcesById.get(block.getAttribute(SOURCE_ID));
-        return source?.isConnected ? source : null;
-      }
-      function sourceParent(block) {
-        for (let element = block.parentElement; element && element !== frame.body; element = element.parentElement) {
-          const source = sourcesById.get(element.getAttribute(SOURCE_ID));
-          if (source?.isConnected) return source;
-        }
-        return doc.body;
-      }
-      function previousSource(block, parent) {
-        for (let sibling = block.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
-          const candidates = sibling.matches(BLOCK) ? [sibling] : [];
-          const nested = [...sibling.querySelectorAll(BLOCK)].filter(node => !node.closest(NONEDITABLE));
-          candidates.push(...nested.filter(node => !nested.some(other => other !== node && node.contains(other))));
-          for (let index = candidates.length - 1; index >= 0; index--) {
-            const source = sourceOf(candidates[index]);
-            if (source?.parentElement === parent) return source;
-          }
-          const source = sourceOf(sibling);
-          if (source?.parentElement === parent) return source;
-        }
-        return null;
-      }
-      function nextSource(block, parent) {
-        for (let sibling = block.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
-          const candidates = sibling.matches(BLOCK) ? [sibling] : [];
-          const nested = [...sibling.querySelectorAll(BLOCK)].filter(node => !node.closest(NONEDITABLE));
-          candidates.push(...nested.filter(node => !nested.some(other => other !== node && node.contains(other))));
-          for (const candidate of candidates) {
-            const source = sourceOf(candidate);
-            if (source?.parentElement === parent) return source;
-          }
-          const source = sourceOf(sibling);
-          if (source?.parentElement === parent) return source;
-        }
-        return null;
-      }
-      function insertSource(block, source) {
-        const parent = sourceParent(block);
-        const before = previousSource(block, parent), after = nextSource(block, parent);
-        if (before) before.after(source);
-        else if (after) parent.insertBefore(source, after);
-        else parent.append(source);
-      }
-      function reconcile() {
-        const entries = [];
-        const claimed = new Set();
-        let structural = false;
-        for (const block of leafBlocks()) {
-          const id = block.getAttribute(SOURCE_ID);
-          let source = sourcesById.get(id);
-          if (!source || !source.isConnected || claimed.has(source)) {
-            source = doc.createElement(block.localName);
-            const shell = cleanElement(block.cloneNode(false));
-            for (const attribute of [...shell.attributes]) source.setAttribute(attribute.name, attribute.value);
-            const nextId = nonce + ':' + nextSourceId++;
-            block.setAttribute(SOURCE_ID, nextId);
-            sourcesById.set(nextId, source);
-            insertSource(block, source);
-            structural = true;
-          }
-          claimed.add(source);
-          entries.push([block, source]);
-        }
-        for (const source of [...trackedSources]) {
-          if (claimed.has(source)) continue;
-          if (source.isConnected) source.remove();
-          trackedSources.delete(source);
-          structural = true;
-        }
-        for (const source of claimed) trackedSources.add(source);
-        return {entries, structural};
-      }
-      function rememberBlocks() {
-        for (const block of leafBlocks()) {
-          const source = sourceOf(block);
-          if (source) trackedSources.add(source);
-        }
-      }
-      rememberBlocks();
-      function syncBlock(block, source = sourceOf(block)) {
-        if (!source) return;
-        if (!block.isConnected) {
-          source.remove();
-          return;
-        }
-        source.innerHTML = cleanElement(block.cloneNode(true)).innerHTML;
-      }
-      fullResync = () => {
-        const entries = [];
-        const claimed = new Set();
-        for (const block of leafBlocks()) {
-          const id = block.getAttribute(SOURCE_ID);
-          let source = sourcesById.get(id);
-          if (!source || !source.isConnected || claimed.has(source)) {
-            source = doc.createElement(block.localName);
-            const shell = cleanElement(block.cloneNode(false));
-            for (const attribute of [...shell.attributes]) source.setAttribute(attribute.name, attribute.value);
-            const nextId = nonce + ':' + nextSourceId++;
-            block.setAttribute(SOURCE_ID, nextId);
-            sourcesById.set(nextId, source);
-            sourceParent(block).append(source);
-          }
-          claimed.add(source);
-          entries.push([block, source]);
-        }
-        for (const source of [...trackedSources]) {
-          if (claimed.has(source)) continue;
-          if (source.isConnected) source.remove();
-          trackedSources.delete(source);
-        }
-        for (const [block, source] of entries) {
-          const parent = sourceParent(block);
-          if (source.parentElement !== parent) parent.append(source);
-          syncBlock(block, source);
-        }
-        for (const source of claimed) trackedSources.add(source);
-        const screenOfSource = new Map([[doc.body, frame.body]]);
+      function rememberScreen() {
+        const shown = new Set();
+        addedAtBind = new WeakSet();
+        baseline.clear();
+        followers.clear();
+        unseen.clear();
         for (const element of frame.body.querySelectorAll('*')) {
-          const source = sourcesById.get(element.getAttribute(SOURCE_ID));
-          if (source && !screenOfSource.has(source)) screenOfSource.set(source, element);
+          const id = element.getAttribute(SOURCE_ID);
+          if (id && sourcesById.has(id)) { shown.add(id); baseline.set(id, authoredAttributes(element)); }
+          else if (!element.matches(RUNTIME)) addedAtBind.add(element);
         }
-        const ancestors = new Set();
-        for (const source of claimed) {
-          for (let node = source.parentElement; node; node = node.parentElement) ancestors.add(node);
+        for (const parent of [doc.body, ...doc.body.querySelectorAll('*')]) {
+          let anchor = parent;
+          for (const child of parent.childNodes) {
+            if (child.nodeType === 3) continue;
+            if (child.nodeType === 1 && shown.has(sourceIdByElement.get(child))) { anchor = child; continue; }
+            if (!followers.has(anchor)) followers.set(anchor, []);
+            followers.get(anchor).push(child);
+            if (!unseen.has(parent)) unseen.set(parent, []);
+            unseen.get(parent).push(child);
+          }
         }
-        for (const parent of ancestors) {
-          const children = [...parent.children];
-          if (!children.length || children.some(child => !screenOfSource.has(child))) continue;
-          const desired = children.slice().sort((left, right) => {
-            const a = screenOfSource.get(left), b = screenOfSource.get(right);
-            return a === b ? 0 : (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
-          });
-          for (const child of desired) parent.append(child);
+      }
+      function mirror() {
+        const claimed = new Set();
+        const placed = new Set();
+        const follow = (anchor, out) => {
+          for (const node of followers.get(anchor) ?? []) { out.push(node); placed.add(node); }
+        };
+        // `wrapper`: a layer the program put around authored content; only authored elements inside it count.
+        function children(screenParent, sourceParent, wrapper = false) {
+          const out = [];
+          if (sourceParent) follow(sourceParent, out);
+          for (const node of screenParent.childNodes) {
+            if (node.nodeType === 3) { if (node.data && !wrapper) out.push(doc.createTextNode(node.data)); continue; }
+            if (node.nodeType === 8) { if (!wrapper) out.push(doc.createComment(node.data)); continue; }
+            if (node.nodeType !== 1 || node.matches(RUNTIME)) continue;
+            if (node.hasAttribute('data-reduction-field')) { out.push(...children(node, null)); continue; }
+            const id = node.getAttribute(SOURCE_ID);
+            let source = sourcesById.get(id) ?? null;
+            if (source && (claimed.has(source) || source.localName !== node.localName)) source = null;
+            if (!source) {
+              if (node.matches(ADDED_UI)) continue;
+              if (addedAtBind.has(node) || WRAPPERS.some(name => node.classList.contains(name)) || wrapper) {
+                if (node.querySelector('[' + SOURCE_ID + ']')) out.push(...children(node, null, true));
+                continue;
+              }
+              source = doc.createElement(node.localName);
+              const attributes = authoredAttributes(node);
+              for (const [name, value] of attributes) source.setAttribute(name, value);
+              const nextId = nonce + ':' + nextSourceId++;
+              node.setAttribute(SOURCE_ID, nextId);
+              registerSourceId(source, nextId);
+              baseline.set(nextId, attributes);
+            } else if (!node.matches(OPAQUE)) {
+              const before = baseline.get(id) ?? new Map(), now = authoredAttributes(node);
+              for (const name of new Set([...before.keys(), ...now.keys()])) {
+                if (before.get(name) === now.get(name)) continue;
+                if (now.has(name)) source.setAttribute(name, now.get(name));
+                else source.removeAttribute(name);
+              }
+              baseline.set(id, now);
+            }
+            claimed.add(source);
+            if (!node.matches(OPAQUE)) source.replaceChildren(...children(node, source));
+            out.push(source);
+            follow(source, out);
+          }
+          // What the screen never showed stays with its parent when the element it followed is gone.
+          for (const node of unseen.get(sourceParent) ?? []) if (!placed.has(node)) { out.push(node); placed.add(node); }
+          return out;
         }
-        return serialize(doc);
-      };
+        doc.body.replaceChildren(...children(frame.body, doc.body));
+      }
+      fullResync = () => { mirror(); return serialize(doc); };
       function blocksIn(range) {
         const blocks = [...frame.body.querySelectorAll(BLOCK)]
           .filter(block => !block.closest(NONEDITABLE) && range.intersectsNode(block))
@@ -335,9 +284,7 @@ export function htmlFields(source, commit, undo, tables) {
         return blocksIn(selection.getRangeAt(0));
       }
       function syncSelection(blocks = selectedBlocks(), persist = true) {
-        const {entries, structural} = reconcile();
-        if (structural) for (const [block, source] of entries) syncBlock(block, source);
-        else for (const block of blocks) syncBlock(block);
+        mirror();
         for (const table of frame.querySelectorAll('table[data-chart]')) drawChart(table);
         if (persist) {
           tables?.edited?.(blocks);
@@ -797,6 +744,7 @@ export function htmlFields(source, commit, undo, tables) {
       bindImagePaste(frame, doc, originals, [...doc.body.querySelectorAll('img,svg')], index => commit(serialize(doc),index));
       bindPictures(frame, doc, () => commit(serialize(doc)), undo);
       bindPrivacyControls(frame, privacyTargets, () => commit(serialize(doc)));
+      rememberScreen();
       // Runtime controls may have been added by the binders above.
       for (const element of frame.body.querySelectorAll(NONEDITABLE)) {
         element.contentEditable = 'false';
