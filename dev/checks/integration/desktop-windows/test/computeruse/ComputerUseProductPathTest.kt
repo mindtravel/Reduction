@@ -237,10 +237,11 @@ class ComputerUseProductPathTest {
             assertTrue("worker prompt must come from the product prompts", workerSystem.first().contains("worker"))
             assertTrue("worker prompt carries the three computer-use behavior rules",
                 workerSystem.first().contains(ModelText.text("harness/superagent-beta/worker/computer-use")))
-            assertEquals(1, queries.size)
-            assertEquals("cua", queries.single().getString("server"))
-            assertEquals("set_window_frame", queries.single().getString("method"))
-            assertEquals(4242, queries.single().getJSONObject("arguments").getInt("pid"))
+            // The action is followed by one read of the same window, so the model sees the result at once.
+            assertEquals(listOf("set_window_frame", "get_window_state"), queries.map { it.getString("method") })
+            assertEquals("cua", queries.first().getString("server"))
+            assertEquals(4242, queries.first().getJSONObject("arguments").getInt("pid"))
+            assertEquals(4242, queries.last().getJSONObject("arguments").getInt("pid"))
             val confirmation = confirmations.single()
             assertTrue(confirmation.getString("title").contains("修改"))
             assertTrue(confirmation.getString("message").contains("set_window_frame"))
