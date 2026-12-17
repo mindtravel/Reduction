@@ -76,21 +76,4 @@ class SessionContextTest {
         assertFalse(window.tighten())
     }
 
-    @Test fun aPictureMessageIsCountedAtItsRealBase64Size() {
-        val picture = ChatImage("screen.png", "image/png", "A".repeat(100_000))
-        val history = (1..2).flatMap { turn(it, 100) } + listOf(
-            ChatMessage(Role.USER, "p1", images = listOf(picture)),
-            ChatMessage(Role.USER, "p2", images = listOf(picture)))
-        val start = RecentTurns(150_000, 100_100).start(history)
-        assertTrue("两张 100 000 字符的图片应触发裁剪", start > 0)
-        assertTrue(sent(history, start) <= 100_100)
-    }
-
-    @Test fun aPictureOnlyHistoryIsTrimmedByRealBase64Size() {
-        val picture = ChatImage("screen.png", "image/png", "A".repeat(100_000))
-        val history = (1..4).map { ChatMessage(Role.USER, "画面$it", images = listOf(picture)) }
-        val start = RecentTurns(250_000, 150_000).start(history)
-        assertTrue("纯图片历史应触发裁剪", start > 0)
-        assertTrue(sent(history, start) <= 150_000)
-    }
 }

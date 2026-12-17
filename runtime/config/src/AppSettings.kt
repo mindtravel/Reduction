@@ -20,6 +20,8 @@ data class AppSettings(
     val wakeWordEnabled: Boolean = ReleaseSettings.defaults.wakeWordEnabled,
     val bargeInEnabled: Boolean = ReleaseSettings.defaults.bargeInEnabled,
     val headsetMicEnabled: Boolean = ReleaseSettings.defaults.headsetMicEnabled,
+    val summaryBeforeCut: Boolean = ReleaseSettings.defaults.summaryBeforeCut,
+    val summaryFolder: String = ReleaseSettings.defaults.summaryFolder,
     override val agentDirectories: List<AgentDirectory> = ReleaseSettings.defaults.agentDirectories.toList(),
     val assistantName: String = ReleaseSettings.defaults.assistantName,
     val wakePhrase: String = ReleaseSettings.defaults.wakePhrase,
@@ -57,6 +59,8 @@ data class AppSettings(
         put("wakeWordEnabled", wakeWordEnabled)
         put("bargeInEnabled", bargeInEnabled)
         put("headsetMicEnabled", headsetMicEnabled)
+        put("summaryBeforeCut", summaryBeforeCut)
+        put("summaryFolder", summaryFolder)
         put("agentDirectories", JSONArray(agentDirectories.map { it.toJson() }))
     }
 
@@ -96,6 +100,8 @@ data class AppSettings(
                 wakeWordEnabled = json.requiredFlag("wakeWordEnabled"),
                 bargeInEnabled = json.requiredFlag("bargeInEnabled"),
                 headsetMicEnabled = json.requiredFlag("headsetMicEnabled"),
+                summaryBeforeCut = json.requiredFlag("summaryBeforeCut"),
+                summaryFolder = json.requiredText("summaryFolder"),
                 pcPort = port, agentDirectories = dirs,
                 roleModels = RoleModels.read(json.getJSONObject("roleModels")),
                 promptLibrary = PromptLibrary.fromJson(json.getJSONObject("promptLibrary"))

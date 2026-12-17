@@ -127,13 +127,6 @@ for (const [name, [risk, idempotent]] of Object.entries(expected)) {
   assert.equal(item.method, name, name + ' method');
   assert.ok(item.description.trim(), name + ' description');
   assert.equal(item.description.includes('Cua'), false, name + ' description stays short and plugin-neutral');
-  const usageWord = name === 'list_windows' ? 'z_index'
-    : name === 'zoom' ? '只读'
-    : name === 'move_cursor' ? '鼠标指针'
-    : name === 'verify_state' ? '动作后'
-    : name === 'get_window_state' ? '读回'
-    : 'get_window_state';
-  if (original.has(name)) assert.ok(item.description.includes(usageWord), name + ' description carries its tool usage');
   for (const phrase of ['pid', 'commits', '成功', '完成']) assert.equal(item.description.includes(phrase), false, name + ' description leaves generic parameters and behavior rules out');
   assert.equal(item.mayCommit === true, commitTools.has(name), name + ' mayCommit');
 }

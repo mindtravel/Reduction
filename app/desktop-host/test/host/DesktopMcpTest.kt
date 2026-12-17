@@ -179,7 +179,7 @@ class DesktopMcpTest {
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
                         approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null, yieldsToUser: Boolean = false, timeouts: JSONObject? = null,
-                        richParams: JSONObject? = null): FakeMcp {
+                        richParams: JSONObject? = null, observeAfter: JSONObject? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -296,6 +296,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
                     if (consentScope != null) put("consentScope", consentScope)
                     if (cleanupTool != null) put("cleanupTool", cleanupTool)
                     if (yieldsToUser) put("yieldsToUser", true)
+                    if (observeAfter != null) put("observeAfter", observeAfter)
                     if (timeouts != null) put("timeouts", timeouts)
                 })
         val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft,
@@ -393,6 +394,31 @@ if (process.argv.includes('--session')) session(); else oneShot();
         val longTools = long.desktop.tools(longSignal, true, { it }, { true }).associateBy { it.spec.name }
         assertTrue(longTools.getValue("read_note").execute("""{"note":"long batch"}""").startsWith("done:read_note"))
         long.desktop.closeTask(longSignal)
+    }
+
+    @Test fun anActionBringsBackWhatTheTargetLooksLikeAfterwards() {
+        val rule = JSONObject().put("method", "read_note").put("require", JSONArray().put("note"))
+            .put("carry", JSONArray().put("note")).put("unless", JSONArray().put("quiet"))
+            .put("own", JSONObject().put("bare_tool", JSONObject().put("quiet", true)))
+        val fake = fakeMcp(yieldsToUser = true, observeAfter = rule, approval = { _, callback -> callback(McpApproval.ALLOW_TASK) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        fun queries() = fake.log().filter { it.optString("kind") == "query" }.map { it.optString("method") }
+        val acted = tools.getValue("write_note").execute("""{"note":"one"}""")
+        assertTrue(acted, acted.startsWith("done:write_note") && acted.contains(DesktopMcp.OBSERVED_AFTER) && acted.contains("done:read_note"))
+        assertEquals(listOf("write_note", "read_note"), queries().takeLast(2))
+        assertEquals("one", fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments").getString("note"))
+        val asked = tools.getValue("write_note").execute("""{"note":"two","quiet":true}""")
+        assertFalse("a call that asks for its own observation is not observed twice", asked.contains(DesktopMcp.OBSERVED_AFTER))
+        assertEquals("write_note", queries().last())
+        val own = tools.getValue("bare_tool").execute("""{"note":"three"}""")
+        assertFalse("a tool that observes by itself is not read after", own.contains(DesktopMcp.OBSERVED_AFTER))
+        assertEquals("bare_tool", queries().last())
+        assertTrue("and is asked to observe", fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments").getBoolean("quiet"))
+        val read = tools.getValue("read_note").execute("""{"note":"one"}""")
+        assertFalse("a read is not followed by another read", read.contains(DesktopMcp.OBSERVED_AFTER))
+        mcp.closeTask(signal)
     }
 
     @Test fun aServiceThatDoesNotYieldIsNotStoppedByTheKey() {

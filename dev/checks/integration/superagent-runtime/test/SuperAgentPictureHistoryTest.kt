@@ -99,7 +99,7 @@ class SuperAgentPictureHistoryTest {
                 override fun exportContinuation(): ModelContinuation? = null
                 override fun close() {}
             }
-            override fun summaryModel(info: SessionInfo): ModelSession? = summaryFactory?.invoke(info) ?: summarySession()
+            override fun pictureModel(info: SessionInfo): ModelSession? = summaryFactory?.invoke(info) ?: summarySession()
             override fun tools(info: SessionInfo, cancellation: CancelSignal) = object : HarnessTools {
                 override fun declarations() = emptyList<com.mindtravel.reduction.runtime.api.model.ToolSpec>()
                 override fun execute(call: ToolCall, executionId: String, requestId: String) =

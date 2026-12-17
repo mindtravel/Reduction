@@ -20,9 +20,21 @@ class PictureTextTest {
         val sent = text.shorten(stored)
         val images = sent.sumOf { it.images.size }
         assertTrue("以图片形式出现的截图不超过 6 张，实际 $images", images <= 6)
-        assertTrue("较早的画面应换成概括文字", sent.any { it.content == "较早的画面（已省略图片）：概括-screen-0.png" })
-        assertTrue("较早的消息不带图", sent.first { it.content == "较早的画面（已省略图片）：概括-screen-0.png" }.images.isEmpty())
+        assertTrue("较早的画面应换成概括文字", sent.any { it.content!!.endsWith("较早的画面（已省略图片）：概括-screen-0.png") })
+        assertTrue("较早的消息不带图", sent.first { it.content!!.endsWith("较早的画面（已省略图片）：概括-screen-0.png") }.images.isEmpty())
         assertEquals("存储历史不变", before, stored.map { it.toJson().toString() })
+    }
+
+    @Test fun aPersonsWordsStayWhenTheirOldPicturesBecomeText() {
+        val said = ChatMessage(Role.USER, "帮我看看这张表哪里错了", images = listOf(image(100)))
+        val tool = ChatMessage(Role.TOOL, "window_id=1", toolCallId = "c1", images = listOf(image(101)))
+        val stored = listOf(said, tool) + (0 until 7).map { picture(it) }
+        val sent = PictureText(summary = { "一张表" }).shorten(stored)
+        assertEquals("帮我看看这张表哪里错了\n较早的画面（已省略图片）：一张表", sent[0].content)
+        assertTrue(sent[0].images.isEmpty())
+        assertEquals("a tool result keeps its text and call id", "window_id=1" to "c1", sent[1].content to sent[1].toolCallId)
+        assertTrue(sent[1].images.isEmpty())
+        assertEquals(3, sent.sumOf { it.images.size })
     }
 
     @Test fun aCutWaitsUntilTheHighMarkAndThenDropsToOneLowWindow() {
@@ -33,7 +45,7 @@ class PictureTextTest {
         assertEquals(6, atSix.sumOf { it.images.size })
         val atSeven = text.shorten(history)
         assertEquals(3, atSeven.sumOf { it.images.size })
-        assertTrue(atSeven.take(4).all { it.images.isEmpty() && it.content!!.startsWith("较早的画面（已省略图片）：") })
+        assertTrue(atSeven.take(4).all { it.images.isEmpty() && it.content!!.contains("较早的画面（已省略图片）：") })
         assertTrue(atSeven.drop(4).all { it.images.isNotEmpty() })
     }
 
@@ -59,25 +71,25 @@ class PictureTextTest {
         val text = PictureText(summary = { image -> summaries[image.name] })
         val history = (0 until 7).map { picture(it) }.toMutableList()
         val cut = text.shorten(history)
-        assertEquals("较早的画面（已省略图片）", cut.first().content)
+        assertTrue(cut.first().content!!.endsWith("较早的画面（已省略图片）"))
         // The summary arrives after the cut: the request prefix must not change yet.
         summaries["screen-0.png"] = "微信聊天窗口"
         history += picture(7)
         history += picture(8)
         history += picture(9)
         val between = text.shorten(history)
-        assertEquals("较早的画面（已省略图片）", between.first().content)
+        assertTrue(between.first().content!!.endsWith("较早的画面（已省略图片）"))
         // The next cut refreshes omitted screenshots with the ready summary.
         history += picture(10)
         val nextCut = text.shorten(history)
-        assertEquals("较早的画面（已省略图片）：微信聊天窗口", nextCut.first().content)
+        assertTrue(nextCut.first().content!!.endsWith("较早的画面（已省略图片）：微信聊天窗口"))
     }
 
     @Test fun aFailedOrBlankSummaryFallsBackToThePlaceholder() {
         val text = PictureText(summary = { image -> if (image.name == "screen-0.png") "  " else null })
         val history = (0 until 7).map { picture(it) }
         val cut = text.shorten(history)
-        assertTrue(cut.take(4).all { it.content == "较早的画面（已省略图片）" })
-        assertFalse(cut.any { it.images.isNotEmpty() && it.content == "较早的画面（已省略图片）" })
+        assertTrue(cut.take(4).all { it.content!!.endsWith("较早的画面（已省略图片）") })
+        assertFalse(cut.any { it.images.isNotEmpty() && it.content!!.endsWith("较早的画面（已省略图片）") })
     }
 }

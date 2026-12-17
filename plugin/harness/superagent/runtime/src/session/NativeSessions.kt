@@ -39,7 +39,13 @@ class NativeSessions(
     private val control: Executor,
     workers: ExecutorService? = null,
     /** One context per session decides what part of its history is sent; a memory system is supplied here. */
-    private val context: () -> SessionContext = { RecentTurns() }
+    private val context: (() -> SessionContext)? = null,
+    /** Per-session context factory, used when the session id changes the budget or memory. */
+    private val contextFor: ((SessionInfo) -> SessionContext)? = null,
+    /** Recent-turns window for host-provided summaries; tests may use smaller budgets. */
+    private val summaryWindow: (SessionInfo) -> RecentTurns = { RecentTurns() },
+    /** Executor for host-provided summary work; null gives the context its own background thread. */
+    private val summaryExecutor: (SessionInfo) -> Executor? = { null }
 ) : WorkerSessions, AutoCloseable {
     private class PendingCleanup(val model:ModelSession,val signal:CancelSignal,val completion:CompletableFuture<Unit>,
         val failure:Throwable?,val result:String?) { var retrying=false }
@@ -132,9 +138,9 @@ class NativeSessions(
         checkOpen(); host.checkActive(info)
         val target = delivery.ensure(info)
         val binding = bindings.getOrPut(info.id) {
-            val pictures = PictureSummaries(info.id, inbox, { host.summaryModel(info) },
+            val pictures = PictureSummaries(info.id, inbox, { host.pictureModel(info) },
                 { type, data -> host.observe(info, type, data) }, workers, summaryCancel)
-            Binding(info, target, context(), pictures, PictureText(summary = pictures::summary))
+            Binding(info, target, resolveContext(info), pictures, PictureText(summary = pictures::summary))
         }
         binding.info = info
         synchronized(binding.lock) {
@@ -203,7 +209,10 @@ class NativeSessions(
             else binding.idle.thenCompose {
                 closeRetained(binding).thenCompose {
                     command {
-                        if (bindings.remove(sessionId,binding)) delivery.dispose(binding.target)
+                        if (bindings.remove(sessionId,binding)) {
+                            delivery.dispose(binding.target)
+                            runCatching { binding.context.close() }
+                        }
                         Unit
                     }
                 }
@@ -235,6 +244,24 @@ class NativeSessions(
         synchronized(binding.lock) { checkOpen();host.checkActive(binding.info);binding.suspended=false;schedule(binding,force=true) }
     }
     private fun binding(id: String) = bindings[id] ?: error("Session not found: $id")
+    private fun resolveContext(info: SessionInfo): SessionContext {
+        context?.let { return it() }
+        contextFor?.let { return it(info) }
+        val summarizer = host.summaryModel(info) ?: return RecentTurns()
+        val cards = host.summaryCards(info) ?: return RecentTurns()
+        return SummarySessionContext(
+            info = info,
+            summarizer = summarizer,
+            cards = cards,
+            window = summaryWindow(info),
+            loadState = { inbox.state(info.id, SUMMARY_STATE_KEY) },
+            saveState = { inbox.saveState(info.id, SUMMARY_STATE_KEY, it) },
+            observe = { type, data -> host.observe(info, type, JSONObject(data.toString())) },
+            executor = summaryExecutor(info),
+            redact = { text -> host.summaryRedact(info, text) },
+            folder = host.summaryFolder(info)
+        )
+    }
     private fun checkOpen() { check(!stopping.get()) { "Native sessions are stopping" } }
     private fun hasPending(binding: Binding) = inbox.messages(binding.info.id,SessionBox.nextTurn).isNotEmpty() ||
         inbox.messages(binding.info.id,SessionBox.nextStep).isNotEmpty()
@@ -347,14 +374,22 @@ class NativeSessions(
                         if (binding.context.trimsPictures) binding.pictures.schedule(stored)
                         val rendered=if (binding.context.trimsPictures) binding.pictureText.shorten(stored) else stored
                         val first=binding.context.start(rendered)
+                        binding.context.prepare(rendered)
+                        val preface=binding.context.preface(rendered)
+                        val prefixOffset=if(preface!=null)1 else 0
+                        if(preface!=null)stepSources.put(DiagnosticMaterials.source(1,preface,"context_summary",binding.info.id))
                         for(index in first until sources.size) {
-                            val source=if(first==0)JSONObject(sources[index].toString())
-                                else JSONObject(sources[index].toString()).put("messageIndex",index-first+1)
-                            if(rendered[index]!=stored[index])
-                                source.put("revision",DiagnosticMaterials.digest(rendered[index].toJson().toString()))
+                            val changed=rendered[index]!=stored[index]
+                            val source=if(first==0&&preface==null&&!changed)sources[index]
+                                else JSONObject(sources[index].toString()).put("messageIndex",index-first+1+prefixOffset)
+                            if(changed)source.put("revision",DiagnosticMaterials.digest(rendered[index].toJson().toString()))
                             stepSources.put(source)
                         }
-                        return listOf(system)+binding.context.outgoing(rendered,first)
+                        return buildList {
+                            add(system)
+                            if(preface!=null)add(preface)
+                            addAll(binding.context.outgoing(rendered,first))
+                        }
                     }
                     override fun diagnosticSourcesForStep(messages:List<ChatMessage>)=stepSources
                     override fun messageAppended(message:ChatMessage,kind:String,id:String,callId:String?) {
@@ -631,6 +666,7 @@ class NativeSessions(
         check(stopped.isDone || Thread.currentThread()!==controlThread.get()) { "Await session shutdown before closing on the control thread" }
         stopped.join()
         if(ownsWorkers){workers.shutdown();check(workers.awaitTermination(10,TimeUnit.SECONDS)){"Model session worker did not stop"}}
+        bindings.values.forEach { runCatching { it.context.close() } }
         bindings.values.forEach { delivery.dispose(it.target) };bindings.clear()
     }
     private fun <T> command(action:()->T):CompletableFuture<T> {
@@ -644,6 +680,8 @@ class NativeSessions(
     }
     private fun unwrap(error:Throwable):Throwable=if(error is CompletionException && error.cause!=null)unwrap(error.cause!!)else error
 }
+
+private const val SUMMARY_STATE_KEY = "context-summary"
 
 private fun confirmedRouting(result:HarnessToolResult):Boolean {
     if(!result.succeeded)return false

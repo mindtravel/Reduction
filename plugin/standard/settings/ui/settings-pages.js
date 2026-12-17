@@ -52,7 +52,13 @@ plugins.innerHTML=`<fieldset class="catalog-switch" aria-label="插件分类">
   </section>
   <section id="privacyTools" aria-label="导出隐私"><h3 class="catalog-label">导出隐私</h3></section>
 </section>
-<section class="catalog-group" id="agentPlugins" data-catalog-group="agent" aria-labelledby="pluginsAgent"></section>
+<section class="catalog-group" id="agentPlugins" data-catalog-group="agent" aria-labelledby="pluginsAgent">
+  <section class="catalog-card" id="summaryMemorySettings" data-platform="desktop">
+    <h3>对话摘要</h3>
+    <label class="switch-row"><span>切掉之前留摘要</span><input id="summaryBeforeCut" type="checkbox" /></label>
+    <label class="field"><span>摘要文件夹</span><input id="summaryFolder" maxlength="40" placeholder="助手记忆" /></label>
+  </section>
+</section>
 <p data-plugin-status role="status"></p>
 <button type="button" class="secondary-btn" data-retry-plugins hidden>重新读取</button>
 <button type="button" class="catalog-install" data-install-capability>安装扩展包</button>

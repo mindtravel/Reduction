@@ -53,6 +53,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   "wakeWordEnabled": false,
   "bargeInEnabled": true,
   "headsetMicEnabled": false,
+  "summaryBeforeCut": true,
+  "summaryFolder": "助手记忆",
   "promptLibrary": {
     "versions": [],
     "assistantId": ""

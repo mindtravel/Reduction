@@ -22,7 +22,7 @@ class PictureText(
 
     @Synchronized fun shorten(history: List<ChatMessage>): List<ChatMessage> {
         if (boundary > history.size) { boundary = 0; omitted = emptyMap() }
-        val active = history.indices.filter { it >= boundary && isPicture(history[it]) }
+        val active = history.indices.filter { it >= boundary && counts(history[it]) }
             .sumOf { history[it].images.size }
         if (active > high) {
             val next = cut(history)
@@ -34,7 +34,10 @@ class PictureText(
         if (omitted.isEmpty()) return history
         return history.mapIndexed { index, message ->
             val text = omitted[index] ?: return@mapIndexed message
-            ChatMessage(Role.USER, text)
+            // The words of the message stay; only its pictures become text. A tool result's pictures
+            // are repeated in the message that follows it, so there they are simply left out.
+            if (message.role != Role.USER) message.copy(images = emptyList())
+            else message.copy(content = listOfNotNull(message.content?.takeIf(String::isNotBlank), text).joinToString("\n"), images = emptyList())
         }
     }
 
@@ -43,7 +46,7 @@ class PictureText(
         var first = history.size
         for (index in history.indices.reversed()) {
             val message = history[index]
-            if (!isPicture(message)) continue
+            if (!counts(message)) continue
             val count = message.images.size
             if (kept > 0 && kept + count > low) return first
             kept += count
@@ -66,7 +69,9 @@ class PictureText(
         return if (text == null) OMITTED else "$OMITTED：$text"
     }
 
-    private fun isPicture(message: ChatMessage) = message.role == Role.USER && message.images.isNotEmpty()
+    private fun isPicture(message: ChatMessage) = message.images.isNotEmpty()
+    /** A tool result's pictures are sent once, with the user-role message that follows it. */
+    private fun counts(message: ChatMessage) = message.role == Role.USER && message.images.isNotEmpty()
 
     companion object {
         const val HIGH_PICTURES = 6

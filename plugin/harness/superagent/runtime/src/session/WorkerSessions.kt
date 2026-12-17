@@ -44,7 +44,7 @@ interface WorkerSessions {
 interface NativeSessionsHost {
     fun openModel(info: SessionInfo): ModelSession
     /** Role-configured model for background picture summaries; null when the host does not supply one. */
-    fun summaryModel(info: SessionInfo): ModelSession? = null
+    fun pictureModel(info: SessionInfo): ModelSession? = null
     fun tools(info: SessionInfo, cancellation: CancelSignal): HarnessTools
     fun systemPrompt(info: SessionInfo): String
     fun checkActive(info: SessionInfo)
@@ -55,6 +55,14 @@ interface NativeSessionsHost {
     /** Receives actual input/response/tool observations; credentials never enter these values. */
     fun observe(info: SessionInfo, type: String, data: JSONObject) {}
     fun modelRequest(info: SessionInfo, input: ModelInput) {}
+    /** Runs the summary model for this session; null keeps the plain recent-turns cut. */
+    fun summaryModel(info: SessionInfo): SummaryModel? = null
+    /** User-visible card storage for session summaries; null keeps summaries out of the card library. */
+    fun summaryCards(info: SessionInfo): SummaryCardStore? = null
+    /** Top-level card folder for session summaries. */
+    fun summaryFolder(info: SessionInfo): String = ConversationSummary.FOLDER
+    /** Mechanical credential filter applied before a summary is stored or written to its card. */
+    fun summaryRedact(info: SessionInfo, text: String): String = text
 }
 
 data class SessionToolIntent(val executionId: String, val requestId: String, val call: ToolCall)
