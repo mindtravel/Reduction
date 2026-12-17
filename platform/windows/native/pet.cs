@@ -1170,6 +1170,27 @@ partial class Pet {
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr process);
+    delegate bool Each(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Each each, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] struct Threads { public int Size, Flags; public IntPtr Active, Focus, Capture, Menu, Move, Caret; public Box CaretBox; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref Threads info);
+    /** Many programs draw in a child window; a message for a place goes to the innermost one there. */
+    static IntPtr Under(IntPtr window, int x, int y) {
+      IntPtr found = window; long least = long.MaxValue;
+      EnumChildWindows(window, (h, l) => {
+        Box r; if (!IsWindowVisible(h) || !GetWindowRect(h, out r) || x < r.L || x >= r.R || y < r.T || y >= r.B) return true;
+        long area = (long)(r.R - r.L) * (r.B - r.T); if (area <= least) { least = area; found = h; } return true; }, IntPtr.Zero);
+      return found;
+    }
+    /** Keys with no place go where the window itself keeps its focus. */
+    static IntPtr Focused(IntPtr window) {
+      var info = new Threads(); info.Size = Marshal.SizeOf(typeof(Threads));
+      return GetGUIThreadInfo(GetWindowThreadProcessId(window, IntPtr.Zero), ref info) && info.Focus != IntPtr.Zero && IsChild(window, info.Focus) ? info.Focus : window;
+    }
     static IntPtr Pair(int low, int high) { return (IntPtr)(((high & 0xFFFF) << 16) | (low & 0xFFFF)); }
     static byte[] Picture(IntPtr h) {
       Box r; if (!GetWindowRect(h, out r) || r.R - r.L < 2 || r.B - r.T < 2) return new byte[0];
@@ -1202,7 +1223,9 @@ partial class Pet {
       int left = number("--left", frame.L), top = number("--top", frame.T);
       int x = Math.Max(frame.L + 1, Math.Min(frame.R - 2, given.ContainsKey("--x") ? left + (int)Math.Round(number("--x", 0) / scale) : (frame.L + frame.R) / 2));
       int y = Math.Max(frame.T + 1, Math.Min(frame.B - 2, given.ContainsKey("--y") ? top + (int)Math.Round(number("--y", 0) / scale) : (frame.T + frame.B) / 2));
-      var inside = new Spot { X = x, Y = y }; ScreenToClient(window, ref inside);
+      bool placed = given.ContainsKey("--x") && given.ContainsKey("--y");
+      IntPtr target = args.Length > 1 && (args[1] == "key" || args[1] == "text") && !placed ? Focused(window) : Under(window, x, y);
+      var inside = new Spot { X = x, Y = y }; ScreenToClient(target, ref inside);
       string text; if (!given.TryGetValue("--text", out text)) text = "";
       int notches = 0, key = 0;
       if (action == "scroll") {
@@ -1218,18 +1241,21 @@ partial class Pet {
       if ((action == "scroll" && notches == 0) || (action == "key" && key == 0) || (action == "text" && text.Length == 0)) { Console.WriteLine("{\"delivered\":false,\"reason\":\"not something this can send\"}"); return 2; }
       Action send = () => {
         if (action == "scroll") {
-          for (int i = 0; i < Math.Min(40, Math.Abs(notches)); i++) { Post(window, 0x020A, (IntPtr)((notches > 0 ? 120 : -120) << 16), Pair(x, y)); Thread.Sleep(25); } }
-        else if (action == "click") { IntPtr at = Pair(inside.X, inside.Y); Post(window, 0x0200, IntPtr.Zero, at); Post(window, 0x0201, (IntPtr)1, at); Thread.Sleep(40); Post(window, 0x0202, IntPtr.Zero, at); }
-        else if (action == "key") { Post(window, 0x0100, (IntPtr)key, (IntPtr)1); Thread.Sleep(30); Post(window, 0x0101, (IntPtr)key, unchecked((IntPtr)(long)0xC0000001)); }
-        else if (action == "text") foreach (char unit in text) { Post(window, 0x0102, (IntPtr)unit, (IntPtr)1); Thread.Sleep(8); }
+          for (int i = 0; i < Math.Min(40, Math.Abs(notches)); i++) { Post(target, 0x020A, (IntPtr)((notches > 0 ? 120 : -120) << 16), Pair(x, y)); Thread.Sleep(25); } }
+        else if (action == "click") { IntPtr at = Pair(inside.X, inside.Y); Post(target, 0x0200, IntPtr.Zero, at); Post(target, 0x0201, (IntPtr)1, at); Thread.Sleep(40); Post(target, 0x0202, IntPtr.Zero, at); }
+        else if (action == "key") { Post(target, 0x0100, (IntPtr)key, (IntPtr)1); Thread.Sleep(30); Post(target, 0x0101, (IntPtr)key, unchecked((IntPtr)(long)0xC0000001)); }
+        else if (action == "text") foreach (char unit in text) { Post(target, 0x0102, (IntPtr)unit, (IntPtr)1); Thread.Sleep(8); }
       };
       if (action != "scroll" && action != "click" && action != "key" && action != "text") { Console.WriteLine("{\"delivered\":false,\"reason\":\"unknown action\"}"); return 2; }
       IntPtr front = GetForegroundWindow();
       byte[] before = Picture(window);
       send(); Thread.Sleep(number("--settle", 450));
       double changed = Changed(before, Picture(window));
+      // A program may bring itself forward when acted on; the person's own window gets the front back.
+      bool kept = GetForegroundWindow() == front;
+      if (!kept && front != IntPtr.Zero) SetForegroundWindow(front);
       Console.WriteLine("{\"delivered\":true,\"changed\":" + changed.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) +
-        ",\"foregroundKept\":" + (GetForegroundWindow() == front ? "true" : "false") + "}");
+        ",\"foregroundKept\":" + (kept ? "true" : "false") + "}");
       return 0;
     }
   }
