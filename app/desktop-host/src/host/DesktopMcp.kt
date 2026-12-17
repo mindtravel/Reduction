@@ -441,7 +441,43 @@ internal class DesktopMcp(
         return DeclaredTool(risk, idempotent)
     }
     fun tools(signal: CancelSignal, interactive: Boolean, guard: (ChatTool) -> ChatTool, permits: (String) -> Boolean,
-              task: ToolTask? = null): List<ChatTool> =
+              task: ToolTask? = null): List<ChatTool> {
+        val each = pluginTools(signal, interactive, guard, permits, task)
+        val reachable = each.filter { permits(it.spec.name) }
+        return if (reachable.isEmpty() || home == null) each else each + guard(program(reachable, signal))
+    }
+    /**
+     * One call that does several steps: the model writes a short program, the program calls the
+     * plugin tools it could have called one by one, and only what it shows comes back. Each call
+     * inside runs as that tool always runs, with its own checks.
+     */
+    private fun program(reachable: List<ChatTool>, signal: CancelSignal): ChatTool = object : ChatTool {
+        private val schema = JSONObject().put("type", "object").put("additionalProperties", false)
+            .put("required", JSONArray().put("code"))
+            .put("properties", JSONObject().put("code", JSONObject().put("type", "string").put("description", PROGRAM_CODE)))
+        override val spec = ToolSpec.fromDeclaration(JSONObject().put("type", "function").put("function",
+            JSONObject().put("name", "run_program").put("description", PROGRAM_DESCRIPTION).put("parameters", schema)))
+        override val metadata = CapabilityMetadata(risk = CapabilityRisk.MUTATE,
+            resources = setOf(CapabilityResource.PROCESS, CapabilityResource.NETWORK), provider = CapabilityProvider.MCP,
+            idempotent = false)
+        override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
+        override fun executeWithOutcome(argumentsJson: String): ToolExecution {
+            val raw = JSONObject(argumentsJson)
+            ToolArguments.validate(schema, raw, "run_program")
+            val request = JSONObject().put("action", "program").put("owner", "program").put("code", raw.getString("code")).put("timeout", 170)
+            val reply = sessions.request(signal, "program", request, JSONObject(), 180_000L) { name, given ->
+                val tool = reachable.firstOrNull { it.spec.name == name }
+                    ?: return@request JSONObject().put("error", "没有 $name 这个工具")
+                JSONObject().put("result", JSONObject().put("text", tool.executeWithOutcome(given.toString()).text))
+            }
+            val shown = reply.optJSONArray("shown")?.let { list -> (0 until list.length()).joinToString("\n") { list.optString(it) } }.orEmpty()
+            val failed = reply.optString("error")
+            return ToolExecution(listOf(shown, if (reply.optBoolean("cut")) PROGRAM_CUT else "",
+                if (failed.isEmpty()) "" else PROGRAM_FAILED + failed).filter(String::isNotEmpty).joinToString("\n").ifEmpty { PROGRAM_SILENT })
+        }
+    }
+    private fun pluginTools(signal: CancelSignal, interactive: Boolean, guard: (ChatTool) -> ChatTool, permits: (String) -> Boolean,
+              task: ToolTask?): List<ChatTool> =
         catalog.filter { it.has("mcp") }.flatMap { plugin ->
             val id = plugin.optString("id")
             if (!installed(id.removePrefix("mcp-")) || !ready(plugin)) return@flatMap emptyList()
@@ -904,6 +940,8 @@ internal class DesktopMcp(
         private val writeLock = Any()
         private val ids = AtomicLong()
         private val pending = ConcurrentHashMap<Long, CompletableFuture<JSONObject>>()
+        /** While a program runs, each tool it reaches for is answered here, by the request that started it. */
+        private val needs = ConcurrentHashMap<Long, (String, JSONObject) -> JSONObject>()
         @Volatile var lastUsedAt = startedAt
         @Volatile var requests = 0L
         val pid: Long get() = process.pid()
@@ -915,6 +953,17 @@ internal class DesktopMcp(
                     while (true) {
                         val line = stdout.readLine() ?: break
                         val reply = runCatching { JSONObject(line) }.getOrNull() ?: continue
+                        if (reply.has("need")) {
+                            val answer = needs[reply.optLong("for", -1)]
+                            Thread({
+                                val told = runCatching {
+                                    (answer ?: throw ToolProblem("unavailable", "程序已经结束"))(
+                                        reply.optString("tool"), reply.optJSONObject("arguments") ?: JSONObject())
+                                }.getOrElse { JSONObject().put("error", it.message ?: it.javaClass.simpleName) }
+                                runCatching { write(told.put("answer", reply.getLong("need")).toString()) }
+                            }, "mcp-session-$serverId-need").apply { isDaemon = true; start() }
+                            continue
+                        }
                         pending.remove(reply.optLong("id", -1))?.complete(reply)
                     }
                 } catch (_: Exception) {
@@ -926,18 +975,21 @@ internal class DesktopMcp(
             Thread({ runCatching { stderr.use { it.readText() } } }, "mcp-session-$serverId-stderr")
                 .apply { isDaemon = true; start() }
         }
-        fun request(configuration: JSONObject, request: JSONObject, timeoutMillis: Long, signal: CancelSignal): JSONObject {
+        private fun write(line: String) = synchronized(writeLock) {
+            process.outputStream.write((line + "\n").toByteArray(StandardCharsets.UTF_8))
+            process.outputStream.flush()
+        }
+        fun request(configuration: JSONObject, request: JSONObject, timeoutMillis: Long, signal: CancelSignal,
+                    needed: ((String, JSONObject) -> JSONObject)? = null): JSONObject {
             signal.ensureActive()
             val id = ids.incrementAndGet()
             val future = CompletableFuture<JSONObject>()
             pending[id] = future
+            needed?.let { needs[id] = it }
             val hook = signal.onCancel { future.completeExceptionally(CancellationException("回复已取消")) }
             try {
                 val line = JSONObject().put("id", id).put("config", configuration).put("request", request).toString()
-                synchronized(writeLock) {
-                    process.outputStream.write((line + "\n").toByteArray(StandardCharsets.UTF_8))
-                    process.outputStream.flush()
-                }
+                write(line)
                 requests++
                 lastUsedAt = System.currentTimeMillis()
                 return try {
@@ -953,7 +1005,7 @@ internal class DesktopMcp(
                     if (cause is CancellationException) throw cause
                     throw ToolProblem("unavailable", "插件连接已断开，请检查服务")
                 }
-            } finally { hook.close(); pending.remove(id) }
+            } finally { hook.close(); pending.remove(id); needs.remove(id) }
         }
         fun cleanup(configuration: JSONObject, tool: String, timeoutMillis: Long): JSONObject {
             val id = ids.incrementAndGet()
@@ -1057,13 +1109,13 @@ internal class DesktopMcp(
             return McpSession(serverId, process, System.currentTimeMillis())
         }
         fun request(signal: CancelSignal, serverId: String, request: JSONObject, configuration: JSONObject,
-                    timeoutMillis: Long): JSONObject {
+                    timeoutMillis: Long, needed: ((String, JSONObject) -> JSONObject)? = null): JSONObject {
             val owner = owner(signal)
             val session = synchronized(lock) {
                 owner.sessions.getOrPut(serverId) { start(serverId) }
             }
             return try {
-                session.request(configuration, request, timeoutMillis, signal)
+                session.request(configuration, request, timeoutMillis, signal, needed)
             } catch (timeout: McpTimeout) {
                 drop(owner, serverId)
                 throw ToolProblem("unavailable", "插件查询超时，请检查连接")
@@ -1165,6 +1217,11 @@ internal class DesktopMcp(
         const val WORDS_SHOWN = "这个窗口不提供控件，下面是画面上的文字（每行：x y 文字；x y 是这行字的中心，可直接用来点）："
         const val WORDS_PASSED = "各步之间出现过的文字："
         const val STRAIGHT_UNCHANGED = "画面没有变化；确认没生效的话，原样再调用一次，会改用键鼠。"
+        const val PROGRAM_DESCRIPTION = "一次调用里连着做多步：写一小段 JavaScript，用 await tools.工具名({参数}) 调用你本来就能调用的插件工具（返回 {text}），用 show(...) 给出你要看的内容；没 show 的不会回来。多步操作优先用它，少看图。"
+        const val PROGRAM_CODE = "程序正文，可用 await。memo 对象里的值留到下一次调用；wait(毫秒) 可以等一下。"
+        const val PROGRAM_CUT = "（输出太长，后面的没有给出；筛一下再 show。）"
+        const val PROGRAM_FAILED = "程序中断："
+        const val PROGRAM_SILENT = "程序跑完了，没有 show 任何内容。"
         const val TAKEN_OVER = "用户按了停止，已停下。等用户再开口后继续，这之前不要用任何办法操作界面。"
         const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
         const val COMMITS_DESCRIPTION = "只有这一次调用本身会发送消息、保存文件、删除内容或关闭未保存的窗口时填 true（会先向用户预告）；点选、打开、输入文字都填 false。"
