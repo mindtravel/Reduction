@@ -56,6 +56,7 @@ internal class DesktopMcp(
     private val queryTimeoutMillis: Long = 45_000L,
     private val closeTimeoutMillis: Long = 5_000L,
     private val direct: ((List<String>) -> JSONObject?)? = null,
+    private val words: ((List<String>) -> String?)? = null,
     private val runScript: ((List<String>, File, Map<String, String>) -> Pair<Int, String>)? = null,
 ) {
     private var catalog: List<JSONObject> = emptyList()
@@ -575,7 +576,7 @@ internal class DesktopMcp(
                 if (!yields) {
                     val reply = (query ?: ::readQuery)(server, method, input, signal)
                     active()
-                    return deliver(reply)
+                    return deliver(raw, reply)
                 }
                 if (takenOver) throw ToolProblem("denied", TAKEN_OVER)
                 actedNs.set(System.nanoTime()); acting.incrementAndGet()
@@ -590,11 +591,22 @@ internal class DesktopMcp(
                     acting.decrementAndGet(); actedNs.set(System.nanoTime())
                 }
                 active()
-                val after = observedAfter(server, input, signal, always = straight) ?: return deliver(reply)
-                return deliver(McpReply(reply.text + "\n\n" + OBSERVED_AFTER + "\n" + after.text, reply.pictures + after.pictures))
+                val after = observedAfter(server, input, signal, always = straight) ?: return deliver(raw, reply)
+                return deliver(raw, McpReply(reply.text + "\n\n" + OBSERVED_AFTER + "\n" + after.text, reply.pictures + after.pictures))
             }
-            private fun deliver(reply: McpReply): ToolExecution {
-                rememberShown(server, reply.text)
+            private fun deliver(raw: JSONObject, given: McpReply): ToolExecution {
+                // A window that describes no controls is given as its words and where they are; its picture
+                // goes along only when this call asked for one.
+                val window = rememberShown(server, given.text)
+                val read = window?.takeIf { "$server/$it" in bare }?.let { wordsOn(server, it) }
+                val asked = server(server)?.optJSONObject("direct")?.optJSONObject("frame")?.optString("picture").orEmpty()
+                fun wanted(value: Any?): Boolean = when (value) {
+                    is JSONObject -> value.keySet().any { (it == asked && value.opt(it) == true) || wanted(value.opt(it)) }
+                    is JSONArray -> (0 until value.length()).any { wanted(value.opt(it)) }
+                    else -> false
+                }
+                val reply = if (read == null) given else McpReply(given.text + "\n\n" + WORDS_SHOWN + "\n" + read.lines().take(400).joinToString("\n"),
+                    if (asked.isNotEmpty() && wanted(raw)) given.pictures else emptyList())
                 val pictures = reply.pictures
                 require(pictures.size == ChatImage.listFromJson(JSONArray(pictures.map {
                     JSONObject().put("name", it.name).put("mediaType", it.mediaType).put("base64", it.base64) }).toString()).size) { "工具图片不完整或超限，请分批重试" }
@@ -615,20 +627,28 @@ internal class DesktopMcp(
     private val sentStraight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val shownAt = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
     /** Remembers, from what the service last said about a window, where its picture sat and how much it was shrunk. */
-    private fun rememberShown(server: String, text: String) {
-        val frame = server(server)?.optJSONObject("direct")?.optJSONObject("frame") ?: return
+    private fun rememberShown(server: String, text: String): String? {
+        val frame = server(server)?.optJSONObject("direct")?.optJSONObject("frame") ?: return null
         fun number(name: String, within: String = text) =
             Regex("\"" + Regex.escape(name) + "\"\\s*:\\s*(-?[0-9.]+)").find(within)?.groupValues?.get(1)
-        val window = number(frame.optString("window")) ?: return
-        val scale = number(frame.optString("scale")) ?: return
-        val bounds = Regex("\"" + Regex.escape(frame.optString("bounds")) + "\"\\s*:\\s*\\{[^}]*\\}").find(text)?.value ?: return
-        shownAt["$server/$window"] = listOf("scale" to scale, "left" to (number("x", bounds) ?: return), "top" to (number("y", bounds) ?: return))
+        val window = number(frame.optString("window")) ?: return null
+        val scale = number(frame.optString("scale")) ?: return null
+        val bounds = Regex("\"" + Regex.escape(frame.optString("bounds")) + "\"\\s*:\\s*\\{[^}]*\\}").find(text)?.value ?: return null
+        shownAt["$server/$window"] = listOf("scale" to scale, "left" to (number("x", bounds) ?: return null), "top" to (number("y", bounds) ?: return null))
+        // The last count of controls the service gave for this window says whether it describes any.
+        frame.optString("controls").takeIf(String::isNotEmpty)?.let { name ->
+            Regex("\"" + Regex.escape(name) + "\"\\s*:\\s*([0-9]+)").findAll(text).lastOrNull()?.groupValues?.get(1)?.let { count ->
+                if (count == "0") bare += "$server/$window" else bare -= "$server/$window"
+            }
+        }
+        return window
     }
     private fun directly(server: String, method: String, input: JSONObject): McpReply? {
         val rule = server(server)?.optJSONObject("direct") ?: return null
         val asked = rule.optJSONObject("when") ?: return null
-        if (asked.keySet().any { input.opt(it)?.toString() != asked.get(it).toString() }) return null
         val window = input.opt(rule.optString("window"))?.toString() ?: return null
+        // A window that describes none of its controls takes nothing the service sends in the background either.
+        if ("$server/$window" !in bare && asked.keySet().any { input.opt(it)?.toString() != asked.get(it).toString() }) return null
         val actions = rule.optJSONObject("methods") ?: return null
         fun names(from: JSONObject, key: String) = from.optJSONArray(key)?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
         fun call(method: String, given: JSONObject): List<String>? {
@@ -654,29 +674,46 @@ internal class DesktopMcp(
         val key = "$server/$window/$method"
         if (sentStraight.remove(key)) return null
         var changed = false
+        // In a batch, what came into view after each step is kept, so many screens are read in one call.
+        val seen = LinkedHashSet<String>()
         for ((index, arguments) in calls.withIndex()) {
             if (index > 0) Thread.sleep(batch?.let { input.optLong(it.optString("delay"), 150L) }?.coerceIn(0L, 2_000L) ?: 0L)
             val answer = (direct ?: ::sendStraight)(arguments)?.takeIf { it.optBoolean("delivered") }
                 ?: return if (index == 0) null else McpReply(SENT_STRAIGHT + "只送出了前 $index 步。")
             if (answer.optDouble("changed", 0.0) >= 0.002) changed = true
+            if (calls.size > 1 && index < calls.lastIndex && "$server/$window" in bare)
+                wordsOn(server, window)?.lineSequence()?.mapTo(seen) { it.substringAfter(' ').substringAfter(' ') }
         }
-        if (changed) return McpReply(SENT_STRAIGHT)
+        val passed = seen.filter(String::isNotBlank).take(600).takeIf { it.isNotEmpty() }
+            ?.joinToString("\n", "\n" + WORDS_PASSED + "\n").orEmpty()
+        if (changed) return McpReply(SENT_STRAIGHT + passed)
         sentStraight += key
         return McpReply(SENT_STRAIGHT + STRAIGHT_UNCHANGED)
     }
-    private fun sendStraight(arguments: List<String>): JSONObject? {
+    private fun helper(arguments: List<String>): String? {
         val program = env["REDUCTION_WORKSPACE_HELPER"]?.takeIf(String::isNotBlank)?.let { File(File(it).parentFile, "ReductionPet.exe") }
             ?.takeIf(File::isFile) ?: return null
         return try {
             val process = ProcessBuilder(listOf(program.path) + arguments).redirectErrorStream(true).start()
             process.outputStream.close()
-            val text = process.inputStream.bufferedReader().readText()
+            val text = process.inputStream.bufferedReader(Charsets.UTF_8).readText()
             if (!process.waitFor(15, TimeUnit.SECONDS)) { process.destroyForcibly(); return null }
-            JSONObject(text.trim().lines().last())
+            text.takeIf { process.exitValue() == 0 }
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt(); null
         } catch (_: Exception) { null }
     }
+    private fun sendStraight(arguments: List<String>): JSONObject? =
+        helper(arguments)?.trim()?.lines()?.lastOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
+    /** The words a window shows, one line each as "x y words", placed in the picture the service last described. */
+    private fun wordsOn(server: String, window: String): String? {
+        val shown = shownAt["$server/$window"] ?: return null
+        val encoder = java.util.Base64.getEncoder()
+        fun value(text: String) = encoder.encodeToString(text.toByteArray(Charsets.UTF_8))
+        val arguments = listOf("--read", "--window", value(window)) + shown.flatMap { (name, number) -> listOf("--$name", value(number)) }
+        return (words ?: ::helper)(arguments)?.trim()?.takeIf(String::isNotEmpty)
+    }
+    private val bare = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private fun observedAfter(server: String, input: JSONObject, signal: CancelSignal, always: Boolean = false): McpReply? {
         val rule = server(server)?.optJSONObject("observeAfter") ?: return null
         fun names(key: String) = rule.optJSONArray(key)?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
@@ -1125,6 +1162,8 @@ internal class DesktopMcp(
         const val ACTING_WINDOW_SECONDS = 30L
         const val OBSERVED_AFTER = "动作后的画面："
         const val SENT_STRAIGHT = "已直接送到窗口，没有占用键鼠。"
+        const val WORDS_SHOWN = "这个窗口不提供控件，下面是画面上的文字（每行：x y 文字；x y 是这行字的中心，可直接用来点）："
+        const val WORDS_PASSED = "各步之间出现过的文字："
         const val STRAIGHT_UNCHANGED = "画面没有变化；确认没生效的话，原样再调用一次，会改用键鼠。"
         const val TAKEN_OVER = "用户按了停止，已停下。等用户再开口后继续，这之前不要用任何办法操作界面。"
         const val CONSENT_SCOPE_DESCRIPTION = "同意范围：填这次要操作的目标（例如目标程序或窗口所属程序的进程号）。同一任务里同意过同一个值后，这个值范围内会修改的调用不再询问；换一个值会重新确认。"
