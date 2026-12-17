@@ -689,7 +689,7 @@ payload={"schema":1,"channel":channel,"candidate":candidate or None,"version":ve
          "checks":{"frontend":group_entry(frontend,"frontend"),
                    "windows":group_entry(windows,"windows-checks"),
                    "verifyRelease":group_entry(gate,":verifyRelease")},
-         "status":"installed-unsealed" if install_outcome=="passed" else "not-installed",
+         "status":"installed-unsealed" if install_outcome=="passed" else ("install-unverified" if install_outcome=="failed" else "not-installed"),
          "at":datetime.now(timezone.utc).isoformat()}
 if build_log: payload["build"]["log"]=build_log
 failures=[]
@@ -803,7 +803,16 @@ PY
         write_try_receipt "$channel" "$candidate" "$version" "" passed "$quick_log" failed \
             "" "" "" "" "" "" "" "" ""
         timing_table try
-        die "try: install failed; nothing was checked"
+        # The installer may already have replaced files before its health or identity check failed.
+        previous="$(previous_sealed_version "$channel" || true)"
+        if [ -n "$previous" ]; then
+            printf 'try: install failed; the program on this machine may be replaced and is not verified; restore: bash %s install %s %s\n' \
+                "$ROOT/dev/release/release.sh" "$channel" "$previous" >&2
+        else
+            printf 'try: install failed; the program on this machine may be replaced and is not verified; no sealed %s version is available to restore\n' \
+                "$channel" >&2
+        fi
+        exit 1
     fi
     INSTALLED_RELEASE="$(cat "$install_release_file" 2>/dev/null || true)"
     write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" passed "$quick_log" passed \
