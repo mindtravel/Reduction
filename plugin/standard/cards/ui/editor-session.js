@@ -35,13 +35,16 @@ export class CardEditorSession {
   }
   rebase(base) { this.base=base;this.rejected=undefined; }
   applyMerge({snapshot, fields}) {
+    // A title still showing the old path was never typed by the user: it follows the outside
+    // rename instead of reading as an intent to rename the card back.
+    const name=normalizedCardName(fields.name)===this.base.path?snapshot.path:fields.name;
     this.base=editorBase(snapshot);
     this.rejected=undefined;
-    this.current={...fields};
-    const dirty=fields.text!==this.base.text || normalizedCardName(fields.name)!==this.base.path;
+    this.current={...fields,name};
+    const dirty=fields.text!==this.base.text || normalizedCardName(name)!==this.base.path;
     if (dirty) this.persist(this.current, undefined);
     else this.discardDraft();
-    return {dirty};
+    return {dirty,name};
   }
   rememberMergeConflict(fields) {
     this.rejected=undefined;

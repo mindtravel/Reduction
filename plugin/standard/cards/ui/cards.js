@@ -697,6 +697,7 @@ function resolveBlockConflict(conflict, choice) {
       if (frame) frame.cardSource = snapshot.content;
     }
     const applied = editor.applyMerge({snapshot, fields:fields()});
+    ui.els.cardNameInput.value = applied.name;
     resetUndo();
     if (applied.dirty) {
       if (!composing) { clearTimeout(saveTimer); saveTimer = setTimeout(autoSave, 0); }
@@ -753,6 +754,7 @@ function mergeSnapshotIntoEditor(snapshot) {
   activeBlockConflicts = 0;
   pendingMergeSnapshot = null;
   const applied = editor.applyMerge({snapshot, fields:fields()});
+  ui.els.cardNameInput.value = applied.name;
   resetUndo();
   if (applied.dirty) {
     if (!composing) { clearTimeout(saveTimer); saveTimer = setTimeout(autoSave, 0); }
