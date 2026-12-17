@@ -90,7 +90,12 @@ class DesktopPhoneRoutes(
                     Logs.add("Personal exchange rejected: " + error.javaClass.simpleName)
                     return json(400, """{"error":"个人库快照或配对无效"}""")
                 }
-                if (result.changed) onTransferApplied(result)
+                if (result.changed) {
+                    // Said aloud so a sync that never settles can be seen from the computer: which cards keep arriving.
+                    System.err.println("Phone sync changed the library: " + result.cards.take(5).joinToString(",") +
+                        " (" + result.cards.size + " cards)")
+                    onTransferApplied(result)
+                }
                 Reply(200, mapOf("Content-Type" to "application/json; charset=utf-8", "Cache-Control" to "no-store"), result.payload.toString().toByteArray(Charsets.UTF_8))
             }
             else -> json(404, "{}")
