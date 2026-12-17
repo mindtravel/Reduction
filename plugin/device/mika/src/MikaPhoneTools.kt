@@ -2,6 +2,7 @@ package com.mindtravel.reduction.plugin.device.mika
 
 import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.model.ToolFailures
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -82,7 +83,8 @@ class MikaPhoneTools(private val transport: MikaTransport) {
         try {
             complete(request(), taskId, receipt)
         } catch (problem: ToolProblem) {
-            failure(problem.code, problem.message ?: "Mika 请求失败", taskId)
+            // The receipt shape stays: a phone task that failed is looked up again by its task_id.
+            failure(problem.code, ToolFailures.redact(problem.message ?: "Mika 请求失败"), taskId)
         }
 
     private fun complete(response: JSONObject, taskId: String?, receipt: Boolean): ToolExecution {
