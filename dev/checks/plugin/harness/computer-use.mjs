@@ -56,7 +56,7 @@ assert.equal(cua.exclusiveGroup, 'computer-use');
 assert.equal(Object.hasOwn(cua, 'default'), false, 'installed computer use is not selected by default');
 assert.equal(cua.mcpServer.consentScope, 'pid');
 assert.ok(cua.usage && cua.usage.trim(), 'plugin carries model-facing usage notes');
-for (const word of ['run_steps', 'run_script', 'parse_visual_regions', 'get_guide', '后台', '弹窗']) {
+for (const word of ['run_steps', 'run_script', 'include_screenshot', 'get_guide', '弹窗']) {
   assert.ok(cua.usage.includes(word), 'usage mentions ' + word);
 }
 assert.deepEqual(cua.mcpServer.launch, {

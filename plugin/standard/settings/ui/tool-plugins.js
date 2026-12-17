@@ -395,7 +395,7 @@ export function bindToolPlugins(section, research, desktop, connectSection = nul
 
   const vectorMarks = new Set(['github','tailscale','mcp-xhs','mcp-rss','mcp-outlook','mcp-demo','card','block-private','redact-private','pen-input','pen-annotation']);
   const repositories = new Map([
-    ['mcp-xhs','xpzouying/xiaohongshu-mcp'], ['mcp-cua','trycua/cua'], ['mcp-outlook','Softeria/ms-365-mcp-server'],
+    ['mcp-xhs','xpzouying/xiaohongshu-mcp'], ['mcp-cua','trycua/cua'], ['mcp-wcu','Yu-tao-Li/dsh-computer-use-win'], ['mcp-outlook','Softeria/ms-365-mcp-server'],
     ['mcp-rss','sansan0/TrendRadar'], ['mcp-demo','modelcontextprotocol/servers/tree/main/src/everything'],
     ['tailscale','tailscale/tailscale'], ['card','mindtravel/Reduction/tree/beta/plugin/standard/cards'],
     ['eyetrax','ck-zhang/eyetrax'], ['eyegestures','NativeSensors/EyeGestures'], ['webgazer','brownhci/WebGazer']
