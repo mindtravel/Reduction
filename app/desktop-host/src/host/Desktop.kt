@@ -135,9 +135,22 @@ class Desktop(
     private val personalWorkspace = DesktopBetaWorkspace(data)
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
         AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), scope)
+    private var maintenanceThread: Thread? = null
     internal fun serverReady() {
         workspaceStartup.serverReady()
         relayTunnel?.start()
+        if (maintenanceThread == null) {
+            maintenanceThread = Thread({
+                // Let the first screen settle; this is a startup delay, not a state poll.
+                runCatching { Thread.sleep(10_000L) }
+                runCatching { DesktopStartupTiming.measure("dataMaintenance") { dataMaintenance.cleanup() } }
+                    .onFailure { Logs.add("数据清理失败：" + (it.message ?: it.javaClass.simpleName)) }
+            }, "reduction-data-maintenance").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+                start()
+            }
+        }
     }
 
     internal fun setExitHandler(handler: () -> Unit) { exitHandler = handler }
@@ -224,6 +237,25 @@ class Desktop(
     private val scope = CoroutineScope(SupervisorJob() + main.asCoroutineDispatcher())
 
     private val page: PageLink = PageLink(playingId = { speech.playingId })
+    /** Set by the one open path below; cleanup reads only this flag. */
+    private val libraryHealth = LibraryHealth()
+    private val dataMaintenance = DataDirectoryMaintenance(data,
+        activePaths = {
+            listOf("library-core", "directory-lock", "chat-context", "personal-log", "library-snapshots", "library-recovery")
+                .flatMap { DataDirectoryManifest.entry(it).paths }
+                .map { File(data, it.trimEnd('/')).toPath().toAbsolutePath().normalize() }.toSet()
+        },
+        activeTraceIds = { diagnosticLog.activeTraceIds() },
+        libraryOpened = { libraryHealth.isOpen },
+        lease = dataLock,
+        // The host has no trace-to-task map, so any unfinished work means "cannot say": no trace
+        // is cleaned while it runs.
+        unfinishedTraceIds = {
+            val busy = conversation.isBusy() ||
+                (workspacesOwner.currentOrNull()?.pendingWork()?.length() ?: 0) > 0 ||
+                captures.holders().length() > 0
+            if (busy) null else emptySet()
+        })
     private val diagnosticLog = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
         build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
         recoveryExecutor = java.util.concurrent.Executor { task ->
@@ -240,7 +272,7 @@ class Desktop(
     private val apiCredentialCipher by lazy { DesktopSettingsKey.locked(configDir.toPath(), DesktopSettingsKey::read) }
     private val integrationConfig = IntegrationConfig(File(configDir,"integrations.json"), { apiCredentialCipher.seal(it) }, { apiCredentialCipher.open(it) })
     private val toolPlugins = ToolPlugins(configDir, DesktopMcp.windows(data, { company.workspaceSandbox() },
-        approval = { request, _ -> page.askApproval(request.id, request.title, request.message) },
+        approval = { request, answer -> askConfirmation(request, answer) },
         approvalResolved = { id, outcome -> page.approvalResolved(id, outcome) },
         confirmationsChanged = { page.onTasksChanged() }),
         com.mindtravel.reduction.app.desktopcommon.host.DesktopSearch(integrationConfig) { settings.load() }) {
@@ -249,7 +281,7 @@ class Desktop(
     }
     private val personalStore = data.let { directory ->
         com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE)) }
-    }
+    }.also { libraryHealth.confirmOpened(data) }
     private val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)
     private val settings = DesktopSettings(configDir, librarySettings)
     private val settingsEditLock = Any()
@@ -317,8 +349,11 @@ class Desktop(
     /** The machine's own loudspeakers and microphone; null when they cannot be reached, and the page stands in. */
     private val audio = SystemAudio.find(DesktopRuntime.platform.audio)
     private val microphones = DesktopRuntime.platform.audio.microphones(File(configDir, "microphone-input"))
+    // Always direct: through this machine's system proxy the same handshake measured 760 ms instead of 45 ms.
     private val doubaoRealtime = DoubaoRealtime(client = okhttp3.OkHttpClient.Builder()
-        .followRedirects(false).followSslRedirects(false).build())
+        .proxy(java.net.Proxy.NO_PROXY)
+        .followRedirects(false).followSslRedirects(false).build(),
+        diagnostics = { Logs.add("语音：$it") })
     private val doubaoSpeech = DoubaoSpeech(doubaoRealtime,
         { integrationConfig.voiceService().doubaoCredential }, { integrationConfig.voiceService().doubaoVoice })
     private val streamingVoice: DoubaoStreamingCapture? by lazy {
@@ -426,6 +461,7 @@ class Desktop(
                 Logs.add("退出清理失败（$name）：${failure.message ?: failure.javaClass.simpleName}")
             }
         }
+        step("数据清理") { dataMaintenance.close() }
         step("对话") { chat.cancel() }
         step("卡片任务") { cardJobs.close() }
         step("录音") { captures.close() }
@@ -691,10 +727,12 @@ class Desktop(
         val line = synchronized(petWait) {
             if (after != null) {
                 val deadline = System.currentTimeMillis() + 25_000L
-                while (petLine.id == after) {
+                // The stop key follows whether the assistant is operating the desktop, so that is looked at every few seconds.
+                val acting = toolPlugins.desktopActing()
+                while (petLine.id == after && toolPlugins.desktopActing() == acting) {
                     val left = deadline - System.currentTimeMillis()
                     if (left <= 0) break
-                    petWait.wait(left)
+                    petWait.wait(minOf(left, 3_000L))
                 }
             }
             petLine
@@ -703,6 +741,7 @@ class Desktop(
         val skin = currentPetSkin
         val undos = cards.availableUndos(line.undos)
         return JSONObject().put("choices", JSONArray())
+        .put("acting", toolPlugins.desktopActing())
         .put("exiting", exitStarted)
         .put("state", when {
             petListening -> "listening"
@@ -729,6 +768,51 @@ class Desktop(
         .toString()
     }
 
+    /**
+     * What the user asked the assistant to operate is not asked again. A step that cannot be undone
+     * is announced aloud and then goes ahead after a few seconds unless the user says to wait or
+     * presses the stop key. Without voice the dialog asks instead, and nothing goes ahead by itself.
+     */
+    private fun askConfirmation(request: McpApprovalRequest, answer: (McpApproval) -> Unit) {
+        if (!request.irreversible) {
+            petSays(SpokenConfirmation.notice(request))
+            answer(McpApproval.ALLOW_TASK)
+            return
+        }
+        val spoken = audio != null && runCatching { integrationConfig.voiceService().usesDoubao }.getOrDefault(false)
+        if (!spoken) { page.askApproval(request.id, request.title, request.message); return }
+        val question = SpokenConfirmation.question(request)
+        petSays(question)
+        runCatching { speech.speak(request.id, question) }
+        scope.launch {
+            kotlinx.coroutines.delay(CONFIRMATION_COUNTDOWN_MILLIS)
+            // Someone who has started to speak is heard out first; what they said decides.
+            var spoke = false
+            while (petListening && pendingConfirmationIds().contains(request.id)) { spoke = true; kotlinx.coroutines.delay(200) }
+            if (spoke) kotlinx.coroutines.delay(CONFIRMATION_HEARD_OUT_MILLIS)
+            if (pendingConfirmationIds().contains(request.id)) toolPlugins.answerConfirmation(request.id, "allow")
+        }
+    }
+
+    private fun pendingConfirmationIds(): List<String> {
+        val pending = toolPlugins.pendingConfirmations()
+        return (0 until pending.length()).map { pending.getJSONObject(it).optString("id") }
+    }
+
+    /**
+     * A short spoken yes or no answers the oldest waiting confirmation instead of becoming a message.
+     * Anything else said while a step is waiting stops that step and goes on as an ordinary message,
+     * so the step never goes ahead over something the user was saying about it.
+     */
+    private fun answerSpokenConfirmation(text: String): Boolean {
+        val id = pendingConfirmationIds().firstOrNull() ?: return false
+        val allowed = SpokenConfirmation.decision(text)
+        if (allowed == null) { toolPlugins.answerConfirmation(id, "deny"); return false }
+        toolPlugins.answerConfirmation(id, if (allowed) "allow" else "deny")
+        petSays(if (allowed) "好，继续。" else "好，这一步不做。")
+        return true
+    }
+
     private fun deliverCaptureText(owner: CaptureOwner, purpose: CapturePurpose, captureId: String, text: String,
                                    submission: String, traceId: String? = null,
                                    diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
@@ -736,6 +820,7 @@ class Desktop(
             page.onCaptureText(captureId, submission, text)
             return
         }
+        if (purpose != CapturePurpose.Dictation && answerSpokenConfirmation(text)) return
         if (purpose != CapturePurpose.Dictation) page.onUserMessageEcho(submission, text)
         deliverPetTranscript(purpose, text, { tidy(settings.load(), text, diagnostic) }) { line, kind ->
             petSays(line, kind = kind)
@@ -830,6 +915,14 @@ class Desktop(
         }
     }
 
+    internal fun dataUsage(): String = dataMaintenance.usage().toString()
+    internal fun cleanupDataNow(): String = dataMaintenance.cleanup().toString()
+    internal fun openExportsFolder(): Boolean {
+        val folder = File(data, "exports")
+        if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) return false
+        return runCatching { DesktopRuntime.platform.files.openFolder(folder); true }.getOrDefault(false)
+    }
+
     // ── the web server ──────────────────────────────────────────────────────
 
 
@@ -856,7 +949,10 @@ class Desktop(
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,
             modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText,
             captureTrace = { captures.submissionTrace(it) },
-            startupNotice = { startupNotice }
+            startupNotice = { startupNotice },
+            dataUsage = ::dataUsage,
+            cleanupDataNow = ::cleanupDataNow,
+            openExportsFolder = ::openExportsFolder
         )
     }
     private val http by lazy {
@@ -872,6 +968,9 @@ class Desktop(
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
             answerApproval = { id, allowed -> toolPlugins.answerConfirmation(id, if (allowed) "allow" else "deny") },
+            stopDesktop = {
+                toolPlugins.stopDesktop().also { stopped -> if (stopped) petSays("好，停下了。说一声我再继续。") }
+            },
             firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = { workspacesOwner.currentOrNull()?.saveRoleModels(it) ?: error("当前工作区尚未启动") }, asrReady = ::asrReady,
             onPhonePaired = { pair -> relayTunnel?.allow(pair.phone, pair.relayCredential()) },
             onPhoneRemoved = { phone -> relayTunnel?.revoke(phone) },
@@ -923,6 +1022,10 @@ class Desktop(
         WavPcm.parse(javaClass.classLoader.getResourceAsStream(name)!!.use { it.readBytes() }).data
 
     private companion object {
+        /** Time to say the announcement plus about three seconds in which the user can say to wait. */
+        const val CONFIRMATION_COUNTDOWN_MILLIS = 7_000L
+        /** After the user stops speaking, how long their words get to arrive before the step goes ahead. */
+        const val CONFIRMATION_HEARD_OUT_MILLIS = 4_000L
         const val SAMPLE_RATE = 24_000
 
         /** What the model is asked to do with a dictation. */

@@ -118,7 +118,8 @@ const contractScripts = {
   'accessibility': '../plugin/standard/ui/accessibility-contract.mjs',
   'computer-readiness': '../plugin/standard/ui/computer-readiness-contract.mjs',
   'card-pdf-reading': '../plugin/standard/ui/card-pdf-reading.mjs',
-  'desktop-exit': '../plugin/standard/ui/desktop-exit-contract.mjs'
+  'desktop-exit': '../plugin/standard/ui/desktop-exit-contract.mjs',
+  'data-directory-settings': '../plugin/standard/ui/data-directory-settings-contract.mjs'
 };
 
 async function runContract(id, dir, log) {

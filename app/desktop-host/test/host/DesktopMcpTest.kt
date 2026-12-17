@@ -178,7 +178,7 @@ class DesktopMcpTest {
 
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
-                        approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null): FakeMcp {
+                        approval: ((McpApprovalRequest, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null, pluginUsage: String? = null, yieldsToUser: Boolean = false, timeouts: JSONObject? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -258,7 +258,8 @@ function session() {
         write({id, ok:false, code:'M05', detail:'timeout'});
         return;
       }
-      write({id, ok:true, events:['M01','M02'], text:'done:' + request.method + ':' + JSON.stringify(request.arguments || {}) + ':' + child.pid + ':' + calls, pictures:[]});
+      const reply = {id, ok:true, events:['M01','M02'], text:'done:' + request.method + ':' + JSON.stringify(request.arguments || {}) + ':' + child.pid + ':' + calls, pictures:[]};
+      if (request.arguments?.note === 'long batch') setTimeout(() => write(reply), 700); else write(reply);
       return;
     }
     write({id, ok:false, code:'invalid_request'});
@@ -293,6 +294,8 @@ if (process.argv.includes('--session')) session(); else oneShot();
                 .apply {
                     if (consentScope != null) put("consentScope", consentScope)
                     if (cleanupTool != null) put("cleanupTool", cleanupTool)
+                    if (yieldsToUser) put("yieldsToUser", true)
+                    if (timeouts != null) put("timeouts", timeouts)
                 })
         val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft,
             approval = approval, approvalTimeoutMillis = approvalTimeoutMillis,
@@ -348,6 +351,57 @@ if (process.argv.includes('--session')) session(); else oneShot();
             rich.execute("""{"flag":true,"amount":2,"tags":[],"target":{"name":"stalled"},"mode":"two"}""") }
         assertTrue("a timeout is named as one: ${stalled.message}", stalled.message.orEmpty().contains("限定时间"))
         println("MCP_SCHEMA_TRACE failure S01=Declared S02=Called S05=Failed")
+        mcp.closeTask(signal)
+    }
+
+    @Test fun theStopKeyHaltsDesktopActionsUntilThePersonSpeaksAgain() {
+        val fake = fakeMcp(yieldsToUser = true, approval = { _, callback -> callback(McpApproval.ALLOW_TASK) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        assertFalse("nothing is acting before the first action", mcp.desktopActing())
+        assertFalse("the key stops nothing when nothing is acting", mcp.stopDesktop())
+        assertTrue(tools.getValue("write_note").execute("""{"note":"one"}""").startsWith("done:write_note"))
+        assertTrue("an action that yields to the person shows the stop key", mcp.desktopActing())
+
+        assertTrue(mcp.stopDesktop())
+        assertFalse(mcp.desktopActing())
+        val before = fake.log().count { it.optString("kind") == "query" }
+        val stopped = assertThrows(ToolProblem::class.java) { tools.getValue("write_note").execute("""{"note":"two"}""") }
+        assertEquals("denied", stopped.code)
+        assertTrue(stopped.message.orEmpty(), stopped.message.orEmpty().contains("停止"))
+        assertEquals("a stopped action never reaches the service", before, fake.log().count { it.optString("kind") == "query" })
+        assertTrue("reading stays possible while stopped", tools.getValue("read_note").execute("""{"note":"look"}""").startsWith("done:read_note"))
+
+        mcp.localTurn()
+        assertTrue(tools.getValue("write_note").execute("""{"note":"three"}""").startsWith("done:write_note"))
+        mcp.closeTask(signal)
+    }
+
+    @Test fun aToolThatDeclaresALongerRunIsWaitedForThatLong() {
+        val short = fakeMcp(queryTimeoutMillis = 250)
+        val shortSignal = CancelSignal()
+        val shortTools = short.desktop.tools(shortSignal, true, { it }, { true }).associateBy { it.spec.name }
+        assertEquals("without a declaration the ordinary wait applies", "unavailable",
+            assertThrows(ToolProblem::class.java) { shortTools.getValue("read_note").execute("""{"note":"long batch"}""") }.code)
+        short.desktop.closeTask(shortSignal)
+
+        val long = fakeMcp(queryTimeoutMillis = 250, timeouts = JSONObject().put("read_note", 2))
+        val longSignal = CancelSignal()
+        val longTools = long.desktop.tools(longSignal, true, { it }, { true }).associateBy { it.spec.name }
+        assertTrue(longTools.getValue("read_note").execute("""{"note":"long batch"}""").startsWith("done:read_note"))
+        long.desktop.closeTask(longSignal)
+    }
+
+    @Test fun aServiceThatDoesNotYieldIsNotStoppedByTheKey() {
+        val fake = fakeMcp(approval = { _, callback -> callback(McpApproval.ALLOW_TASK) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        assertTrue(tools.getValue("write_note").execute("""{"note":"one"}""").startsWith("done:write_note"))
+        assertFalse(mcp.desktopActing())
+        assertFalse(mcp.stopDesktop())
+        assertTrue(tools.getValue("write_note").execute("""{"note":"two"}""").startsWith("done:write_note"))
         mcp.closeTask(signal)
     }
 

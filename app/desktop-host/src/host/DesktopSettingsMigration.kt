@@ -20,7 +20,8 @@ import kotlin.system.exitProcess
 
 /** Explicit installation operation. The running host never imports old settings. */
 object DesktopSettingsMigration {
-    private const val LEGACY = "settings.json"
+    /** The one file name the installer converts; the data-directory manifest names backups of it. */
+    internal const val LEGACY_SETTINGS_FILE = "settings.json"
     private const val DATABASE = PERSONAL_LIBRARY_FILE
     private const val RECEIPT = "settings-conversion.json"
     private val digestPattern = Regex("[a-f0-9]{64}")
@@ -47,9 +48,9 @@ object DesktopSettingsMigration {
     }
 
     internal fun convert(config: Path, data: Path, journal: Path) {
-        if (Files.notExists(config.resolve(LEGACY), NOFOLLOW_LINKS)) return
+        if (Files.notExists(config.resolve(LEGACY_SETTINGS_FILE), NOFOLLOW_LINKS)) return
         val directory = config.toRealPath()
-        val legacy = directory.resolve(LEGACY)
+        val legacy = directory.resolve(LEGACY_SETTINGS_FILE)
         check(Files.isRegularFile(legacy, NOFOLLOW_LINKS))
         val database = data.resolve(DATABASE)
         val checkpoint = LibraryRecovery.settingsCheckpoint(database, journal)

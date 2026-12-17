@@ -1801,7 +1801,13 @@ class BetaDispatchIntegrationTest {
                 h.assistantRows().any { it.getString("content").contains("执行环境没能启动") }
             }
             val line = h.assistantRows().first { it.getString("content").contains("执行环境没能启动") }
-            assertFalse(line.getString("content").contains("Isolated workspace command unavailable"))
+            val rows = h.taskRows()
+            val row = (0 until rows.length()).map(rows::getJSONObject).first { it.has("failure") }
+            val message = row.getJSONObject("failure").getString("message")
+            val detailLine = message.substringAfter("：")
+            assertTrue("the failure message has a detail line: " + message, detailLine.isNotBlank())
+            assertFalse("the detail line is one line: " + message, message.contains("\n"))
+            assertTrue("the launcher detail line is shown: " + line.getString("content"), line.getString("content").contains(detailLine))
             assertTrue("the master received the host cause", h.gateway.masterMessages.map(::JSONObject).any {
                 it.optString("kind") == "worker_report" && it.optString("summary").contains("执行环境没能启动")
             })
@@ -1810,15 +1816,25 @@ class BetaDispatchIntegrationTest {
 
     @Test fun modelFailureReachesTheConversationWithItsOwnCause() {
         fixture("model-failure").use { h ->
-            h.gateway.workerFailure = IllegalStateException("provider exploded with a stack-like detail")
+            h.gateway.workerFailure = IllegalStateException("provider exploded with a stack-like detail; key fixture-key")
             h.submit("帮我整理卡片")
             h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
             h.gateway.workerGate.countDown()
-            h.await("model cause in the conversation") {
-                h.assistantRows().any { it.getString("content").contains("模型请求失败") }
+            try {
+                h.await("model cause in the conversation") {
+                    h.assistantRows().any { it.getString("content").contains("模型请求失败") }
+                }
+            } catch (failure: Throwable) {
+                throw AssertionError(failure.message + " rows=" + h.assistantRows(), failure)
             }
             val line = h.assistantRows().first { it.getString("content").contains("模型请求失败") }
-            assertFalse(line.getString("content").contains("provider exploded"))
+            assertTrue("the model failure detail line is shown: " + line.getString("content"), line.getString("content").contains("provider exploded with a stack-like detail"))
+            assertFalse("the conversation line leaked the provider key: " + line.getString("content"),
+                line.getString("content").contains("fixture-key"))
+            val rows = h.taskRows()
+            val row = (0 until rows.length()).map(rows::getJSONObject).first { it.has("failure") }
+            assertFalse("the projected failure message leaked the provider key",
+                row.getJSONObject("failure").getString("message").contains("fixture-key"))
         }
     }
 
@@ -1834,6 +1850,8 @@ class BetaDispatchIntegrationTest {
             h.await("stop cause in the conversation") {
                 h.assistantRows().any { it.getString("content").contains("被停止") }
             }
+            val stop = h.assistantRows().first { it.getString("content").contains("被停止") }
+            assertTrue("the stop detail line is shown: " + stop.getString("content"), stop.getString("content").contains("用户要求停止"))
         }
     }
 

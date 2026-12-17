@@ -82,6 +82,7 @@ object PersonalWire {
         require(obj.keys().asSequence().toSet() == names.toSet()) { "Unexpected personal library fields" }
     }
 
+
     // Re-encoding typed rows rejects extra fields and JSON coercions on either host.
     private fun <T> checked(row: JSONArray, decode: () -> T, encode: (T) -> JSONArray): T =
         decode().also { require(digest(row) == digest(encode(it))) { "Invalid typed personal record" } }

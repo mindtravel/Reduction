@@ -187,7 +187,7 @@ class CardRepositoryTest {
 
     private fun saveEditor(repository: CardRepository, reference: String, content: String): String {
         val request = org.json.JSONObject(repository.cardEditorSnapshot(repository.idOf(reference).value))
-            .apply { remove("path") }
+            .apply { remove("path"); remove("source") }
             .put("action","save").put("operationId",java.util.UUID.randomUUID().toString()).put("content",content)
         return org.json.JSONObject(repository.submitCardWrite(request.toString())).getString("status")
     }
@@ -301,10 +301,11 @@ class CardRepositoryTest {
         val id = cards.idOf("备忘").value
         cards.delete("备忘")
         assertEquals(2, changed.size)
-        val saved = org.json.JSONObject(changed[0])
-        assertEquals(setOf(id), saved.keySet())
-        assertEquals(64, saved.getString(id).length)
-        assertEquals("", org.json.JSONObject(changed[1]).getString(id))
+        val saved = org.json.JSONObject(changed[0]).getJSONObject(id)
+        assertEquals(setOf("revision", "source"), saved.keySet())
+        assertEquals(64, saved.getString("revision").length)
+        assertEquals("self", saved.getJSONObject("source").getString("kind"))
+        assertEquals("", org.json.JSONObject(changed[1]).getJSONObject(id).getString("revision"))
     }
 
     @Test

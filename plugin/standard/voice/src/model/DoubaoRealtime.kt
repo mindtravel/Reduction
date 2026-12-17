@@ -48,7 +48,53 @@ class DoubaoRealtime(
 
     /** One press-to-talk utterance. Send microphone frames, read partials, then [Listen.finish] for the final text. */
     fun listen(apiKey: String, onPartial: (finalized: String, tentative: String) -> Unit): Listen =
-        Listen(apiKey, onPartial).also { it.open() }
+        Listen(apiKey, onPartial).also { it.begin() }
+
+    /**
+     * Opens the next listen connection ahead of the key press, so the press itself waits for nothing.
+     * A spare that the service closed, or that sat too long, is simply thrown away.
+     */
+    fun prewarm(apiKey: String) {
+        if (apiKey.isBlank()) return
+        spare.get()?.let { if (it.usable(apiKey)) return }
+        if (!warming.compareAndSet(false, true)) return
+        Thread({
+            val wire = Wire(apiKey, transcriptionEndpoint, "豆包听写")
+            try {
+                wire.open(listenCreate())
+                spare.getAndSet(Spare(apiKey, wire, System.nanoTime()))?.wire?.close()
+            } catch (_: Throwable) {
+                wire.close()
+            } finally {
+                warming.set(false)
+            }
+        }, "doubao-listen-prewarm").apply { isDaemon = true; start() }
+    }
+
+    private inner class Spare(val key: String, val wire: Wire, val openedNs: Long) {
+        fun usable(apiKey: String) = key == apiKey && !wire.dead &&
+            System.nanoTime() - openedNs < TimeUnit.MILLISECONDS.toNanos(SPARE_MAX_AGE_MILLIS)
+    }
+    private val spare = java.util.concurrent.atomic.AtomicReference<Spare?>()
+    private val warming = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun takeSpare(apiKey: String): Wire? {
+        val held = spare.getAndSet(null) ?: return null
+        if (held.usable(apiKey)) return held.wire
+        held.wire.close()
+        return null
+    }
+
+    private fun listenCreate(): JSONObject {
+        val input = JSONObject()
+            .put("format", JSONObject().put("type", "pcm").put("rate", INPUT_RATE))
+            .put("transcription", JSONObject().put("model", TRANSCRIPTION_MODEL))
+            .put("turn_detection", JSONObject().put("type", "server_vad")
+                .put("silence_duration_ms", VAD_SILENCE_MILLIS))
+        return JSONObject().put("type", "session.create").put("event_id", eventId())
+            .put("session", JSONObject().put("type", "transcription")
+                .put("audio", JSONObject().put("input", input)))
+    }
 
     /** One spoken reply. Text may be committed句-by-句; audio is forwarded as it arrives. */
     fun speak(apiKey: String, voice: String?): Speak = Speak(apiKey, voice)
@@ -65,6 +111,8 @@ class DoubaoRealtime(
         private val opened = CountDownLatch(1)
         @Volatile var socket: WebSocket? = null
         @Volatile protected var failure: String? = null
+        /** The service or the network ended this connection. */
+        @Volatile var dead = false
 
         fun open(create: JSONObject) {
             val request = Request.Builder().url(endpoint).header("X-Api-Key", apiKey).build()
@@ -98,11 +146,13 @@ class DoubaoRealtime(
 
         protected fun fail(message: String) {
             failure = redact(message)
+            dead = true
             opened.countDown()
             incoming.offer(Event.Failure(failure.orEmpty()))
         }
 
         protected fun closed() {
+            dead = true
             incoming.offer(Event.Closed)
         }
 
@@ -154,7 +204,18 @@ class DoubaoRealtime(
         private val apiKey: String,
         private val onPartial: (finalized: String, tentative: String) -> Unit
     ) {
-        private val wire = Wire(apiKey, transcriptionEndpoint, "豆包听写")
+        private val adopted = takeSpare(apiKey)
+        private val wire = adopted ?: Wire(apiKey, transcriptionEndpoint, "豆包听写")
+        private val prepared = adopted != null
+        /** Frames spoken before the connection is ready; sent first, in order, once it is. */
+        private val waiting = ArrayDeque<ByteArray>()
+        private var waitingBytes = 0
+        private val gate = Any()
+        private var connected = false
+        @Volatile private var openFailure: String? = null
+        private val settled = CountDownLatch(1)
+        private val startedNs = System.nanoTime()
+        @Volatile private var firstPartialReported = false
         private val turn = Turn<String>()
         private val finalized = ArrayList<String>()
         private val finalizedItems = HashSet<String>()
@@ -167,16 +228,52 @@ class DoubaoRealtime(
             reader = Thread({ read() }, "doubao-listen").apply { isDaemon = true }
         }
 
-        fun open() {
-            wire.open(listenCreate())
-            reader.start()
+        /** Returns at once. The microphone can start now; what it hears is kept until the connection is ready. */
+        internal fun begin() {
+            if (prepared) { ready(); return }
+            Thread({
+                try {
+                    wire.open(listenCreate())
+                    ready()
+                } catch (error: Throwable) {
+                    openFailure = wire.redact(error.message ?: "豆包连接失败")
+                    wire.close()
+                    complete(if (turn.cancelled.get()) Outcome.Cancelled else Outcome.Failed(openFailure.orEmpty()))
+                    readerStopped.countDown()
+                    settled.countDown()
+                }
+            }, "doubao-listen-open").apply { isDaemon = true; start() }
         }
 
+        private fun ready() {
+            synchronized(gate) {
+                if (!turn.cancelled.get()) for (frame in waiting) append(frame)
+                waiting.clear(); waitingBytes = 0
+                connected = true
+            }
+            diagnostics("听写连接就绪 ${(System.nanoTime() - startedNs) / 1_000_000} 毫秒" + (if (prepared) "（已预备）" else ""))
+            reader.start()
+            if (turn.cancelled.get()) runCatching { wire.send(JSONObject().put("type", "session.close").put("event_id", eventId())) }
+            settled.countDown()
+        }
+
+        private fun append(pcm: ByteArray): Boolean = wire.send(JSONObject().put("type", "input_audio_buffer.append")
+            .put("event_id", eventId()).put("audio", Base64.getEncoder().encodeToString(pcm)))
+
         fun send(pcm: ByteArray) {
+            openFailure?.let { throw ApiException(it) }
             if (pcm.isEmpty() || turn.cancelled.get() || turn.finishing.get() || turn.result.isCompleted) return
-            val ok = wire.send(JSONObject().put("type", "input_audio_buffer.append")
-                .put("event_id", eventId()).put("audio", Base64.getEncoder().encodeToString(pcm)))
-            if (!ok) throw ApiException("豆包连接已关闭")
+            val held = synchronized(gate) {
+                if (connected) null
+                else if (waitingBytes + pcm.size <= MAX_WAITING_BYTES) { waiting.addLast(pcm); waitingBytes += pcm.size; true }
+                else false
+            }
+            if (held == true) return
+            // The waiting room is full: nothing is dropped, the sender waits for the connection instead.
+            if (held == false && !settled.await(timeoutMillis, TimeUnit.MILLISECONDS)) throw ApiException("豆包连接超时")
+            openFailure?.let { throw ApiException(it) }
+            if (turn.cancelled.get() || turn.result.isCompleted) return
+            if (!synchronized(gate) { append(pcm) }) throw ApiException("豆包连接已关闭")
         }
 
         /** Asks for the end without pretending the utterance has ended; the reader owns the result. */
@@ -192,6 +289,12 @@ class DoubaoRealtime(
                 wire.close()
                 throw ApiException("已取消录音")
             }
+            // Everything spoken before the connection was ready must reach the service before the end is announced.
+            if (!settled.await(timeoutMillis, TimeUnit.MILLISECONDS)) {
+                wire.close()
+                throw ApiException("豆包连接超时")
+            }
+            openFailure?.let { throw ApiException(it) }
             turn.finishing.set(true)
             val sent = wire.send(JSONObject().put("type", "session.close").put("event_id", eventId()))
             val outcome = try {
@@ -233,6 +336,10 @@ class DoubaoRealtime(
                                     if (turn.cancelled.get()) continue
                                     currentItem = message.optString("item_id")
                                     currentPartial = message.optString("partial_transcript")
+                                    if (!firstPartialReported && currentPartial.isNotBlank()) {
+                                        firstPartialReported = true
+                                        diagnostics("听写首字 ${(System.nanoTime() - startedNs) / 1_000_000} 毫秒")
+                                    }
                                     onPartial(finalizedPrefix(), currentPartial)
                                 }
                                 "conversation.item.input_audio_transcription.completed" -> {
@@ -282,16 +389,6 @@ class DoubaoRealtime(
 
         private fun finalizedPrefix(): String = finalized.joinToString("")
 
-        private fun listenCreate(): JSONObject {
-            val input = JSONObject()
-                .put("format", JSONObject().put("type", "pcm").put("rate", INPUT_RATE))
-                .put("transcription", JSONObject().put("model", TRANSCRIPTION_MODEL))
-                .put("turn_detection", JSONObject().put("type", "server_vad")
-                    .put("silence_duration_ms", VAD_SILENCE_MILLIS))
-            return JSONObject().put("type", "session.create").put("event_id", eventId())
-                .put("session", JSONObject().put("type", "transcription")
-                    .put("audio", JSONObject().put("input", input)))
-        }
     }
 
     /** Text-in, audio-out, one sentence at a time on a single connection. */
@@ -523,6 +620,10 @@ class DoubaoRealtime(
         const val INPUT_RATE = 16_000
         const val OUTPUT_RATE = 24_000
         const val VAD_SILENCE_MILLIS = 800
+        /** A prepared connection older than this is not trusted; the next press opens its own. */
+        const val SPARE_MAX_AGE_MILLIS = 20_000L
+        /** Half a minute of 16 kHz speech: more than any connection wait that still succeeds. */
+        const val MAX_WAITING_BYTES = 960_000
         const val DEFAULT_TIMEOUT_MILLIS = 30_000L
     }
 }

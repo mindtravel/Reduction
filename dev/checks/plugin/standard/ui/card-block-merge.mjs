@@ -54,7 +54,13 @@ async function openCard(cardText = initial, {hook = null} = {}) {
     window.__note = (event, state) => { window.__trace.push({event, state}); };
     window.Android.cardEditDiagnostic = raw => { window.__diagnostics.push(JSON.parse(raw)); return true; };
     window.Android.exportCard = (id, format) => {
+      window.__exportCalls = (window.__exportCalls || 0) + 1;
       window.__exported = window.__cards['主卡'].text;
+      const frame = document.querySelector('#cardBody iframe');
+      window.__exportSample = {
+        ready: frame?.cardReady === true,
+        screen: frame?.contentDocument?.body?.textContent || '',
+      };
       return '已导出到 /tmp/card.' + format;
     };
     const rawSubmit = window.__rawSubmit = window.Android.submitCardWrite;
@@ -79,6 +85,17 @@ async function openCard(cardText = initial, {hook = null} = {}) {
       const receipt = JSON.parse(rawSubmit(JSON.stringify(request)));
       if (receipt.status !== 'saved') throw Error('assistant write rejected: ' + receipt.status + ' ' + JSON.stringify(receipt));
       window.Native.onCardsChanged(JSON.stringify({[snapshot.cardId]: receipt.revision}));
+      return receipt;
+    };
+    window.__sourceWrite = (transform, source) => {
+      const snapshot = JSON.parse(window.Android.cardEditorSnapshot('card-main'));
+      const content = transform(snapshot.content);
+      if (content === snapshot.content) throw Error('source write changed nothing');
+      const request = {scope: snapshot.scope, operationId: crypto.randomUUID(), action: 'save',
+        cardId: snapshot.cardId, revision: snapshot.revision, content};
+      const receipt = JSON.parse(rawSubmit(JSON.stringify(request)));
+      if (receipt.status !== 'saved') throw Error('source write rejected: ' + receipt.status + ' ' + JSON.stringify(receipt));
+      window.Native.onCardsChanged(JSON.stringify({[snapshot.cardId]: {revision: receipt.revision, source}}));
       return receipt;
     };
     window.__state = () => {
@@ -597,6 +614,134 @@ try {
     assert.deepEqual(page.previewErrors, []);
     traces.push(await pageTrace(page));
     report.scenarios.push({name:'pending-save-merge-on-retry'});
+    await cdp.detach();
+    await page.close();
+  }
+
+  // 10. Export reads the screen version: unsaved extra paragraph is saved first and exported;
+  // a failed save blocks export with a hint; reading refreshes a stale screen before exporting.
+  {
+    const {page, cdp} = await openCard(initial.replace('<p><br></p>', '<p>第一段原有文字。</p>'));
+    await focusText(page, '第一段原有文字。', {offset: 7});
+    await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Enter', code: 'Enter',
+      windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r'});
+    await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Enter', code: 'Enter',
+      windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13});
+    await cdp.send('Input.insertText', {text: '屏幕新增的一段'});
+    const beforeExport = await state(page);
+    assert.equal(beforeExport.library.includes('屏幕新增的一段'), false, 'library already had the unsaved paragraph');
+    await page.evaluate(() => { window.__exportCalls = 0; window.__exported = null; });
+    await page.evaluate(() => {
+      const select = document.getElementById('cardExport');
+      select.value = 'html';
+      select.dispatchEvent(new Event('change', {bubbles: true}));
+    });
+    await page.waitForFunction(() => window.__exportCalls > 0 && typeof window.__exported === 'string');
+    const screenExport = await page.evaluate(() => ({exported: window.__exported, calls: window.__exportCalls}));
+    assert.equal(screenExport.calls, 1, 'export called more than once');
+    assert(screenExport.exported.includes('屏幕新增的一段'), 'export missed the screen paragraph: ' + screenExport.exported);
+    assert((await state(page)).library.includes('屏幕新增的一段'), 'export did not save the screen paragraph first');
+    await page.evaluate(() => { window.__exported = null; window.__exportCalls = 0; });
+    await page.evaluate(() => { window.Android.submitCardWrite = () => JSON.stringify({status: 'invalid'}); });
+    await focusText(page, '屏幕新增的一段', {offset: 7});
+    await cdp.send('Input.insertText', {text: '存不上'});
+    assert((await state(page)).source.includes('存不上'), 'failed-save text did not reach the editor');
+    await page.evaluate(() => {
+      const select = document.getElementById('cardExport');
+      select.value = 'html';
+      select.dispatchEvent(new Event('change', {bubbles: true}));
+    });
+    await pageDelay(150);
+    const failedExport = await page.evaluate(() => ({
+      exported: window.__exported, calls: window.__exportCalls,
+      toast: document.getElementById('toast').textContent,
+      status: document.getElementById('cardSaveState').textContent,
+    }));
+    assert.equal(failedExport.calls, 0, 'failed save still exported');
+    assert.equal(failedExport.exported, null, 'failed save produced a file');
+    assert(failedExport.toast.includes('有内容没存上，先处理再导出'), 'export failure hint missing: ' + failedExport.toast);
+    assert.equal(failedExport.status, '有内容没存上，草稿已保留',
+      'export failure status must show this blocked reason instead of stale status: ' + failedExport.status);
+    report.scenarios.push({name:'export-editing-saves-screen-and-blocks-failed-save', failedStatus: failedExport.status});
+    await cdp.detach();
+    await page.close();
+  }
+  {
+    const {page} = await openCard(initial);
+    await page.evaluate(async () => {
+      const cards = await import('/js/features/cards/cards.js');
+      cards.back();
+      cards.openDocument({kind: 'card', name: 'card-main'});
+    });
+    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.cardReady === true &&
+      !document.querySelector('#cardLivePreview iframe')?.boundForEditing);
+    await page.evaluate(() => {
+      window.__cards['主卡'].text = window.__cards['主卡'].text.replace('第四段保持不动。', '第四段是屏幕刷新后的新内容。');
+      window.__exportCalls = 0; window.__exported = null; window.__exportSample = null;
+      const select = document.getElementById('cardExport');
+      select.value = 'html';
+      select.dispatchEvent(new Event('change', {bubbles: true}));
+      select.value = 'html';
+      select.dispatchEvent(new Event('change', {bubbles: true}));
+    });
+    await page.waitForFunction(() => window.__exportCalls > 0 && typeof window.__exported === 'string');
+    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.cardReady === true &&
+      document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('第四段是屏幕刷新后的新内容'));
+    await pageDelay(120);
+    const readingExport = await page.evaluate(() => ({
+      exported: window.__exported,
+      calls: window.__exportCalls,
+      sample: window.__exportSample,
+      screen: document.querySelector('#cardBody iframe').contentDocument.body.textContent,
+    }));
+    assert.equal(readingExport.calls, 1, 'double export click produced more than one export');
+    assert(readingExport.exported.includes('第四段是屏幕刷新后的新内容'), 'stale reading export missed current library version');
+    assert.equal(readingExport.sample.ready, true, 'export ran before the refreshed screen was ready');
+    assert(readingExport.sample.screen.includes('第四段是屏幕刷新后的新内容'),
+      'export ran before the refreshed screen content was painted: ' + readingExport.sample.screen);
+    assert(readingExport.screen.includes('第四段是屏幕刷新后的新内容'), 'reading screen was not refreshed before export');
+    report.scenarios.push({name:'export-reading-refreshes-stale-screen'});
+    await page.close();
+  }
+  {
+    const {page, cdp} = await openCard();
+    await focusText(page, '第三段原有文字', {offset: 0});
+    await cdp.send('Input.insertText', {text: '我在写'});
+    await pageDelay(60);
+    await page.evaluate(() => window.__sourceWrite(source =>
+      source.replace('<p>第四段保持不动。</p>', '<p>第四段助手来源。</p>'),
+      {kind: 'assistant', label: '整理卡片任务'}));
+    await waitFor(page, () => window.__state().marks.length === 1 &&
+      window.__state().dom.includes('第四段助手来源'), 'assistant source mark');
+    const assistantMark = await page.evaluate(() => window.__state().marks[0].title);
+    assert(assistantMark.startsWith('助手改过 · 整理卡片任务 · '), 'assistant source label missing: ' + assistantMark);
+    await page.evaluate(() => window.__sourceWrite(source =>
+      source.replace('<p>第五段原来是任务旧内容。</p>', '<p>第五段设备来源。</p>'),
+      {kind: 'device', label: '我的手机'}));
+    await waitFor(page, () => window.__state().marks.length === 2, 'device source mark');
+    const marksWithDevice = await page.evaluate(() => window.__state().marks.map(mark => mark.title));
+    assert(marksWithDevice.some(title => title.startsWith('我的手机改过 · ')), 'device source label missing: ' + JSON.stringify(marksWithDevice));
+    await page.evaluate(() => window.__assistantWrite(source =>
+      source.replace('<td>原值</td>', '<td>旧记录来源</td>')));
+    await waitFor(page, () => window.__state().marks.length === 3, 'legacy mark');
+    const allMarks = await page.evaluate(() => window.__state().marks.map(mark => mark.title));
+    assert(allMarks.some(title => title.startsWith('在别处改过 · ')), 'old record without source must stay unknown: ' + JSON.stringify(allMarks));
+    await waitFor(page, () => window.__state().source === window.__state().library, 'source merge saved');
+    await page.evaluate(async () => {
+      const cards = await import('/js/features/cards/cards.js');
+      cards.back();
+      cards.openDocument({kind: 'card', name: 'card-main'});
+    });
+    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.cardReady === true);
+    await page.evaluate(() => window.__sourceWrite(source =>
+      source.replace('<td>旧记录来源</td>', '<td>阅读来源</td>'),
+      {kind: 'assistant', label: '阅读任务'}));
+    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('阅读来源'));
+    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.contentDocument?.querySelector('.card-change-mark'));
+    const readingMark = await page.evaluate(() => document.querySelector('#cardBody iframe').contentDocument
+      .querySelector('.card-change-mark')?.title || '');
+    assert(readingMark.startsWith('助手改过 · 阅读任务 · '), 'reading source label missing: ' + readingMark);
+    report.scenarios.push({name:'change-source-labels-and-unknown-old-record', assistantMark, readingMark});
     await cdp.detach();
     await page.close();
   }
