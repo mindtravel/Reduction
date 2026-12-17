@@ -91,7 +91,7 @@ internal class WorkspaceToolBindings(
             draft.toPath(), WorkspacePermission.WRITE), emptyList())
     },
     private val releaseTask: (CancelSignal) -> Unit = {},
-    private val openSettings: (String) -> Unit = {},
+    private val openSettings: (String) -> Boolean = { false },
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {

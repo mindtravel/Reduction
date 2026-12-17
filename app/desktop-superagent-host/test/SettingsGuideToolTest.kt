@@ -12,7 +12,7 @@ import org.junit.Test
 /** The one read-only guide tool opens and locates Settings without signing in or editing anything. */
 class SettingsGuideToolTest {
     @Test fun declaresReadOnlyRoleAndChineseModelGuidance() {
-        val tool = SettingsGuideTool {}
+        val tool = SettingsGuideTool { true }
         assertEquals("open_settings", tool.spec.name)
         assertEquals(CapabilityRisk.READ, tool.metadata.risk)
         assertEquals(CapabilityProvider.WORKSPACE, tool.metadata.provider)
@@ -25,7 +25,7 @@ class SettingsGuideToolTest {
 
     @Test fun opensTheRequestedRowAndTheWholeBlockWithoutChangingAnythingElse() {
         val targets = mutableListOf<String>()
-        val tool = SettingsGuideTool { target -> targets += target }
+        val tool = SettingsGuideTool { target -> targets += target; true }
         val reply = tool.execute("""{"target":" Outlook 邮件 ","summary":"带路"}""")
         assertEquals(listOf("Outlook 邮件"), targets)
         assertTrue(reply.contains("Outlook 邮件"))
@@ -37,9 +37,18 @@ class SettingsGuideToolTest {
         assertEquals("打开设置的「连接账号」", tool.describe("""{}"""))
     }
 
+    @Test fun reportsSavingInsteadOfClaimingSettingsOpened() {
+        val targets = mutableListOf<String>()
+        val tool = SettingsGuideTool { target -> targets += target; false }
+        val reply = tool.execute("""{"target":"Outlook 邮件"}""")
+        assertEquals(listOf("Outlook 邮件"), targets)
+        assertTrue(reply.contains("设置正在保存，没能打开，请稍后再试"))
+        assertFalse(reply.contains("已打开设置"))
+    }
+
     @Test fun refusesNonTextOrOversizedTargetsBeforeOpeningSettings() {
         val targets = mutableListOf<String>()
-        val tool = SettingsGuideTool { target -> targets += target }
+        val tool = SettingsGuideTool { target -> targets += target; true }
         assertThrows(ToolProblem::class.java) { tool.execute("""{"target":3}""") }
         assertThrows(ToolProblem::class.java) { tool.execute("""{"target":"${"a".repeat(81)}"}""") }
         assertThrows(ToolProblem::class.java) { tool.execute("not json") }

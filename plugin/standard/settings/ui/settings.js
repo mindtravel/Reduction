@@ -11,6 +11,7 @@ import './local-api-settings.js';
 import { persistVoiceService, voiceServiceEdited } from './voice-service-settings.js';
 import { openPromptLibrary, promptLibraryValue } from './prompt-library.js';
 import { registerUpdateBlocker } from '../chat/update-install.js';
+import { invalidateHarnessProbe } from './tool-plugins.js';
 
 const field = id => document.getElementById(id);
 const roleSelectors = {assistant: 'assistantProfile', worker: 'workerPlugin'};
@@ -126,6 +127,13 @@ renderRoleSelectors();
 let openedSettings;
 let savedForm;
 let formState='Closed', formEpoch=0, liveSettings, pollTimer, unconfirmed=false, priorSettingsBack;
+let conflictBusy=false, reportedSettingsBlocked=false;
+function reportSettingsBlocked(){
+  const blocked=formState==='Saving'||conflictBusy;
+  if(blocked===reportedSettingsBlocked)return;
+  reportedSettingsBlocked=blocked;
+  callBridge('settingsGuideBlocked', blocked);
+}
 const clone=value=>JSON.parse(JSON.stringify(value));
 function markSettings(next,message='') {
   formState=next;ui.els.settingsSheet.dataset.modelState=next;
@@ -138,6 +146,7 @@ function markSettings(next,message='') {
     discard.hidden = !['Editing', 'Conflict', 'Unavailable'].includes(next);
     discard.disabled = discard.hidden || conflicts.busy;
   }
+  reportSettingsBlocked();
 }
 function formDirty(){return savedForm!==undefined&&settingsFormSnapshot()!==savedForm;}
 function roleDirty(role){return !!openedSettings&&JSON.stringify(roleModels[role])!==JSON.stringify(openedSettings.roleModels[role]);}
@@ -188,7 +197,8 @@ function rebaseResolvedRole(role,actual) {
 }
 const conflicts=createModelConflictView({
   original:()=>openedSettings,token:()=>formEpoch,draft:role=>clone(roleModels[role]),isDirty:roleDirty,
-  commit:rebaseResolvedRole,scopeChanged:libraryChanged
+  commit:rebaseResolvedRole,scopeChanged:libraryChanged,
+  busyChanged:busy=>{conflictBusy=busy;reportSettingsBlocked();}
 });
 for(const panel of rolePanels){
   const capabilities=document.createElement('p');capabilities.className='model-sync-state';
@@ -686,12 +696,13 @@ function populateSettings(actual) {
 export function openSettings() {
   if(formState==='Saving'||conflicts.busy)return;
   if(window.onAndroidBack!==settingsBack){priorSettingsBack=window.onAndroidBack;window.onAndroidBack=settingsBack;}
+  const wasHidden=ui.els.settingsSheet.classList.contains('hidden');
   taskConfig=undefined;
   ++formEpoch;markSettings('Reading','正在读取资料库设置…');
   ui.openSheet(ui.els.settingsSheet,ui.els.settingsBackdrop);
   try {populateSettings(readSettingsForEdit());}
   catch {markSettings('Unavailable','共享配置暂时无法读取，草稿已保留。');renderSharedStatus();}
-  if(desktopFolders)window.dispatchEvent(new Event('reduction-task-harness-changed'));
+  if(desktopFolders&&!wasHidden)window.dispatchEvent(new Event('reduction-task-harness-changed'));
   refreshDataUsage();
   scheduleStatusRefresh();
 }
@@ -722,10 +733,11 @@ window.addEventListener('reduction-settings-open-at', event => {
   if (detail === 'roles' || (detail && typeof detail === 'object' && detail.role)) openRoleAt(detail);
 });
 export function openSettingsAt(target) {
-  if(formState==='Saving'||conflicts.busy)return;
+  if(formState==='Saving'||conflicts.busy)return false;
   if(ui.els.settingsSheet.classList.contains('hidden'))openSettings();
-  if(!ui.els.settingsSheet.classList.contains('hidden'))
-    window.dispatchEvent(new CustomEvent('reduction-settings-open-at',{detail:target ?? 'connect'}));
+  if(ui.els.settingsSheet.classList.contains('hidden'))return false;
+  window.dispatchEvent(new CustomEvent('reduction-settings-open-at',{detail:target ?? 'connect'}));
+  return true;
 }
 
 function refreshAppInfo() {
@@ -825,8 +837,10 @@ async function saveSharedSettings() {
       const saved=await saveTaskModels(taskConfig,taskChanges);
       if(turn!==formEpoch)return;
       taskConfig=saved;
+      invalidateHarnessProbe();
     }catch{
       if(turn!==formEpoch)return;
+      invalidateHarnessProbe();
       markSettings('Conflict','资料库已保存，本机模型未能确认。请重新读取设置后再试。');
       renderSharedStatus();return;
     }
@@ -834,7 +848,8 @@ async function saveSharedSettings() {
   populateSettings(result.settings);ui.updateHint();
   callBridge('setWakeWordEnabled',result.settings.wakeWordEnabled);
   if(result.settings.headsetMicEnabled)callBridge('requestBluetoothPermission');
-  ui.closeSheets();window.dispatchEvent(new Event('workspace-bindings-saved'));
+  ui.closeSheets();
+  window.dispatchEvent(new Event('workspace-bindings-saved'));
   ui.toast(taskEdited?'设置已保存，已确认本机模型。':'设置已保存到资料库，同步状态以对端确认为准。');
 }
 

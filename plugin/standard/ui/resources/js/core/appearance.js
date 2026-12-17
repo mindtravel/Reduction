@@ -185,7 +185,6 @@ const EN = {
   '当前登录方式不是 ChatGPT。请先在命令行退出其他登录方式，再执行：': 'The current login is not ChatGPT. Sign out of the other login method in a terminal first, then run:',
   '用电脑上已登录的 ChatGPT 订阅做助手或执行模型。': 'Use the ChatGPT subscription signed in on this computer for the assistant or worker model.',
   '所选模型不可用，点此设置': 'Selected model unavailable',
-  '还没有连接账号，点此连接': 'No accounts connected yet',
   '不可用：连接失败，请检查服务': 'Unavailable: connection failed. Check the service',
   '不可用：需要重新验证': 'Unavailable: verification needed again',
   '不可用：连接状态待确认': 'Unavailable: connection not confirmed',

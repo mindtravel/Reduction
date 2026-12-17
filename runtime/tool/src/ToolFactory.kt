@@ -117,7 +117,7 @@ data class ToolBinding(
     /** The task this tool binding belongs to, when it runs for one. */
     val task: ToolTask? = null,
     /** Opens Settings at the connect accounts block or one row; main session only. */
-    val openSettings: ((String) -> Unit)? = null
+    val openSettings: ((String) -> Boolean)? = null
 )
 
 /** The provider may dispatch a nested call only during an outstanding invocation on this context. */

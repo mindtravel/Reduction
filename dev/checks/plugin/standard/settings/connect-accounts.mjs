@@ -37,7 +37,7 @@ try {
     const state = {
       plugins, codexInstalled, codexLogin, modelRoute, assistantConfigured,
       outlookIdentity, outlookHealth, xhsIdentity, xhsHealth,
-      harnessReads: 0, accountActions: [], pluginActions: [], keyActions: [],
+      harnessReads: 0, accountActions: [], pluginActions: [], keyActions: [], lastConfiguration: null,
     };
     page.fixtureState = state;
     await page.addInitScript(({settings, activity, modelRoute, language}) => {
@@ -53,6 +53,7 @@ try {
       }
       window.__saves = [];
       window.__copied = [];
+      window.__settingsGuideBlocked = [];
       window.Android = {
         loadSettings:() => settings,
         loadHistory:() => '[]',
@@ -70,6 +71,7 @@ try {
         requestMicPermission:() => {},
         hasMicPermission:() => false,
         copyText: text => { window.__copied.push(text); },
+        settingsGuideBlocked: blocked => { window.__settingsGuideBlocked.push(blocked); },
         saveSettings: raw => {
           window.__saves.push(raw);
           return JSON.stringify({version:1, ok:true, settings: JSON.parse(settings)});
@@ -153,6 +155,7 @@ try {
           {id:'claude', name:'Claude Code', installed:false, enabled:false},
         ],
       };
+      state.lastConfiguration = configuration;
       await route.fulfill({json:{kind:'selected', active:'selected',
         providers:[{id:'selected', label:'当前任务'}], configuration}});
     });
@@ -250,8 +253,18 @@ try {
     await waitState('mcp-keyed-absent', 'ready');
     assert.deepEqual(page.fixtureState.keyActions.at(-1), {action:'save', id:'mcp-keyed-absent', key:'<redacted>'});
     record(keyTrace, 'CC03', 'Ready');
-    assert.equal(await page.evaluate(() => [...document.querySelectorAll('input')].some(input => input.value === 'fixture-key') ||
-      document.documentElement.innerHTML.includes('fixture-key')), false, 'saved key never comes back to the page');
+    const leakedKey = await page.evaluate(() => {
+      const secret = 'fixture-key';
+      const values = [...document.querySelectorAll('input, textarea')]
+        .filter(el => (el.value || '').includes(secret))
+        .map(el => `${el.tagName.toLowerCase()}#${el.id}[name=${el.name}]`);
+      const text = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        if ((node.nodeValue || '').includes(secret)) text.push(node.nodeValue);
+      return {values, text};
+    });
+    assert.deepEqual(leakedKey, {values: [], text: []}, 'saved key never comes back to the page');
 
     const {machine: connectionMachine} = await readDocumentedMachine(
       new URL('../../../../../docs/plugin/standard/settings/connect-accounts.md', import.meta.url),
@@ -307,27 +320,31 @@ try {
     await ready.close();
   }
 
-  // Scenario 3: main-screen hint for no connected account and for an unavailable model.
+  // Scenario 3: the main-screen hint appears only when the selected model is unavailable.
   {
-    const page = await setup({codexInstalled:false, codexLogin:'signed_out', plugins: makePlugins().map(p => ({...p, installed:false}))});
-    await page.waitForFunction(() => !document.getElementById('connectHint').classList.contains('hidden'));
-    assert.equal(await page.$eval('#connectHint', el => el.tagName), 'BUTTON');
-    assert.match(await page.$eval('#connectHint', el => el.textContent), /连接账号|连接/);
-    assert.equal(await page.$eval('#settingsSheet', el => el.classList.contains('hidden')), true);
-    await page.click('#connectHint');
-    await page.waitForSelector('#settingsSheet', {state:'visible'});
-    await page.waitForSelector('#connectAccounts:not([hidden])');
-    await page.waitForFunction(() => document.querySelector('#connectAccounts [data-connect-action]') === document.activeElement);
-    assert.deepEqual(page.previewErrors, []);
-    await page.close();
+    const none = await setup({codexInstalled:false, codexLogin:'signed_out',
+      plugins: makePlugins().map(p => ({...p, installed:false}))});
+    await none.waitForTimeout(300);
+    assert.equal(await none.$eval('#connectHint', el => el.classList.contains('hidden')), true,
+      'no connected accounts alone must not show the main hint');
+    assert.equal(await none.$eval('#settingsSheet', el => el.classList.contains('hidden')), true);
+    await none.close();
+
+    const optional = await setup({codexLogin:'signed_out', outlookIdentity:'required'});
+    await optional.waitForTimeout(300);
+    assert.equal(await optional.$eval('#connectHint', el => el.classList.contains('hidden')), true,
+      'optional accounts such as Outlook not connected must not show the main hint');
 
     const model = await setup({codexLogin:'ready', modelRoute:'none', assistantConfigured:false});
     await model.waitForFunction(() => !document.getElementById('connectHint').classList.contains('hidden'));
+    assert.equal(await model.$eval('#connectHint', el => el.tagName), 'BUTTON');
     assert.match(await model.$eval('#connectHint', el => el.textContent), /模型不可用/);
     await model.click('#connectHint');
     await model.waitForSelector('#settingsSheet', {state:'visible'});
+    await model.waitForSelector('#connectAccounts:not([hidden])');
     assert.deepEqual(model.previewErrors, []);
     await model.close();
+    await optional.close();
   }
 
   // Scenario 4: the assistant can open Settings at one connect row (native and stream events).
@@ -336,6 +353,7 @@ try {
       new URL('../../../../../docs/plugin/standard/settings/connect-accounts.md', import.meta.url),
       {section:'助手带路', labels:{
         OS01:'调用带目标的只读工具', OS02:'调用不带目标的只读工具', OS03:'再次调用带目标的只读工具',
+        OS04:'设置保存中或有冲突时调用',
       }});
     const page = await setup();
     await page.evaluate(() => window.Native.onOpenSettings('outlook'));
@@ -370,11 +388,73 @@ try {
     guideMachine.verifyCoverage([
       [{event:'OS01', state:'Located'}],
       [{event:'OS02', state:'Opened'}, {event:'OS03', state:'Located'}],
+      [{event:'OS04', state:'Busy'}],
     ]);
     assert.throws(() => guideMachine.verifyTrace([{event:'OS03', state:'Located'}]));
   }
 
-  // Scenario 5: new settings text has English entries.
+  // Scenario 4b: while Settings is saving, open_settings refuses and the page reports it as busy.
+  {
+    const page = await setup({codexInstalled:true, codexLogin:'ready'});
+    await openSettings(page);
+    await page.locator('[data-connect-id="local-codex"] [data-connect-action]').click();
+    await page.waitForFunction(() =>
+      document.querySelector('#assistantProfile')?.value === 'task:codex-subscription/gpt-6.3-astra');
+    let releaseSave;
+    const saveGate = new Promise(resolve => { releaseSave = resolve; });
+    await page.route('**/task-harness/models', async route => {
+      await saveGate;
+      await route.fulfill({json: page.fixtureState.lastConfiguration});
+    });
+    await page.click('#saveSettings');
+    await page.waitForFunction(() => document.getElementById('settingsSheet')?.dataset.modelState === 'Saving');
+    assert.equal(await page.evaluate(() => window.__settingsGuideBlocked.at(-1)), true,
+      'the page tells the host that Settings cannot be opened while saving');
+    const busyOpen = await page.evaluate(async () =>
+      (await import('/js/features/settings/settings.js')).openSettingsAt('outlook'));
+    assert.equal(busyOpen, false, 'openSettingsAt refuses while saving');
+    assert.equal(await page.$eval('[data-connect-id="mcp-outlook"]', el => el.dataset.located), undefined);
+    releaseSave();
+    await page.waitForSelector('#settingsSheet', {state:'hidden'});
+    await page.waitForFunction(() => window.__settingsGuideBlocked.at(-1) === false);
+    const openedAfterSave = await page.evaluate(async () =>
+      (await import('/js/features/settings/settings.js')).openSettingsAt('outlook'));
+    assert.equal(openedAfterSave, true, 'openSettingsAt works again once saving finishes');
+    await page.waitForFunction(() =>
+      document.querySelector('[data-connect-id="mcp-outlook"]')?.dataset.located === 'true');
+    assert.deepEqual(page.previewErrors, []);
+    await page.close();
+  }
+
+  // Scenario 5: repeated /task-harness probes from opening and closing Settings are throttled.
+  {
+    const page = await setup({codexInstalled:true, codexLogin:'signed_out'});
+    const initialReads = page.fixtureState.harnessReads;
+    await openSettings(page);
+    await page.waitForFunction(() =>
+      document.querySelector('[data-connect-id="local-codex"] .connect-account-status')?.textContent.includes('需要登录'));
+    const openedReads = page.fixtureState.harnessReads;
+    assert.equal(openedReads - initialReads, 1, 'opening Settings probes the task harness once');
+    await page.click('#closeSettings');
+    await page.waitForSelector('#settingsSheet', {state:'hidden'});
+    await page.waitForTimeout(250);
+    assert.equal(page.fixtureState.harnessReads, openedReads,
+      'closing Settings does not probe the task harness again');
+    await openSettings(page);
+    await page.waitForTimeout(250);
+    assert.equal(page.fixtureState.harnessReads, openedReads,
+      'reopening Settings within the interval reuses the recent probe');
+    const beforeRecheck = page.fixtureState.harnessReads;
+    await page.locator('[data-connect-id="local-codex"] [data-connect-action]').click();
+    for (const deadline = Date.now() + 3000; page.fixtureState.harnessReads <= beforeRecheck && Date.now() < deadline;)
+      await new Promise(resolve => setTimeout(resolve, 30));
+    assert(page.fixtureState.harnessReads > beforeRecheck,
+      'an explicit recheck bypasses the throttle and probes the task harness again');
+    assert.deepEqual(page.previewErrors, []);
+    await page.close();
+  }
+
+  // Scenario 6: new settings text has English entries.
   {
     const page = await setup({language:'en', codexLogin:'ready'});
     await openSettings(page);

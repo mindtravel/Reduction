@@ -2,7 +2,7 @@ import {readModelSettingsConflict,resolveModelSettingsConflict,settingsFailure} 
 import {registerUpdateBlocker} from '../chat/update-install.js';
 
 const roleTitles={assistant:'助手',orchestrator:'主管',worker:'员工'};
-export function createModelConflictView({original,token,draft,isDirty,commit,scopeChanged}) {
+export function createModelConflictView({original,token,draft,isDirty,commit,scopeChanged,busyChanged}) {
   const dialog=document.getElementById('modelSettingsConflict');
   const choices=document.getElementById('modelConflictChoices'),message=document.getElementById('modelConflictMessage');
   const close=document.getElementById('modelConflictClose'),reload=document.getElementById('modelConflictReload');
@@ -10,6 +10,7 @@ export function createModelConflictView({original,token,draft,isDirty,commit,sco
   function mark(next,text='') {
     state=next;dialog.dataset.state=next;message.textContent=text;
     busy=next==='Reading'||next==='Resolving';
+    busyChanged?.(busy);
     close.disabled=busy;reload.disabled=next!=='Unavailable';
     dialog.setAttribute('aria-busy',String(busy));
     for(const button of choices.querySelectorAll('[data-resolve-candidate]'))button.disabled=next!=='Choosing';

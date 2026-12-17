@@ -27,7 +27,7 @@ const subscriptionGuides = {
   },
 };
 
-export function isConnectEntry(item) {
+function isConnectEntry(item) {
   if (!item) return false;
   return Boolean(item.accountMode) || item.keyRequired === true || Boolean(item.provider);
 }
@@ -40,7 +40,7 @@ function subscriptionDefaultModel(item, models = taskModels) {
 }
 
 /** The visible account state and its one primary action, derived only from catalog and status data. */
-export function connectStatus(item, account, models = taskModels) {
+function connectStatus(item, account, models = taskModels) {
   if (item.provider) {
     if (item.installed !== true) {
       return {state:'not-installed', text:'未安装', action:'check', label:'检查连接'};
@@ -99,64 +99,6 @@ export function connectStatus(item, account, models = taskModels) {
   return {state:'ready', text:'已就绪', action:'check', label:'检查连接', busy};
 }
 
-let lastConnectSummary = null;
-export function readConnectSummary() { return lastConnectSummary; }
-
-/** Main-page hint data: reads the same catalog, harness and account endpoints once, without acting. */
-export async function refreshConnectSummary() {
-  if (!desktopClient) return lastConnectSummary;
-  try {
-    const headers = {'Content-Type':'application/json','X-Reduction':'1'};
-    const pluginsReply = await fetch('/chief/tool-plugins', {method:'POST', headers, body:'{}', cache:'no-store'});
-    if (!pluginsReply.ok) throw Error();
-    const pluginData = await pluginsReply.json();
-    if (!Array.isArray(pluginData?.plugins)) throw Error();
-    const harnessReply = await fetch('/task-harness', {method:'POST', headers, body:'{}', cache:'no-store'});
-    if (!harnessReply.ok) throw Error();
-    const harness = await harnessReply.json();
-    const models = Array.isArray(harness?.configuration?.models) ? harness.configuration.models : [];
-    taskModels = models;
-    const entries = [...pluginData.plugins];
-    for (const tool of harness?.configuration?.tools || []) {
-      if (!tool || typeof tool.id !== 'string') continue;
-      entries.push({id:'local-'+tool.id, kind:'agent', name:tool.name || tool.id,
-        mark:(tool.name || tool.id).slice(0,2), readOnly:true, enabled:Boolean(tool.enabled),
-        installed:tool.installed === true, provider:tool.provider || '',
-        available:tool.available, reason:tool.reason || '',
-        purpose:tool.provider ? (subscriptionGuides[tool.provider]?.purpose || '本机订阅账号') : '',
-        description:tool.provider ? '本机订阅账号' : '本机程序'});
-    }
-    const connect = entries.filter(isConnectEntry);
-    const accounts = new Map();
-    await Promise.all(connect.filter(item => item.mcp && item.installed === true && item.accountMode).map(async item => {
-      try {
-        const response = await fetch('/chief/mcp-account', {method:'POST', cache:'no-store',
-          headers:{'Content-Type':'application/json','X-Reduction':'1'},
-          body:JSON.stringify({id:item.id, action:'status'})});
-        if (!response.ok) throw Error();
-        const next = await response.json();
-        accounts.set(item.id, {state:{identity:next.identity || 'unknown', health:next.health || 'unknown',
-          busy:Boolean(next.busy), waiting:Boolean(next.waiting)}, pending:false, error:false});
-      } catch {
-        accounts.set(item.id, {state:{identity:'unknown', health:'unknown', busy:false, waiting:false},
-          pending:false, error:true});
-      }
-    }));
-    const rows = connect.map(item => {
-      const status = connectStatus(item, accounts.get(item.id), models);
-      return {id:item.id, name:item.name, state:status.state, text:status.text,
-        action:status.action, label:status.label};
-    });
-    lastConnectSummary = {rows, total:rows.length, ready:rows.filter(row => row.state === 'ready').length};
-    window.dispatchEvent(new CustomEvent('reduction-connect-summary', {detail:lastConnectSummary}));
-    return lastConnectSummary;
-  } catch {
-    lastConnectSummary = null;
-    window.dispatchEvent(new CustomEvent('reduction-connect-summary', {detail:null}));
-    return null;
-  }
-}
-
 function showTaskModels(configuration) {
   window.dispatchEvent(new CustomEvent('reduction-task-models',{detail:configuration}));
 }
@@ -169,22 +111,38 @@ function element(tag, className, text) {
 }
 
 let readingHarness,modelEpoch=0;
-export function resetHarnessReads(){
+// /task-harness makes the desktop re-probe the local Codex and model catalog (up to 15 s).
+// Opening, closing and switching Settings reads the same state again; reuse the latest
+// answer for 30 seconds, longer than one full probe, unless the person explicitly rechecks.
+export const HARNESS_PROBE_INTERVAL_MS = 30_000;
+let harnessProbe;
+export function resetHarnessReads(fresh = false){
   modelEpoch++;
   readingHarness=undefined;
+  if (fresh) harnessProbe = undefined;
 }
-export function readWorkspaceHarnesses(){
-  const epoch=modelEpoch;
-  return readingHarness ??= readHarness(epoch).finally(()=>{if(epoch===modelEpoch)readingHarness=undefined;});
+export function invalidateHarnessProbe(){ harnessProbe = undefined; }
+export function readWorkspaceHarnesses(force = false){
+  if (!force && readingHarness) return readingHarness;
+  const epoch = modelEpoch;
+  const pending = readHarness(epoch, force).finally(()=>{if(readingHarness===pending)readingHarness=undefined;});
+  readingHarness = pending;
+  return pending;
 }
 
-async function readHarness(epoch) {
+async function readHarness(epoch, force = false) {
   try {
-    const response = await fetch('/task-harness', {
-      method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'}, body:'{}', cache:'no-store',
-    });
-    if (!response.ok) throw Error();
-    const value = await response.json();
+    let value;
+    if (!force && harnessProbe && Date.now() - harnessProbe.at < HARNESS_PROBE_INTERVAL_MS) {
+      value = harnessProbe.value;
+    } else {
+      const response = await fetch('/task-harness', {
+        method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'}, body:'{}', cache:'no-store',
+      });
+      if (!response.ok) throw Error();
+      value = await response.json();
+      harnessProbe = {at:Date.now(), value};
+    }
     if(epoch!==modelEpoch)return [];
     if (!Array.isArray(value.providers) || value.providers.some(item =>
       typeof item.id !== 'string' || typeof item.label !== 'string')) throw Error();
@@ -387,7 +345,7 @@ export function bindToolPlugins(section, research, desktop, connectSection = nul
     return container;
   }
 
-  async function readOrUpdate(change) {
+  async function readOrUpdate(change, forceHarness = false) {
     if (!desktop) {
       const localChange = change?.action || change && (rows.get(change.id)?.local || change.id?.startsWith('ext-'));
       let local;
@@ -428,7 +386,7 @@ export function bindToolPlugins(section, research, desktop, connectSection = nul
       throw Error('插件清单格式无效');
     }
     const catalog = new Map(entries.map(item => [item.id,item]));
-    for (const item of await readWorkspaceHarnesses()) {
+    for (const item of await readWorkspaceHarnesses(forceHarness)) {
       const packagedHermes = item.id === 'hermes' && item.availability === '未接入' && catalog.has('ext-hermes');
       if (!catalog.has(item.id) && !packagedHermes) catalog.set(item.id,item);
     }
@@ -733,7 +691,7 @@ export function bindToolPlugins(section, research, desktop, connectSection = nul
         role:'assistant', provider:item.provider, model:model?.model || ''
       }}));
     } else if (item.provider) {
-      void update();
+      void update(undefined, true);
     } else if (item.mcp && item.accountMode) {
       void refreshAccount(item.id, status.action === 'login' ? 'login' : 'check');
     } else {
@@ -832,7 +790,7 @@ export function bindToolPlugins(section, research, desktop, connectSection = nul
         const failure = await response.json().catch(() => ({}));
         throw Error(failure.error || '密钥保存失败');
       }
-      render(await readOrUpdate());
+      render(await readOrUpdate(undefined, true));
     } catch (error) {
       row.keyForm.status.textContent = error.message || '密钥保存失败';
     } finally {
@@ -1127,7 +1085,7 @@ export function bindToolPlugins(section, research, desktop, connectSection = nul
       message.append(' ', link);
     }
   }
-  async function update(change) {
+  async function update(change, forceHarness = Boolean(change)) {
     if (busy) return;
     busy = true;
     const field = typeof change?.autoStart === 'boolean' ? 'autoStart' : 'enabled';
@@ -1139,7 +1097,7 @@ export function bindToolPlugins(section, research, desktop, connectSection = nul
     setMessage(change ? (lifecycle === 'install-mcp' ? '正在安装'+name+'…' : '正在保存'+name+'设置…') : '正在读取插件清单…');
     controls();
     try {
-      render(await readOrUpdate(change));
+      render(await readOrUpdate(change, forceHarness));
       const changedRow = change && rows.get(change.id);
       if (change?.action === 'install-mcp' && changedRow?.installed !== true) throw Error('安装结果未确认');
       if (change && !lifecycle && (changedRow?.[field] !== value ||
@@ -1151,7 +1109,7 @@ export function bindToolPlugins(section, research, desktop, connectSection = nul
     } catch (error) {
       known = false;
       if (change) {
-        try { render(await readOrUpdate()); } catch { /* The retry button reads the host again. */ }
+        try { render(await readOrUpdate(undefined, true)); } catch { /* The retry button reads the host again. */ }
       }
       if (change?.action === 'install-mcp') {
         const row = rows.get(change.id);
@@ -1188,7 +1146,7 @@ export function bindToolPlugins(section, research, desktop, connectSection = nul
       } catch (error) { message.textContent = error.message; }
     };
   }
-  retry.onclick = () => update();
+  retry.onclick = () => update(undefined, true);
   if (desktop) window.addEventListener('reduction-gaze-status', ({detail}) => {
     if (!detail || typeof detail.id !== 'string' || typeof detail.message !== 'string') return;
     if (known && !rows.get(detail.id)?.enabled) return;

@@ -85,7 +85,7 @@ if (desktop) {
     else if(!general.hidden)readWorkspaceHarnesses();
   };
   window.addEventListener('reduction-task-harness-changed',()=>{
-    resetHarnessReads();
+    resetHarnessReads(true);
     syncHarness();
   });
   window.addEventListener('focus',syncHarness);

@@ -59,7 +59,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val execution: WorkspaceHostExecution,
     private val tools: WorkspaceHostTools,
     private val releaseTask: (CancelSignal) -> Unit = {},
-    private val openSettings: (String) -> Unit = {},
+    private val openSettings: (String) -> Boolean = { false },
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, storage.originals, storage.repository, authority.checkCurrent, execution.io)
     private val root get() = access.root

@@ -16,7 +16,6 @@ import { ComposerDrafts } from './features/chat/composer-drafts.js';
 import { initializeChatDiagnostics, recordDraftObservation, chatPageInstanceId } from './features/chat/diagnostics.js';
 import { prepareUpdateInstall } from './features/chat/update-install.js';
 import { loadSettings } from './features/settings/settings-store.js';
-import { refreshConnectSummary, readConnectSummary } from './features/settings/tool-plugins.js';
 import { modelResolution } from './core/settings-defaults.js';
 import * as ui from './ui/ui.js';
 import * as voice from './features/voice/voice.js';
@@ -621,7 +620,6 @@ ui.els.cardDelete.addEventListener('click', cards.deleteCard);
 
 const connectHint = document.getElementById('connectHint');
 let taskConfiguration = null;
-let connectSummary = readConnectSummary();
 function updateConnectHint() {
   if (!connectHint) return;
   let modelUnavailable = false;
@@ -631,30 +629,16 @@ function updateConnectHint() {
       resolution.reason !== 'host_unavailable';
   } catch (_) {}
   if (!modelUnavailable && taskConfiguration?.roles?.assistant?.configured === false) modelUnavailable = true;
-  const noneConnected = Boolean(connectSummary && connectSummary.total > 0 && connectSummary.ready === 0);
-  const text = modelUnavailable ? '所选模型不可用，点此设置'
-    : noneConnected ? '还没有连接账号，点此连接' : '';
+  const text = modelUnavailable ? '所选模型不可用，点此设置' : '';
   connectHint.textContent = text;
   connectHint.classList.toggle('hidden', !text);
 }
 if (connectHint) connectHint.addEventListener('click', () => settings.openSettingsAt('connect'));
-window.addEventListener('reduction-connect-summary', event => {
-  connectSummary = /** @type {CustomEvent} */ (event).detail ?? null;
-  updateConnectHint();
-});
 window.addEventListener('reduction-task-models', event => {
   taskConfiguration = /** @type {CustomEvent} */ (event).detail ?? null;
   updateConnectHint();
 });
 ui.onHintChanged(updateConnectHint);
-if (ui.els.settingsSheet) {
-  new MutationObserver(() => {
-    if (ui.els.settingsSheet.classList.contains('hidden') &&
-        document.documentElement.classList.contains('desktop-client') && !state.busy) {
-      void refreshConnectSummary();
-    }
-  }).observe(ui.els.settingsSheet, {attributes:true, attributeFilter:['class']});
-}
 
 function init() {
   state.settings = loadSettings();
@@ -675,7 +659,6 @@ function init() {
   ui.updateControls();
   ui.setStatus('');
   updateConnectHint();
-  if (document.documentElement.classList.contains('desktop-client')) void refreshConnectSummary();
 
   if (document.documentElement.classList.contains('desktop-client')) {
     callBridge('requestMicPermission');
