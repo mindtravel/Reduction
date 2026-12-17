@@ -55,7 +55,7 @@ class CaptureCoordinator(
         val captures = linkedMapOf<String,Capture>()
         val cancelledIds = mutableSetOf<String>()
     }
-    private class Capture(val id: String, val owner: Owner, val source: CaptureSource, val purpose: CapturePurpose, val opened: Long) {
+    private class Capture(val id: String, val owner: Owner, val source: CaptureSource, var purpose: CapturePurpose, val opened: Long) {
         var state = CaptureState.Opening
         var reportedRecording = false
         var decision: CaptureDecision = CaptureDecision.Undecided
@@ -183,8 +183,10 @@ class CaptureCoordinator(
                 val current = capture ?: throw CaptureFailure("UnknownCapture",404)
                 if (current.source == CaptureSource.NativeStream) throw CaptureFailure("UseAnnotationSubmit")
                 requireUndecided(current)
+                val requestedPurpose = requestedVoicePurpose(current, body)
                 if (current.source == CaptureSource.BrowserStream) {
                     if (body.opt("resourceStopped") != true) throw CaptureFailure("ResourceReleaseUnconfirmed")
+                    requestedPurpose?.let { current.purpose = it }
                     current.resourceConfirmed = true
                     current.state = CaptureState.Released
                     current.releasedAt = clock()
@@ -194,6 +196,7 @@ class CaptureCoordinator(
                     if (occupied === current) occupied = null
                 } else {
                     if (current.state == CaptureState.Opening) throw CaptureFailure("NotReady")
+                    requestedPurpose?.let { current.purpose = it }
                     release(current)
                 }
             }
@@ -217,7 +220,8 @@ class CaptureCoordinator(
                         current.decision = CaptureDecision.Submitted(submission)
                         current.audio = null
                         val id = current.id
-                        worker.execute { streaming?.finish(id, submission, traceId) }
+                        val purpose = current.purpose
+                        worker.execute { streaming?.finish(id, submission, traceId, purpose) }
                     } else {
                         val audio = current.audio ?: throw CaptureFailure("AudioNotReady")
                         validateWav(audio)
@@ -544,6 +548,15 @@ class CaptureCoordinator(
             is CaptureDecision.Submitted -> throw CaptureFailure("AlreadySubmitted")
             CaptureDecision.Undecided -> Unit
         }
+    }
+    /** PrepareSend may settle a held voice turn as Chat or Dictation; all other uses stay fixed. */
+    private fun requestedVoicePurpose(capture: Capture, body: JSONObject): CapturePurpose? {
+        if (!body.has("purpose")) return null
+        val requested = runCatching { CapturePurpose.valueOf(body.optString("purpose")) }.getOrNull()
+            ?: throw CaptureFailure("UnsupportedPurpose",400)
+        val voice = setOf(CapturePurpose.Chat, CapturePurpose.Dictation)
+        if (capture.purpose !in voice || requested !in voice) throw CaptureFailure("PurposeNotChangeable")
+        return requested
     }
     private fun deviceEvent(capture: Capture, type: String, data: JSONObject = JSONObject(), outcome: String = "") {
         capture.diagnostic?.event(type,data.put("identity",capture.source.name).put("generation",epoch).put("captureId",capture.id),outcome)

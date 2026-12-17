@@ -966,6 +966,135 @@ class PetReplyCheck {
     return keys.GetMethod("Parse").Invoke(null, new object[] { text, wrong });
   }
 
+  static void VerifyShiftPurpose(Type keys) {
+    var failures = new List<string>();
+    long now = 1000;
+    bool switchAllowed = true;
+    object current = null;
+    List<string> held = null, letGo = null, switched = null;
+    var dispatchMethod = keys.GetMethod("Dispatch", Any);
+    var bindingsField = keys.GetField("Bindings", Any);
+    Action<string> reset = delegate(string text) {
+      current = Activator.CreateInstance(keys);
+      var wrong = new List<string>();
+      bindingsField.SetValue(current, ParseKeys(keys, text, wrong));
+      if (wrong.Count != 0) throw new Exception("Unexpected parse error: " + string.Join("; ", wrong.ToArray()));
+      keys.GetField("HoldsEnabled", Any).SetValue(current, true);
+      keys.GetField("Applies", Any).SetValue(current, new Func<string, bool>(delegate(string action) { return true; }));
+      held = new List<string>(); letGo = new List<string>(); switched = new List<string>();
+      keys.GetField("Held", Any).SetValue(current, new Action<string>(delegate(string action) { held.Add(action); }));
+      keys.GetField("Pressed", Any).SetValue(current, new Action<string>(delegate(string action) { }));
+      keys.GetField("LetGo", Any).SetValue(current, new Action<string>(delegate(string action) { letGo.Add(action); }));
+      keys.GetField("Switched", Any).SetValue(current, new Action<string>(delegate(string action) { switched.Add(action); }));
+      keys.GetField("Now", Any).SetValue(current, new Func<long>(delegate { return now; }));
+      keys.GetField("ShiftSwitchAllowed", Any).SetValue(current, new Func<bool>(delegate { return switchAllowed; }));
+    };
+    Func<bool, int, int, bool> dispatch = delegate(bool down, int key, int mods) {
+      bool swallowed = (bool)dispatchMethod.Invoke(current, new object[] { down, key, mods });
+      PumpUi();
+      return swallowed;
+    };
+    var defaultText = DefaultKeys(keys);
+    Func<string, string, string, Action, bool> scenario = delegate(string name, string expectedFinal, string expectedSwitches, Action body) {
+      try {
+        reset(defaultText); now = 1000; switchAllowed = true;
+        body(); PumpUi();
+        string final = letGo.Count == 0 ? "<none>" : letGo[letGo.Count - 1];
+        string actualSwitches = string.Join(",", switched.ToArray());
+        if (final != expectedFinal || actualSwitches != expectedSwitches) {
+          failures.Add(name + ": expected final=" + expectedFinal + " switched=[" + expectedSwitches + "] got final=" + final + " switched=[" + actualSwitches + "]");
+          return false;
+        }
+        return true;
+      } catch (Exception error) {
+        failures.Add(name + ": " + error.Message);
+        return false;
+      }
+    };
+    const int Ctrl = 0x11, ShiftKey = 0xA0, RightShift = 0xA1, Space = 0x20;
+    scenario("Shift held at Space up", "dictate", "dictate", delegate {
+      dispatch(true, Space, 1);
+      dispatch(true, ShiftKey, 1 | 4);
+      dispatch(false, Space, 1);
+    });
+    scenario("Shift up 100 ms before Space up", "dictate", "dictate,talk", delegate {
+      dispatch(true, Space, 1);
+      dispatch(true, ShiftKey, 1 | 4);
+      dispatch(false, ShiftKey, 0);
+      now += 100;
+      dispatch(false, Space, 0);
+    });
+    scenario("Shift up 600 ms before Space up", "talk", "dictate,talk", delegate {
+      dispatch(true, Space, 1);
+      dispatch(true, ShiftKey, 1 | 4);
+      dispatch(false, ShiftKey, 0);
+      now += 600;
+      dispatch(false, Space, 0);
+    });
+    scenario("Ctrl+Shift+Space, Shift up 600 ms before Space up", "talk", "talk", delegate {
+      dispatch(true, Space, 1 | 4);
+      dispatch(false, ShiftKey, 0);
+      now += 600;
+      dispatch(false, Space, 0);
+    });
+    scenario("Ctrl+Shift+Space, Shift up 100 ms before Space up", "dictate", "talk", delegate {
+      dispatch(true, Space, 1 | 4);
+      dispatch(false, ShiftKey, 0);
+      now += 100;
+      dispatch(false, Space, 0);
+    });
+    scenario("Shift up then down again before Space up", "dictate", "dictate,talk,dictate", delegate {
+      dispatch(true, Space, 1);
+      dispatch(true, ShiftKey, 1 | 4);
+      dispatch(false, ShiftKey, 0);
+      dispatch(true, ShiftKey, 1 | 4);
+      dispatch(false, Space, 0);
+    });
+    scenario("Never Shift", "talk", "", delegate {
+      dispatch(true, Space, 1);
+      dispatch(false, Space, 0);
+    });
+    scenario("Space up before Shift up", "dictate", "dictate", delegate {
+      dispatch(true, Space, 1);
+      dispatch(true, ShiftKey, 1 | 4);
+      dispatch(false, Space, 0);
+      dispatch(false, ShiftKey, 0);
+    });
+    scenario("Ctrl released before Shift", "dictate", "dictate", delegate {
+      dispatch(true, Space, 1);
+      dispatch(false, Ctrl, 0);
+      dispatch(true, ShiftKey, 4);
+      dispatch(false, Space, 0);
+    });
+    scenario("Right Shift also switches", "dictate", "dictate", delegate {
+      dispatch(true, Space, 1);
+      dispatch(true, RightShift, 1 | 4);
+      dispatch(false, Space, 0);
+    });
+    scenario("Pointer mode does not switch", "talk", "", delegate {
+      switchAllowed = false;
+      dispatch(true, Space, 1);
+      dispatch(true, ShiftKey, 1 | 4);
+      dispatch(false, Space, 0);
+    });
+    scenario("Unrelated talk/dictate bindings ignore Shift", "talk", "", delegate {
+      reset("talk = Ctrl+Space\ndictate = Ctrl+Alt+Space\nfull = F11\nclose = Esc\nannotate =\npoint =\n");
+      dispatch(true, Space, 1);
+      dispatch(true, ShiftKey, 1 | 4);
+      dispatch(false, ShiftKey, 0);
+      dispatch(false, Space, 0);
+    });
+    scenario("Shift stays owned by the application", "dictate", "dictate,talk,dictate", delegate {
+      dispatch(true, Space, 1);
+      if (dispatch(true, ShiftKey, 1 | 4)) throw new Exception("Shift down was swallowed");
+      if (dispatch(false, ShiftKey, 0)) throw new Exception("Shift up was swallowed");
+      dispatch(true, ShiftKey, 1 | 4);
+      dispatch(false, Space, 0);
+    });
+    if (failures.Count != 0) throw new Exception("Shift purpose switching failed:\n" + string.Join("\n", failures.ToArray()));
+    Console.WriteLine("PASS held voice keys follow the final Shift state with a 250 ms release grace, switch visibly, stay within talk/dictate, and never swallow Shift");
+  }
+
   static void VerifyVoiceKeys(Type keys) {
     var errors = new List<string>();
     var defaultText = DefaultKeys(keys);
@@ -1007,7 +1136,7 @@ class PetReplyCheck {
     });
     int[] counts = new int[3]; string lastHeld = null;
     keys.GetField("Held", Any).SetValue(test, new Action<string>(delegate(string action) { lastHeld = action; Interlocked.Increment(ref counts[0]); }));
-    keys.GetField("LetGo", Any).SetValue(test, new Action(delegate { Interlocked.Increment(ref counts[1]); }));
+    keys.GetField("LetGo", Any).SetValue(test, new Action<string>(delegate(string action) { Interlocked.Increment(ref counts[1]); }));
     keys.GetField("Pressed", Any).SetValue(test, new Action<string>(delegate(string action) { Interlocked.Increment(ref counts[2]); }));
     keys.GetField("HoldsEnabled", Any).SetValue(test, true);
     keys.GetField("Applies", Any).SetValue(test, new Func<string, bool>(delegate(string action) { return true; }));
@@ -1121,6 +1250,7 @@ class PetReplyCheck {
     keys.GetMethod("Stop").Invoke(test, null);
     if (uninstalls != 2) throw new Exception("Second cleanup did not unregister the listener");
     Console.WriteLine("PASS exact matching, immediate dispatch, ordered UI-stall handling and one-time listener registration/cleanup");
+    VerifyShiftPurpose(keys);
   }
 
   static void VerifyKeyLifecycle(Assembly assembly) {

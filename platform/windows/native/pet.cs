@@ -92,13 +92,71 @@ point =
   public List<Binding> Bindings = new List<Binding>();
   public bool HoldsEnabled = true;
   public Action<string> Held = delegate { }, Pressed = delegate { };
-  public Action LetGo = delegate { };
+  /// Receives the action the hold finally ends as ("talk" or "dictate").
+  public Action<string> LetGo = delegate { };
+  /// Receives the visible action whenever Shift switches a held talk/dictate pair.
+  public Action<string> Switched = delegate { };
+  /// Whether a talk/dictate pair may switch while held; pointer annotation turns this off.
+  public Func<bool> ShiftSwitchAllowed = delegate { return true; };
+  /// Milliseconds; tests replace this to drive shift timing without waiting.
+  public Func<long> Now = delegate { return clock.ElapsedMilliseconds; };
+  static readonly Stopwatch clock = Stopwatch.StartNew();
+  /// How long after Shift is released it still counts as held when the main key goes up.
+  public const long ShiftGraceMs = 250;
   /// Set by any real non-modifier key press; carries no key identity and never blocks the hook.
   public Action Activity = delegate { };
   int activityPending;
   /// Whether an action has anything to do just now; when not, its key is passed on untouched.
   public Func<string, bool> Applies = delegate { return true; };
   class Press { public string Action; public bool Hold; public volatile bool Released; public bool Started; }
+  readonly HashSet<int> shiftKeysDown = new HashSet<int>();
+  bool shiftSwitchable, initialShiftDown;
+  string shiftPurpose = "talk";
+  long lastShiftUp = -1;
+  bool ShiftDownNow { get { return initialShiftDown || shiftKeysDown.Count > 0; } }
+  static bool IsShiftKey(int key) { return key == 0x10 || key == 0xA0 || key == 0xA1; }
+  /// A held pair may switch only when talk and dictate differ by exactly one Shift on the same key.
+  bool CanSwitchPurpose(Binding match, int key) {
+    if (!ShiftSwitchAllowed()) return false;
+    Binding talk = null, dictate = null;
+    if (match.Hold && match.Action == "talk" && match.Key == key && (match.Mods & Shift) == 0) {
+      talk = match;
+      foreach (Binding b in Bindings)
+        if (b.Hold && b.Action == "dictate" && b.Key == key && b.Mods == (match.Mods | Shift)) { dictate = b; break; }
+    } else if (match.Hold && match.Action == "dictate" && match.Key == key) {
+      dictate = match;
+      foreach (Binding b in Bindings)
+        if (b.Hold && b.Action == "talk" && b.Key == key && (b.Mods & Shift) == 0 && (b.Mods | Shift) == match.Mods) { talk = b; break; }
+    }
+    return talk != null && dictate != null && talk.Key == dictate.Key && dictate.Mods == (talk.Mods | Shift);
+  }
+  void TrackShift(bool down, int key) {
+    if (!shiftSwitchable || activePress == null || !IsShiftKey(key)) return;
+    if (down) {
+      shiftKeysDown.Add(key);
+    } else {
+      bool removed = shiftKeysDown.Remove(key);
+      bool removedInitial = initialShiftDown;
+      if (removedInitial) initialShiftDown = false;
+      if (!removed && !removedInitial) return;
+    }
+    bool downNow = ShiftDownNow;
+    if (!downNow) lastShiftUp = Now();
+    string purpose = downNow ? "dictate" : "talk";
+    if (purpose == shiftPurpose) return;
+    shiftPurpose = purpose;
+    Press press = activePress;
+    ui.BeginInvoke(new Action(delegate {
+      if (press.Released) return;
+      try { Switched(purpose); } catch { }
+    }));
+  }
+  string FinalPurpose(Press press) {
+    if (press == null) return "talk";
+    if (!press.Hold || !shiftSwitchable) return press.Action;
+    bool grace = lastShiftUp >= 0 && Now() - lastShiftUp <= ShiftGraceMs;
+    return (ShiftDownNow || grace) ? "dictate" : "talk";
+  }
   readonly Hook keep;                    // kept, or the hook would be collected while Windows still calls it
   readonly Dispatcher ui = Dispatcher.CurrentDispatcher;
   readonly object gate = new object();
@@ -131,7 +189,11 @@ point =
   }
   public void Stop() {
     Thread current; uint thread;
-    lock (gate) { if (activePress != null) activePress.Released = true; activePress = null; activeKey = 0; current = listener; thread = listenerThread; listener = null; }
+    lock (gate) {
+      if (activePress != null) activePress.Released = true;
+      activePress = null; activeKey = 0; shiftSwitchable = false; initialShiftDown = false; shiftKeysDown.Clear(); lastShiftUp = -1;
+      current = listener; thread = listenerThread; listener = null;
+    }
     if (current != null) { if (thread != 0) PostThreadMessage(thread, 0x0012, IntPtr.Zero, IntPtr.Zero); current.Join(2000); }
   }
   static int KeyOf(string name) {
@@ -193,13 +255,21 @@ point =
     if (down && key != 0 && !IsModifier(key)) SignalActivity();
     lock (gate) {
       if (down) {
-        if (activeKey != 0) return key == activeKey; // repeats die; another key stays the application's
+        if (activeKey != 0) {
+          if (IsShiftKey(key)) TrackShift(true, key);
+          return key == activeKey; // repeats die; another key stays the application's
+        }
         if (IsModifier(key) || (key == 0x20 && mods == 0)) return false;
         Binding match = HoldsEnabled ? Find(key, mods, true) : null;
         if (match != null && !Applies(match.Action)) match = null;
         if (match == null) { match = Find(key, mods, false); if (match != null && !Applies(match.Action)) match = null; }
         if (match == null) return false;
         activeKey = key; Press press = activePress = new Press { Action = match.Action, Hold = match.Hold };
+        shiftSwitchable = press.Hold && CanSwitchPurpose(match, key);
+        shiftPurpose = press.Action;
+        initialShiftDown = shiftSwitchable && (mods & Shift) != 0;
+        shiftKeysDown.Clear();
+        lastShiftUp = -1;
         if (press.Hold) ui.BeginInvoke(new Action(delegate {
           if (press.Released) return; press.Started = true; if (press.Released) { press.Started = false; return; }
           try { Held(press.Action); } catch { }
@@ -207,10 +277,17 @@ point =
         else ui.BeginInvoke(new Action(delegate { try { Pressed(press.Action); } catch { } }));
         return true;
       }
-      if (key == 0 || key != activeKey) return false;
-      Press current = activePress; activeKey = 0; activePress = null; if (current != null) current.Released = true;
+      if (key == 0) return false;
+      if (key != activeKey) {
+        if (IsShiftKey(key)) TrackShift(false, key);
+        return false;
+      }
+      Press current = activePress;
+      string purpose = FinalPurpose(current);
+      activeKey = 0; activePress = null; if (current != null) current.Released = true;
+      shiftSwitchable = false; initialShiftDown = false; shiftKeysDown.Clear(); lastShiftUp = -1;
       if (current != null && current.Hold) ui.BeginInvoke(new Action(delegate {
-        if (!current.Started) return; try { LetGo(); } catch { }
+        if (!current.Started) return; try { LetGo(purpose); } catch { }
       }));
       return true;
     }
@@ -309,7 +386,7 @@ partial class Pet {
     StopM6();
     wantPanel = false;
     CancelPetWait();
-    if (capture != null) capture.Finish(false);
+    if (capture != null) capture.Finish(false, false);
     if (annotation != null) annotation.Close();
     UnregisterGlobalKeys("hide");
     panel.Hide();
@@ -324,7 +401,7 @@ partial class Pet {
     StopM6();
     panel.FlushDrafts();
     if (annotation != null) annotation.Close();
-    if (capture != null) capture.Finish(false);
+    if (capture != null) capture.Finish(false, false);
     UnregisterGlobalKeys("quit");
     panel.Close();
     if (capture == null) { FinishQuit(); return; }
@@ -340,7 +417,7 @@ partial class Pet {
     StopM6();
     CancelPetWait();
     poll.Stop();
-    if (capture != null) capture.Finish(false);
+    if (capture != null) capture.Finish(false, false);
     UnregisterGlobalKeys("shutdown");
     if (globalKeys != null) { globalKeys.Dispose(); globalKeys = null; }
     panel.Close();
@@ -409,7 +486,7 @@ partial class Pet {
     StopM6();
     panel.FlushDrafts();
     if (annotation != null) annotation.Close();
-    if (capture != null) capture.Finish(false);
+    if (capture != null) capture.Finish(false, false);
     UnregisterGlobalKeys("quit");
     panel.Close();
     if (capture == null) { SendExitConfirmAndQuit(); return; }
@@ -606,17 +683,28 @@ partial class Pet {
     asked.IsBackground = true; asked.Start();
 
     keys.Activity = KeyActivity;
+    keys.ShiftSwitchAllowed = delegate { return !annotation.PointerActive; };
     keys.Held = delegate(string action) {
       if (annotation.PointerActive && action == "talk") annotation.FirstContact();
       else if (!annotation.Active) {
         PetDiag.Write("action", "action", action);
-        // Dictation ends on the clipboard. It is emptied the moment the key goes down, so a paste
-        // gives either nothing or what was just said, and never what an earlier turn left there.
-        if (action == "dictate") box.ClearClipboard();
         OpenPet(); capture.Begin(action == "dictate");
       }
     };
-    keys.LetGo = delegate { if (annotation.PointerActive) annotation.ReleasePointer(); else { capture.Finish(true); CancelPetWait(); } };
+    keys.Switched = delegate(string action) {
+      if (annotation.PointerActive || annotation.Active) return;
+      OpenPet(); capture.SetDictate(action == "dictate");
+    };
+    keys.LetGo = delegate(string action) {
+      if (annotation.PointerActive) annotation.ReleasePointer();
+      else {
+        // Dictation ends on the clipboard, and the clipboard is emptied once the final purpose is
+        // decided so a paste never finds an earlier turn's text; a talk turn never touches it.
+        if (action == "dictate") box.ClearClipboard();
+        capture.Finish(true, action == "dictate");
+        CancelPetWait();
+      }
+    };
     spaceFile = System.IO.Path.Combine(home, "pet-space.txt");
     try { keys.HoldsEnabled = File.ReadAllText(spaceFile).Trim() != "off"; } catch { }
     keys.Pressed = delegate(string action) {

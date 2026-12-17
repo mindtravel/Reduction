@@ -13,7 +13,7 @@ interface StreamingCapture {
     fun open(ownerId: String, owner: CaptureOwner, captureId: String, purpose: CapturePurpose): CaptureRecording
 
     /** Ends the utterance, waits for the provider's final text and hands it to the host. */
-    fun finish(captureId: String, submissionId: String, traceId: String?)
+    fun finish(captureId: String, submissionId: String, traceId: String?, purpose: CapturePurpose)
 
     fun cancel(captureId: String)
 

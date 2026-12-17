@@ -23,7 +23,8 @@ sealed class PetCaptureClient : IDisposable {
   volatile PetCapturePhase phase;
   volatile string captureId;
   volatile bool streamingMode;
-  string ownerId, epoch, token, mode;
+  volatile bool dictateMode;
+  string ownerId, epoch, token;
   bool renewEnabled;
   long sequence;
   int ownerCaptures;
@@ -43,7 +44,8 @@ sealed class PetCaptureClient : IDisposable {
     if (quitting) return;
     if (Active) { Say(phase == PetCapturePhase.Finalizing ? "上一轮还在收尾，请稍后再试" : "上一轮还没结束，请稍后再试"); return; }
     string id = captureId = Guid.NewGuid().ToString();
-    mode = dictate ? "Dictation" : "Chat"; streamingMode = false; discardRequested = false; quietCancel = false; announcedId = null;
+    dictateMode = dictate; streamingMode = false; discardRequested = false; quietCancel = false; announcedId = null;
+    string beginPurpose = dictate ? "Dictation" : "Chat";
     phase = PetCapturePhase.Opening; PetDiag.Write("begin", "action", dictate ? "dictate" : "talk", "id", id); PetDiag.Write("capture", "id", id, "state", "Opening");
     Queue(delegate {
       if (ownerId != null && ownerCaptures >= 100) {
@@ -53,23 +55,37 @@ sealed class PetCaptureClient : IDisposable {
         ownerId = epoch = token = null;
       }
       Connect();
-      Command("Begin", id, new Dictionary<string,object> { { "source", "HostMicrophone" }, { "purpose", mode } });
+      Command("Begin", id, new Dictionary<string,object> { { "source", "HostMicrophone" }, { "purpose", beginPurpose } });
       ownerCaptures++;
       Observe(Renew());
     });
   }
 
-  public void Finish(bool send) {
+  /// Updates the visible mode while Shift switches a held turn; no command is sent to the backend.
+  public void SetDictate(bool dictate) {
+    dictateMode = dictate;
+    if (phase == PetCapturePhase.Recording) Say(ListeningNotice());
+  }
+  string ListeningNotice() {
+    bool dictate = dictateMode;
+    if (streamingMode) return dictate ? "在听…松开后放进剪贴板" : "在听…松开发送";
+    return dictate ? "在听…松开后整理成文字，放进剪贴板" : "在听…松开发送";
+  }
+
+  public void Finish(bool send, bool dictate) {
     if (quitting || !Active) return;
     if (send && phase == PetCapturePhase.Finalizing) return;
     if (!send) quietCancel = true;
     string id = captureId;
     if (!send || phase != PetCapturePhase.Recording) discardRequested = true;
+    dictateMode = dictate;
+    string finalPurpose = dictate ? "Dictation" : "Chat";
     phase = PetCapturePhase.Finalizing; PetDiag.Write("capture", "id", id, "state", "Finalizing");
     Queue(delegate {
       if (id != captureId || ownerId == null) return;
       string receipt;
-      var response = Command(discardRequested ? "Discard" : "PrepareSend", id, null, out receipt);
+      var fields = discardRequested ? null : new Dictionary<string,object> { { "purpose", finalPurpose } };
+      var response = Command(discardRequested ? "Discard" : "PrepareSend", id, fields, out receipt);
       var until = DateTime.UtcNow.AddSeconds(4);
       while (DateTime.UtcNow < until) {
         var item = Capture(response, id);
@@ -181,8 +197,7 @@ sealed class PetCaptureClient : IDisposable {
     if (decision == "Discarded" && state == "Released") Terminal(captureId, item);
     else if (state == "Recording" && phase == PetCapturePhase.Opening) {
       phase = PetCapturePhase.Recording; PetDiag.Write("capture", "id", captureId, "state", "Recording");
-      if (streamingMode) Say(mode == "Dictation" ? "在听…松开后放进剪贴板" : "在听…松开发送");
-      else Say(mode == "Dictation" ? "在听…松开后整理成文字，放进剪贴板" : "在听…松开发送");
+      Say(ListeningNotice());
     }
   }
   Dictionary<string,object> Identity(string action, string id) {
