@@ -21,6 +21,33 @@ import java.util.UUID
 /** Per-entity content digests from the last confirmed exchange. A missing row never means deletion. */
 class PersonalBaseline internal constructor(internal val hashes: Map<String, String>) {
     fun encode() = JSONObject(hashes)
+
+    /** One value for the whole baseline; key order carries no meaning. */
+    internal fun digest(): String =
+        PersonalWire.digest(JSONArray(hashes.toSortedMap().flatMap { (key, value) -> listOf(key, value) }))
+
+    /**
+     * The baseline of `this` image after [delta]'s records replace their counterparts. The small parts
+     * (language, skin, portable preferences, sharing) always travel whole, so they replace all old values.
+     * Equals [from] of the full image whenever [delta] holds every record whose digest changed.
+     */
+    internal fun overlay(delta: PersonalSnapshot): PersonalBaseline {
+        val next = hashes.filterKeys { key ->
+            key != "language" && key != "skin" && !key.startsWith("pref/") && !key.startsWith("sharing/")
+        }.toMutableMap()
+        val whole = from(delta)
+        for ((id, r) in delta.cards) if (r !is Record.Present) {
+            next.remove("card-content/" + id.value)
+            next.remove("card-files/" + id.value)
+        }
+        next.putAll(whole.hashes)
+        return PersonalBaseline(next)
+    }
+
+    override fun equals(other: Any?) = other is PersonalBaseline && other.hashes == hashes
+    override fun hashCode() = hashes.hashCode()
+    override fun toString() = "PersonalBaseline(${hashes.size} digests)"
+
     companion object {
         fun decode(json: JSONObject) = PersonalBaseline(json.keys().asSequence().associateWith {
             BlobHash(json.get(it) as String).value
@@ -48,6 +75,37 @@ class PersonalBaseline internal constructor(internal val hashes: Map<String, Str
             return PersonalBaseline(hashes)
         }
     }
+}
+
+/** Records of [snapshot] whose digest differs from [base]; the small parts are always carried whole. */
+internal fun changedSince(snapshot: PersonalSnapshot, base: PersonalBaseline): PersonalSnapshot {
+    fun <K, V> changed(kind: String, rows: Map<K, Record<V>>, key: (K) -> String, encode: (V) -> JSONArray) =
+        rows.filter { (id, r) -> base.hashes["$kind/" + key(id)] != fingerprint(r, encode) }
+    return snapshot.copy(
+        cards = changed("card", snapshot.cards, { it.value }, PersonalWire::card),
+        memos = changed("memo", snapshot.memos, { it.value }, PersonalRows::encode),
+        messages = changed("message", snapshot.messages, { it.value }, PersonalWire::message),
+        suggestions = changed("suggestion", snapshot.suggestions, { it.value }, PersonalRows::encode),
+        blobs = emptyMap()
+    )
+}
+
+/** [base] with [delta]'s records laid over it. Preferences, sharing and conflicts come from [delta]. */
+internal fun overlay(base: PersonalSnapshot, delta: PersonalSnapshot) = base.copy(
+    cards = base.cards + delta.cards, memos = base.memos + delta.memos,
+    messages = base.messages + delta.messages, suggestions = base.suggestions + delta.suggestions,
+    preferences = delta.preferences, sharingPolicy = delta.sharingPolicy, conflicts = delta.conflicts, blobs = emptyMap()
+)
+
+/** Every record key a baseline names, as `kind/id`, for the four record kinds that travel as rows. */
+internal fun PersonalBaseline.recordKeys(): Set<String> =
+    hashes.keys.filterTo(mutableSetOf()) { it.substringBefore('/') in setOf("card", "memo", "message", "suggestion") }
+
+internal fun PersonalSnapshot.recordKeys(): Set<String> = buildSet {
+    cards.keys.forEach { add("card/" + it.value) }
+    memos.keys.forEach { add("memo/" + it.value) }
+    messages.keys.forEach { add("message/" + it.value) }
+    suggestions.keys.forEach { add("suggestion/" + it.value) }
 }
 
 private val PRESENT = PersonalWire.digest(true)

@@ -122,5 +122,16 @@ object PersonalWire {
         ).also { it.validateRecords() }
     }
 
+    /** One value for everything a commit would carry, so two sides can tell they already agree. */
+    internal fun state(snapshot: JSONObject, models: JSONObject?): String {
+        // Object keys carry no order of their own, so they are written sorted.
+        fun ordered(value: Any?): Any? = when (value) {
+            is JSONObject -> JSONArray(value.keys().asSequence().sorted().flatMap { listOf(it, ordered(value.get(it))) }.toList())
+            is JSONArray -> JSONArray((0 until value.length()).map { ordered(value.get(it)) })
+            else -> value
+        }
+        return BlobHash.of(JSONArray(listOf(ordered(snapshot), ordered(models ?: JSONObject.NULL))).toString().toByteArray(Charsets.UTF_8)).value
+    }
+
     internal fun digest(value: Any?): String = com.mindtravel.reduction.runtime.api.CanonicalJson.typedDigest(value)
 }
