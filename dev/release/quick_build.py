@@ -18,6 +18,7 @@ import source_archive
 
 QUICK_LANES = lanes.LANES
 GATE_NOT_RUN = {"task": ":verifyRelease", "outcome": "not-run"}
+CROSS_DEVICE_TASK = ":crossDeviceCheck"
 
 
 def next_version(version):
@@ -422,7 +423,8 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                                          "startedAt": int(time.time()), "outcome": "running"})
 
             sealed_inputs = {name: record[0] for name, record in inputs.items()}
-            needs_models = bool(run & {"desktop", "android", "windows-package", "models"})
+            # A beta preview compiles the Android unit tests for the cross-device check, which needs the models.
+            needs_models = channel == "beta" or bool(run & {"desktop", "android", "windows-package", "models"})
             if needs_models:
                 models_log = _lane_log(run_dir, "models")
                 try:
@@ -432,6 +434,16 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                     raise LaneFailure("models", models_log, error) from error
                 run.add("models")
                 reuse.discard("models")
+
+            if channel == "beta":
+                # First gate of a beta preview, before anything is built: computer and phone pair, sync,
+                # recover from a relay drop and share one conversation, in the JVM with fake models.
+                cross_log = _lane_log(run_dir, "cross-device")
+                try:
+                    with (timing.phase("quick.cross-device", parent="quick") if timing else _null()):
+                        _quick_gradle(snapshot, version, code, env, cross_log, [CROSS_DEVICE_TASK], timing)
+                except Exception as error:
+                    raise LaneFailure("cross-device", cross_log, error) from error
 
             tasks = []
             if "android" in run:

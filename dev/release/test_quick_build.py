@@ -138,6 +138,33 @@ class QuickBuildTest(unittest.TestCase):
         self.assertEqual(result["versionName"], "1.4.3")
         self.assertEqual(result["channel"], "beta")
 
+    def test_beta_preview_runs_the_cross_device_check_before_anything_is_built(self):
+        self.build(channel="beta")
+        self.assertEqual(self.calls["tasks"][0], [qb.CROSS_DEVICE_TASK])
+        self.assertNotIn(qb.CROSS_DEVICE_TASK, [task for tasks in self.calls["tasks"][1:] for task in tasks])
+
+    def test_internal_quick_candidate_does_not_run_the_cross_device_check(self):
+        self.build()
+        self.assertNotIn(qb.CROSS_DEVICE_TASK, [task for tasks in self.calls["tasks"] for task in tasks])
+
+    def test_failed_cross_device_check_stops_the_beta_preview_and_names_its_lane(self):
+        original = self.fake_gradle
+
+        def failing(snapshot, version, code, env, log_path, tasks, timing=None):
+            if qb.CROSS_DEVICE_TASK in tasks:
+                self.calls["tasks"].append(list(tasks))
+                raise subprocess.CalledProcessError(1, ["gradle"])
+            return original(snapshot, version, code, env, log_path, tasks, timing)
+
+        self.fake_gradle = failing
+        with self.assertRaises(qb.LaneFailure) as caught:
+            self.build(channel="beta")
+        self.assertEqual(caught.exception.lane, "cross-device")
+        self.assertEqual(self.calls["tasks"], [[qb.CROSS_DEVICE_TASK]])
+        self.assertEqual(self.calls["windows"], 0)
+        failure = json.loads((qb.quick_root(self.state) / "last-failure.json").read_text())
+        self.assertEqual(failure["lane"], "cross-device")
+
     def latest(self):
         return builder.receipt(qb.quick_root(self.state) / "latest.json")
 

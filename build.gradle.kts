@@ -63,6 +63,41 @@ val gateStageTasks: List<String> = stageRows.mapNotNull { it["gradleTask"] as? S
 // The SuperAgent suites the release gate runs.
 val superAgentSuites = listOf(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test",
     ":app:desktop-superagent-host:test", ":dev:checks:integration:superagent-runtime:test")
+
+// Cross-device check: the computer and phone sides of pairing, personal-library sync, the relay
+// tunnel and the one conversation, run together in the JVM with fake models. No phone, no model quota.
+// The quick beta candidate runs it first; docs/dev/release-workflow.md lists what it covers.
+val crossDeviceSuites = mapOf(
+    ":platform:android" to listOf(
+        "com.mindtravel.reduction.platform.android.sync.CrossDeviceTest",
+        "com.mindtravel.reduction.platform.android.sync.PairedRelayEndToEndTest",
+        "com.mindtravel.reduction.platform.android.ui.bridge.PairingQrPayloadTest"),
+    ":data" to listOf(
+        "com.mindtravel.reduction.data.personal.DeltaSyncTest",
+        "com.mindtravel.reduction.data.personal.SyncExchangeTest"),
+    ":plugin:standard:chat" to listOf(
+        "com.mindtravel.reduction.plugin.standard.chat.conversation.OneConversationTest"))
+for ((modulePath, classes) in crossDeviceSuites) {
+    project(modulePath) {
+        tasks.register<Test>("crossDeviceTest") {
+            group = "verification"
+            description = "Run this module's part of :crossDeviceCheck."
+            val unit = tasks.named<Test>(if (modulePath == ":platform:android") "testDebugUnitTest" else "test").get()
+            testClassesDirs = unit.testClassesDirs
+            classpath = unit.classpath
+            jvmArgumentProviders.addAll(unit.jvmArgumentProviders)
+            systemProperties(unit.systemProperties)
+            classes.forEach { filter.includeTestsMatching(it) }
+            filter.isFailOnNoMatchingTests = true
+        }
+    }
+}
+tasks.register("crossDeviceCheck") {
+    group = "verification"
+    description = "Pairing, sync, relay recovery and the one conversation across computer and phone, in the JVM."
+    dependsOn(crossDeviceSuites.keys.map { "$it:crossDeviceTest" })
+}
+
 // Compile every source set without running anything. The release pipeline finds a broken
 // caller (Java fixtures, test helpers) only when a downstream suite builds; this task reports
 // the same breakage in minutes, before a candidate is frozen.

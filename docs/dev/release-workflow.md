@@ -62,9 +62,9 @@ stateDiagram-v2
 bash dev/release/release.sh try
 ```
 
-它先用 `quick --desktop-only --channel beta --defer-checks` 从当前源码构建可安装的桌面快速候选：冻结源码、编译桌面分发、生成页面资源和 Windows 安装包，但**不**在安装前跑界面检查（快速界面与安装包 HTTP）和 Windows 真机检查，也不跑 `:verifyRelease`。Beta 的格式兼容检查（CH04，“Stable 必须读得了这版写的东西”）照旧在安装前执行，不通过就不装。安装成功后立刻打印“预览已装好，可以测了”；随后在同一次命令里补跑全部检查：界面检查、Windows 真机检查，以及在同一份冻结源码上的 `:verifyRelease`，并把三组结果和日志路径写回这次试装的回执 `~/.local/state/reduction/channels/beta/try.json`。快速安装**不**产生封存、**不**写 `<DataDir>/updates/`，`prepare`、`ship` 和手机更新文件仍然只接受跑过门禁并封存的候选；`ship`/`internal` 不会把试装回执当作封存证据，同一份源码仍要重新取得界面检查、Windows 真机检查和 `:verifyRelease` 的通过证据，试装检查失败的候选不会被封存。
+它先用 `quick --desktop-only --channel beta --defer-checks` 从当前源码构建可安装的桌面快速候选：冻结源码，先跑[跨端测试](#跨端测试)，再编译桌面分发、生成页面资源和 Windows 安装包，但**不**在安装前跑界面检查（快速界面与安装包 HTTP）和 Windows 真机检查，也不跑 `:verifyRelease`。Beta 的格式兼容检查（CH04，“Stable 必须读得了这版写的东西”）照旧在安装前执行，不通过就不装。安装成功后立刻打印“预览已装好，可以测了”；随后在同一次命令里补跑全部检查：界面检查、Windows 真机检查，以及在同一份冻结源码上的 `:verifyRelease`，并把三组结果和日志路径写回这次试装的回执 `~/.local/state/reduction/channels/beta/try.json`。快速安装**不**产生封存、**不**写 `<DataDir>/updates/`，`prepare`、`ship` 和手机更新文件仍然只接受跑过门禁并封存的候选；`ship`/`internal` 不会把试装回执当作封存证据，同一份源码仍要重新取得界面检查、Windows 真机检查和 `:verifyRelease` 的通过证据，试装检查失败的候选不会被封存。
 
-安装前只做源码冻结、Gradle 桌面构建、Windows 打包和安装；在这台机器上实测，冻结源码的 `source.archive` 原来约 97 秒，现在逐文件并行读取且保留全部内容校验，降到约 15–25 秒（其余构建和安装阶段不变）。安装后的界面检查与 Windows 真机检查并行运行，之后运行 `:verifyRelease`；结束时打印 doctor、quick、install、frontend、windows、gate 的壁钟耗时表和分阶段耗时。Windows 检查里 CARD01、GESTURE01、CAPTURE01、INSTALL01 不改用户桌面，可以并行，SHELL01、WORKSPACEHOST01、REPLY01 共用同一把验收互斥锁而依次执行。Windows 检查回执按整包哈希和检查脚本哈希判断：包中任何字节变化都会让七项检查全部重跑，只改某项检查的脚本时只重跑该项；封存仍然要求同一候选的全部检查通过。
+安装前只做源码冻结、跨端测试、Gradle 桌面构建、Windows 打包和安装；在这台机器上实测，冻结源码的 `source.archive` 原来约 97 秒，现在逐文件并行读取且保留全部内容校验，降到约 15–25 秒（其余构建和安装阶段不变）。安装后的界面检查与 Windows 真机检查并行运行，之后运行 `:verifyRelease`；结束时打印 doctor、quick、install、frontend、windows、gate 的壁钟耗时表和分阶段耗时。Windows 检查里 CARD01、GESTURE01、CAPTURE01、INSTALL01 不改用户桌面，可以并行，SHELL01、WORKSPACEHOST01、REPLY01 共用同一把验收互斥锁而依次执行。Windows 检查回执按整包哈希和检查脚本哈希判断：包中任何字节变化都会让七项检查全部重跑，只改某项检查的脚本时只重跑该项；封存仍然要求同一候选的全部检查通过。
 
 试装回执 `beta/try.json` 分别记录 `build.outcome`、`install.outcome`，以及 `checks.frontend`、`checks.windows`、`checks.verifyRelease` 各自的结果和日志路径（顶层 `gate` 保留原来的 `task`/`outcome`/`log` 形状，旧回执和旧读者照旧可用）。构建、安装或任意一组装后检查失败时，整次 `try` 以非零退出，输出直接给出失败的任务名或检查编号、第一条断言或报错的原文、日志路径；所有装后检查仍会跑完并写进回执。失败不会自动回滚：已装上的快速候选保留，并给出一行装回该渠道上一个封存版本的 `release.sh install` 命令。`release.sh status` 会读出这份回执，显示“本机装的是未过门禁的候选，门禁结论：未运行 / 通过 / 失败”，有界面和 Windows 真机结果时一并列出；安装失败时显示“试装安装失败，未运行检查”。试装回执和它记录的 `releaseId` 只在发布状态目录里，不往用户数据（如 `installation.json`）加旧版本读不懂的新字段。
 
@@ -110,6 +110,27 @@ flowchart LR
   Seal ==> Install[本机安装并确认运行版本]
   Install ==> Updates[放置手机更新文件]
 ```
+
+## 跨端测试
+
+```bash
+./gradlew :crossDeviceCheck
+```
+
+不需要真机，也不需要模型额度。电脑端和手机端在同一个 JVM 里跑：电脑端是真实的手机路由（`DesktopPhoneRoutes`）和中转隧道（`RelayTunnel`），手机端是真实的中转客户端、`ComputerGateway` 和 `PhoneSync`，两边各有一份 SQLite 个人库，经真实的加密同步交换；模型是假的。测试本身约 15 秒，加上 Gradle 配置和增量编译，在这台机器上约 1–2 分钟；从零编译 Android 单测会更久。
+
+| 场景 | 测试 |
+| --- | --- |
+| 经中转配对，两端得到同一把密钥，中转看不到密钥 | `CrossDeviceTest`、`PairedRelayEndToEndTest`（另含重放、撤销、重新配对）、`PairingQrPayloadTest` |
+| 个人库同步：全量、增量、电脑丢基线时回退全量再恢复增量 | `CrossDeviceTest`（经中转）、`DeltaSyncTest`、`SyncExchangeTest` |
+| 中转断开：这一轮失败，隧道重连后重试成功 | `CrossDeviceTest`、`PairedRelayEndToEndTest` |
+| 手机发一条消息，电脑收到；电脑回复，手机收到 | `CrossDeviceTest`（经中转） |
+| 断线时没发出去的消息在重连后重发，且只到一份 | `CrossDeviceTest` |
+| 手机的消息交给电脑主线回答，回答回到手机并只播报一次；离线分支并回主线 | `OneConversationTest`（PE01–08、OB01–05，两份真实个人库加真实加密同步，不经中转） |
+
+没覆盖的：线上中转服务器（测试用 `FakeRelayServer` 子进程代替）、SSH 直连、真实模型和语音、真机 WebView 与安卓系统行为、Windows 安装包。这些仍由 `:verifyRelease`、Windows 真机检查和手动真机检查负责；真实用例见[真实用例与发版标准](release-cases.md)。
+
+`release.sh try` 和 `quick --channel beta` 在冻结源码、物化模型之后、构建任何安装包之前先跑它；失败时快速候选的 `last-failure.json` 记 `lane=cross-device` 和日志路径，不会装到本机。用例清单在根 `build.gradle.kts` 的 `crossDeviceSuites` 里，加一个测试类就加一行。
 
 ## 一份阶段清单，两个入口
 
@@ -272,7 +293,7 @@ python3 dev/release/check_frozen_source.py
 | 验证对象 | 负责入口 | 使用方式 |
 | --- | --- | --- |
 | 开发中的具体修复 | 所属模块的定向检查 | 编辑后先定位并修好失败，不把每个定向检查当作独立发布阶段 |
-| 冻结的开发候选 | `internal` | 包含根发布门禁、Android APK、桌面分发、快速界面检查、安装包 HTTP 检查及内部 Windows 包验收 |
+| 冻结的开发候选 | `internal` | 包含根发布门禁、Android 调试 APK（与 beta 同包名、调试签名，只用来核对它和桌面分发出自同一份源码，不装到手机）、桌面分发、快速界面检查、安装包 HTTP 检查及内部 Windows 包验收 |
 | 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；stable 读取当前提交的真实用例回执，最近三遍全过才封存；beta 不读回执，`environment` 不计入三遍 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，然后把手机文件放进本机更新目录 |
 
