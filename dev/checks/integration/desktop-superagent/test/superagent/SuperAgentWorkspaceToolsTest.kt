@@ -120,7 +120,8 @@ class SuperAgentWorkspaceToolsTest {
         // A tool this workspace may not call is not shown to the model at all.
         assertFalse("shell" in names)
         assertTrue(names.containsAll(listOf("read", "card", "search_cards", "read_card", "arxiv_pdf",
-            "alphaxiv_discover", "organize_cards")))
+            "alphaxiv_discover")))
+        assertFalse("organize_cards" in names)
         val unavailable = h.call("arxiv_pdf", JSONObject().put("id", "2401.12345"))
         assertFalse(unavailable.succeeded)
         assertEquals("unavailable", unavailable.errorCode)

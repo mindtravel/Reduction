@@ -43,6 +43,22 @@ internal object PersonalRows {
     fun suggestion(id: SuggestionId, row: JSONArray) = CardSuggestion(id, CardId(row.getString(0)), row.getString(1),
         row.getString(2), row.getString(3), row.getString(4), row.getBoolean(5), row.getLong(6))
 
+    // A batch keeps whole earlier card versions, in the same row shape the sync wire uses for cards.
+    fun encode(row: CardBatch) = array(row.source, row.at, JSONArray(row.entries.map { entry ->
+        array(entry.cardId.value, entry.before?.let(com.mindtravel.reduction.data.sync.PersonalWire::card), entry.afterRevision, entry.undone)
+    }))
+    fun batch(id: CardBatchId, row: JSONArray): CardBatch {
+        require(row.length() == 3)
+        val entries = row.getJSONArray(2)
+        return CardBatch(id, row.getString(0), row.getLong(1), (0 until entries.length()).map { i ->
+            val entry = entries.getJSONArray(i)
+            require(entry.length() == 4)
+            val cardId = CardId(entry.getString(0))
+            CardBatchEntry(cardId, if (entry.isNull(1)) null else com.mindtravel.reduction.data.sync.PersonalWire.decodeCard(cardId, entry.getJSONArray(1)),
+                entry.getString(2), entry.getBoolean(3))
+        })
+    }
+
     fun encode(row: PersonalPreferences) = array(row.language, row.skin).apply {
         if (row.portable.isNotEmpty()) put(JSONArray(row.portable.toSortedMap().map { (key, value) -> array(key,value) }))
     }

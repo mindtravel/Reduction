@@ -26,6 +26,9 @@ private fun newId(): String = UUID.randomUUID().toString()
     init { com.mindtravel.reduction.runtime.api.materials.validatePersonalId(value) }
     companion object { fun new() = SuggestionId(newId()) }
 }
+@JvmInline value class CardBatchId(val value: String) {
+    init { com.mindtravel.reduction.runtime.api.materials.validatePersonalId(value) }
+}
 /** Snapshot contents cannot be changed by mutating the input or returned byte array. */
 class Blob(bytes: ByteArray) {
     private val content = bytes.copyOf()
@@ -52,6 +55,19 @@ data class PersonalMessage(val id: MessageId, val role: String, val content: Str
 
 data class CardSuggestion(val id: SuggestionId, val cardId: CardId, val quote: String, val before: String,
                           val after: String, val note: String, val resolved: Boolean, val updated: Long)
+
+/**
+ * One card in a change batch: the version before the batch (null when the batch created the card)
+ * and the revision the batch left behind (empty when the batch deleted it).
+ */
+data class CardBatchEntry(val cardId: CardId, val before: Card?, val afterRevision: String, val undone: Boolean = false) {
+    init { require(before == null || before.id == cardId) }
+}
+
+/** Card changes made by one piece of work, undone together. [source] is the card change source as JSON text. */
+data class CardBatch(val id: CardBatchId, val source: String, val at: Long, val entries: List<CardBatchEntry>) {
+    init { require(entries.map { it.cardId }.distinct().size == entries.size) }
+}
 
 data class PersonalPreferences(val language: String? = null, val skin: String? = null,
                                val portable: Map<String, String> = emptyMap()) {
@@ -113,7 +129,8 @@ data class PersonalSnapshot(
     val preferences: PersonalPreferences = PersonalPreferences(),
     val sharingPolicy: SharingPolicy = SharingPolicy(),
     val blobs: Map<BlobHash, Blob> = emptyMap(),
-    val conflicts: Map<String, PersonalConflict> = emptyMap()
+    val conflicts: Map<String, PersonalConflict> = emptyMap(),
+    val batches: Map<CardBatchId, Record<CardBatch>> = emptyMap()
 ) {
     fun referencedBlobs(): Set<BlobHash> = buildSet {
         cards.values.forEach { if (it is Record.Present) it.value.attachments.forEach { ref -> add(ref.content) } }
@@ -131,6 +148,7 @@ data class PersonalSnapshot(
         require(memos.all { (id, record) -> record !is Record.Present || id == record.value.id })
         require(messages.all { (id, record) -> record !is Record.Present || id == record.value.id })
         require(suggestions.all { (id, record) -> record !is Record.Present || id == record.value.id })
+        require(batches.all { (id, record) -> record !is Record.Present || id == record.value.id })
         require(conflicts.all { (id, conflict) -> id == conflict.id })
         val contents = mutableMapOf<AttachmentId, BlobHash>()
         fun checkRefs(refs: List<AttachmentRef>) = refs.forEach { ref ->

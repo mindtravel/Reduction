@@ -16,7 +16,7 @@ test('packaged role capabilities match the intended trust boundaries',()=>{
     'job_list','job_output','job_kill','search_cards','read_card']);
   assert.deepEqual(roles.windowsCodexStaff,['zhihu_cli']);
   assert.deepEqual(roles.windowsApiStaff,['zhihu_cli']);
-  assert.deepEqual(roles.personal,['card','arxiv_pdf','alphaxiv_discover','organize_cards']);
+  assert.deepEqual(roles.personal,['card','arxiv_pdf','alphaxiv_discover']);
 });
 test('all model roles have portable nonempty default prompts',()=>{
   for(const name of ['assistant','chat','delegate','plan','work','report']){

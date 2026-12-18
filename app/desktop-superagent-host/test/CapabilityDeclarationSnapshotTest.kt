@@ -7,7 +7,6 @@ import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.plugin.tool.search.WebSearchTool
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
-import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceReadTool
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -36,7 +35,6 @@ class CapabilityDeclarationSnapshotTest {
         tool(WebSearchTool { emptyList() }.spec),
         tool(WorkspaceResearchTools.paperSpec),
         tool(WorkspaceResearchTools.discoverySpec),
-        tool(WorkspaceMaterialTools.organizeSpec),
         tool(SubmitReplyTool().spec),
         tool(WorkspaceFileToolProvider.shellSpecification)
     ), LongResults())
@@ -51,7 +49,7 @@ class CapabilityDeclarationSnapshotTest {
             spec.name + "(" + spec.parameters.joinToString(";") { parameter(it) } + ")"
         }
         // Captured from the declarations before the capability table was removed.
-        assertEquals("d3b8d3c92ea40181526fb778846d6846fdb892c0a8b92c9951637f6b08deb213",
+        assertEquals("5e3d8d710176d7ccfcaa2539446dd25f328630628c05b827da150e2e5e47b110",
             ModelText.sha256(canonical))
     }
 
@@ -66,7 +64,6 @@ class CapabilityDeclarationSnapshotTest {
             "web_search" to listOf("summary", "query"),
             "arxiv_pdf" to listOf("summary", "id"),
             "alphaxiv_discover" to listOf("summary"),
-            "organize_cards" to listOf("summary"),
             "submit_reply" to listOf("summary", "spoken"),
             "shell" to emptyList(),
             "read_more" to listOf("summary")

@@ -1688,6 +1688,33 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    @Test fun workerCardWritesInOneTicketFormOneBatchThatUndoesTogether() {
+        fixture("card-batch").use { h ->
+            val name = "工程/草稿"
+            val initial = "<!doctype html><html><head></head><body><p>第一段</p><p>旧文字</p></body></html>"
+            val id = h.cards.create(name, initial).value
+            val ref = CardComponents.apply(JSONObject().put("source", initial).put("cardId", id))
+                .getJSONArray("blocks").getJSONObject(1).getString("ref")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", id)
+                .put("do", JSONObject().put("ref", ref).put("old", "旧文字").put("text", "新文字")).toString()
+            h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "改好了")
+                .put("deliverables", JSONArray().put(JSONObject().put("kind", "card").put("name", name)))
+            h.gateway.workerGate.countDown()
+            h.submit("改文字")
+            h.await("worker result line") { h.resultRows().size == 1 }
+            val ticket = h.tickets().single()
+            val batch = JSONObject(h.cards.undoCard(JSONObject().put("taskId", ticket.id).put("preview", true).toString()))
+            assertEquals(h.cards.cardBatchId(com.mindtravel.reduction.plugin.standard.cards.CardRepository.taskBatchKey(ticket.id)),
+                batch.getString("id"))
+            val entry = batch.getJSONArray("cards").getJSONObject(0)
+            assertEquals(id, entry.getString("cardId"))
+            assertEquals("available", entry.getString("state"))
+            val result = JSONObject(h.cards.undoCard(JSONObject().put("taskId", ticket.id).toString()))
+            assertEquals("undone", result.getString("status"))
+            assertEquals(initial, h.cards.document(id))
+        }
+    }
+
     @Test fun twoCardEditsInOneReplyKeepOneUndoBackToBeforeTheReply() {
         fixture("card-undo-twice").use { h ->
             val name = "工程/草稿"

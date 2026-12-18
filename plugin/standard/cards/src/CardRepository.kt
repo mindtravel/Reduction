@@ -25,6 +25,9 @@ import java.util.Base64
 import com.mindtravel.reduction.plugin.standard.cards.privacy.CardExportSource
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicExportSnapshot
 import com.mindtravel.reduction.plugin.standard.cards.privacy.authoredAttachmentAddresses
+import com.mindtravel.reduction.data.storage.library.CardBatch
+import com.mindtravel.reduction.data.storage.library.CardBatchEntry
+import com.mindtravel.reduction.data.storage.library.CardBatchId
 import com.mindtravel.reduction.data.storage.library.CardLifecycleException
 import com.mindtravel.reduction.data.storage.library.LibraryId
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -49,7 +52,9 @@ class CardRepository(
     override fun normalizeDocument(value: String) = CardDocument.from(value)
     override fun documentFromMarkdown(value: String) = CardDocument.fromMarkdown(value)
 
-    data class Info(val id: String, val name: String, val purpose: String, val chars: Int, val updatedAt: Long, val label: String? = null)
+    /** [snippet] is about 80 characters around a hit when only the body matched. */
+    data class Info(val id: String, val name: String, val purpose: String, val chars: Int, val updatedAt: Long,
+                    val label: String? = null, val snippet: String? = null)
     data class OpenedCard(override val name: String, override val text: String) : ArticleDocument
     data class ReadSnapshot(val info: Info, val text: String, val revision: String)
     data class RenameResult(
@@ -152,8 +157,11 @@ class CardRepository(
     fun list(): List<Info> = (store.cardDirectory().map { Info(it.id.value,it.path,it.purpose,it.chars,it.updatedAt) } +
         generated.values.map { it.info }).sortedByDescending { it.updatedAt }
 
-    /** Read-only discovery uses metadata. Existing write paths keep their exact identity resolution. */
-    fun findCards(query: String): List<Info> {
+    /**
+     * Read-only discovery. An ID or exact name selects that card; keywords match the name, purpose
+     * and label, and with [body] also the card's plain text. Name and purpose hits come first.
+     */
+    fun findCards(query: String, body: Boolean = true): List<Info> {
         val reference = query.trim()
         require(reference.length <= 256 && reference.none { it.isISOControl() && !it.isWhitespace() }) { "卡片查询须为不超过 256 字的关键词或 ID" }
         val directory = list()
@@ -166,12 +174,39 @@ class CardRepository(
         if (fullName.isNotEmpty()) return fullName
         val title = directory.filter { it.name.substringAfterLast('/').equals(reference, ignoreCase = true) }
         if (title.isNotEmpty()) return title
-        val words = reference.split(Regex("[\\s/·，、：:；;（）()【】\\[\\]]+")).filter(String::isNotBlank)
-        if (reference.isNotEmpty() && words.isEmpty()) return emptyList()
-        return directory.filter { card ->
-            val metadata = card.name + " " + card.purpose + " " + card.label.orEmpty()
-            words.all { metadata.contains(it, ignoreCase = true) }
+        val words = CardTextSearch.words(reference)
+        if (words.isEmpty()) return if (reference.isEmpty()) directory else emptyList()
+        val texts = if (body) plainTexts() else emptyMap()
+        data class Hit(val info: Info, val rank: Int)
+        return directory.mapNotNull { card ->
+            val metadata = CardTextSearch.fold(card.name + " " + card.purpose + " " + card.label.orEmpty())
+            val inMetadata = words.map { CardTextSearch.strength(metadata, it) }
+            if (inMetadata.all { it > 0 }) return@mapNotNull Hit(card, if (inMetadata.all { it == 2 }) 0 else 1)
+            val text = texts[card.id] ?: return@mapNotNull null
+            val combined = words.indices.map { i -> maxOf(inMetadata[i], CardTextSearch.strength(text.folded, words[i])) }
+            if (combined.any { it == 0 }) return@mapNotNull null
+            val at = CardTextSearch.firstHit(text.folded, words)
+            Hit(card.copy(snippet = if (at < 0) null else CardTextSearch.snippet(text.plain, at)),
+                if (combined.all { it == 2 }) 2 else 3)
+        }.sortedBy { it.rank }.map { it.info }
+    }
+
+    private class PlainText(val source: String, val plain: String) { val folded = CardTextSearch.fold(plain) }
+    // Plain text per card, rebuilt only when that card's stored document changes.
+    private val plainCache = java.util.concurrent.ConcurrentHashMap<String, PlainText>()
+
+    private fun plainTexts(): Map<String, PlainText> {
+        val seen = HashMap<String, PlainText>()
+        store.transaction {
+            cardDocuments { id, document ->
+                val cached = plainCache[id.value]
+                seen[id.value] = if (cached != null && cached.source == document) cached
+                    else PlainText(document, CardTextSearch.plainText(document)).also { plainCache[id.value] = it }
+            }
         }
+        plainCache.keys.retainAll(seen.keys)
+        generated.forEach { (key, row) -> seen[key] = PlainText(row.body, CardTextSearch.plainText(row.body)) }
+        return seen
     }
     /** Reads the name and body from one card version after discovery selected a stable ID. */
     fun readSnapshot(id: String): ReadSnapshot? = generated[id]?.let { ReadSnapshot(it.info, it.body, generatedRevision(it.body)) }
@@ -246,7 +281,7 @@ class CardRepository(
         }.getOrNull()?.also { pointerDirectory = it } ?: return null
         return directory.refs.getOrNull(block - 1)
     }
-    override fun mayRead(reference: String): Boolean = findCards(reference).isNotEmpty()
+    override fun mayRead(reference: String): Boolean = findCards(reference, body = false).isNotEmpty()
     override fun readTools(checkAccess: () -> Unit): List<com.mindtravel.reduction.runtime.loading.tool.ChatTool> =
         com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools({ this }, checkAccess = checkAccess).tools()
     override fun document(name: String): String? = read(name)?.let(CardDocument::from)
@@ -420,10 +455,20 @@ class CardRepository(
         }
     }.getOrDefault(emptyList())
 
-    /** The one undo write path: the open-card button, reply entry and card tool all call this. */
+    /**
+     * The one undo write path: the open-card button, reply entry and card tool all call this.
+     * `{batchId}` or `{taskId}` undoes a whole batch instead; with `preview: true` it only describes it.
+     */
     fun undoCard(requestJson: String): String {
         val source = activeSource.get() ?: CardChangeSource.self()
         val request = runCatching { JSONObject(requestJson) }.getOrNull() ?: return editorWriteResult("invalid").toString()
+        if (request.has("batchId") || request.has("taskId")) {
+            val task = request.optString("taskId")
+            if (task.length > 256 || task.any(Char::isISOControl)) return editorWriteResult("invalid").toString()
+            val batchId = request.optString("batchId").ifEmpty { if (task.isBlank()) "" else cardBatchId(taskBatchKey(task)) }
+            if (!request.optBoolean("preview")) return undoCardBatch(batchId)
+            return cardBatchJson(batchId).ifEmpty { editorWriteResult("not_found").toString() }
+        }
         val cardId = request.optString("cardId")
         val operationId = request.optString("operationId").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val content = if (!request.has("content") || request.isNull("content")) null
@@ -482,6 +527,109 @@ class CardRepository(
         if (record != null && (record.optString("beforeRevision") == revision || content != null && record.optString("afterRevision") == revision))
             setMeta(undoKey(cardId), JSONObject(record.toString()).put("undone", true).toString())
         return editorWriteResult("saved", card(id))
+    }
+
+    /** The batch that collects every card change made under [key], such as [taskBatchKey]. */
+    fun cardBatchId(key: String): String = UUID.nameUUIDFromBytes(("card-batch:" + key).toByteArray(Charsets.UTF_8)).toString()
+
+    /**
+     * Adds one card change to the batch for [key]. A batch keeps the version it first saw; if someone else
+     * changed the card in between, undo goes back only to that later version and never past it.
+     */
+    fun recordBatchChange(key: String, source: CardChangeSource, before: Card?, after: Card?) {
+        val card = after ?: before ?: return
+        val afterRevision = after?.lifecycleRevision().orEmpty()
+        val beforeRevision = before?.lifecycleRevision().orEmpty()
+        if (beforeRevision == afterRevision || isProgramCard(card.id.value) || isProgramCard(card.path)) return
+        val id = CardBatchId(cardBatchId(key))
+        store.transaction {
+            val existing = cardBatch(id)
+            if (existing == null) cardBatches().sortedByDescending { it.at }.drop(MAX_BATCHES - 1).forEach { deleteCardBatch(it.id) }
+            val entries = existing?.entries.orEmpty().toMutableList()
+            val index = entries.indexOfFirst { it.cardId == card.id }
+            val previous = entries.getOrNull(index)
+            val entry = if (previous != null && !previous.undone && previous.afterRevision == beforeRevision)
+                previous.copy(afterRevision = afterRevision) else CardBatchEntry(card.id, before, afterRevision)
+            if (index >= 0) entries[index] = entry else entries += entry
+            put(CardBatch(id, source.toJson().toString(), existing?.at ?: System.currentTimeMillis(), entries))
+        }
+    }
+
+    /** Why one batch entry cannot be undone now, or null. A card changed after the batch is never overwritten. */
+    private fun PersonalTransaction.batchUndoProblem(entry: CardBatchEntry, current: Card?): String? {
+        if (entry.afterRevision.isEmpty()) { if (current != null) return "changed" }
+        else if (current == null) return "deleted"
+        else if (current.lifecycleRevision() != entry.afterRevision) return "changed"
+        for (path in listOfNotNull(current?.path, entry.before?.path)) {
+            if (isProgramCard(path) || runCatching { WorkflowPromptCards.requireEditable(path, WorkflowPromptCards.Writer.USER) }.isFailure)
+                return "protected"
+        }
+        val before = entry.before ?: return null
+        if (cardDestinationOccupied(before.id, before.folder, before.title)) return "path_conflict"
+        if (before.attachments.any { !hasOriginal(it.content) }) return "attachment_missing"
+        return null
+    }
+
+    private fun batchState(entry: CardBatchEntry, problem: String?) = when {
+        entry.undone -> "undone"
+        problem != null -> problem
+        else -> "available"
+    }
+
+    /** The batch's cards and whether each can still be undone, or "" when there is no such batch. */
+    fun cardBatchJson(batchId: String): String = store.transaction {
+        val batch = runCatching { CardBatchId(batchId) }.getOrNull()?.let(::cardBatch) ?: return@transaction ""
+        JSONObject().put("status", "found").put("id", batch.id.value).put("at", batch.at)
+            .put("source", runCatching { JSONObject(batch.source) }.getOrDefault(JSONObject()))
+            .put("cards", JSONArray(batch.entries.map { entry ->
+                val current = card(entry.cardId)
+                val problem = if (entry.undone) null else batchUndoProblem(entry, current)
+                JSONObject().put("cardId", entry.cardId.value).put("path", (current ?: entry.before)?.path ?: JSONObject.NULL)
+                    .put("created", entry.before == null).put("deleted", entry.afterRevision.isEmpty())
+                    .put("state", batchState(entry, problem))
+            })).toString()
+    }
+
+    /**
+     * Puts every card of one batch back to its version before the batch: changed cards get their old
+     * version, created cards go to the recycle bin and deleted cards return. Cards changed after the
+     * batch are skipped and listed, as are cards whose earlier originals this device does not have.
+     */
+    fun undoCardBatch(batchId: String): String {
+        val source = activeSource.get() ?: CardChangeSource.self()
+        val id = runCatching { CardBatchId(batchId) }.getOrNull() ?: return JSONObject().put("status", "invalid").toString()
+        val touched = mutableListOf<String>()
+        val result = store.writeTransaction {
+            val batch = cardBatch(id) ?: return@writeTransaction JSONObject().put("status", "not_found")
+            val done = JSONArray()
+            val skipped = JSONArray()
+            val entries = batch.entries.map { entry ->
+                if (entry.undone) return@map entry
+                val current = card(entry.cardId)
+                val problem = batchUndoProblem(entry, current)
+                if (problem != null) {
+                    skipped.put(JSONObject().put("cardId", entry.cardId.value)
+                        .put("path", (current ?: entry.before)?.path ?: JSONObject.NULL).put("reason", problem))
+                    return@map entry
+                }
+                val before = entry.before
+                if (before == null) trashCard(entry.cardId, requireNotNull(current).lifecycleRevision(), UUID.randomUUID().toString())
+                else put(before.copy(updatedAt = maxOf(System.currentTimeMillis(), Math.addExact(current?.updatedAt ?: before.updatedAt, 1L))))
+                touched += entry.cardId.value
+                done.put(JSONObject().put("cardId", entry.cardId.value).put("path", requireNotNull(before ?: current).path)
+                    .put("status", if (before == null) "deleted" else "restored"))
+                entry.copy(undone = true)
+            }
+            if (entries != batch.entries) put(batch.copy(entries = entries))
+            rememberSource(touched, source)
+            JSONObject().put("status", when {
+                skipped.length() == 0 -> "undone"
+                done.length() == 0 -> "skipped"
+                else -> "partial"
+            }).put("batchId", id.value).put("undone", done).put("skipped", skipped)
+        }
+        notifyChanges(touched)
+        return result.toString()
     }
 
     override fun submitCardWrite(requestJson: String): String {
@@ -973,6 +1121,10 @@ class CardRepository(
     override fun heldMediaType(name: String): String? = previewAttachment(name.removePrefix("file/"))?.mediaType
     companion object {
         const val TASK_LEDGER_ID = "/task-ledger"
+        /** Older batches are dropped when a new one starts. */
+        const val MAX_BATCHES = 100
+        /** One task's card changes form one batch. */
+        fun taskBatchKey(taskId: String) = "task:$taskId"
         const val MAX_NAME = com.mindtravel.reduction.runtime.api.card.CardNames.MAX_LENGTH
         const val MAX_MEDIA_BYTES = 20 * 1024 * 1024
         val MEDIA_KINDS = setOf("jpg", "jpeg", "png", "webp", "gif", "svg", "m4a", "mp3", "wav", "ogg", "aac", "webm", "flac", "pdf", "json", "mp4", "mov")

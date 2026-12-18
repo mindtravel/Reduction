@@ -246,33 +246,7 @@ flowchart TD
 
 **等不到回执怎么办？** 可以从回收站重试原来的删除或恢复，宿主先查这次操作的回执。卡片恢复后再次删除，会得到新的删除凭据。此时重放第一次恢复只会拿到第一次的结果。另起一次恢复也必须使用当前有效的删除凭据。[删除与恢复事务](../../../../data/src/storage/library/PersonalTransaction.kt) · [旧凭据、目标占用与损坏原件用例](../../../../data/test/personal/CardLifecycleTest.kt)
 
-## 10 · 整理建议与逐卡确认
-
-在桌面看到“把这一行改成标题”的建议时，先打开原文和建议对照。预览期间原卡保持原文，点“确认修改这张卡”才会核对并写回。
-
-```mermaid
-flowchart TD
-  A["待审建议"] -->|打开对照| B["原文与建议"]
-  B -->|确认修改这张卡| C["核对这条建议"]
-  C -->|核对通过| Z["本卡已确认"]
-  B -.->|要求修改建议| N["等待新批次"]
-  N -.->|新建议就绪| A
-  C -.->|批次失效或写回受阻| F["保留当前正文"]
-  classDef main fill:#e8f3f1,stroke:#28615d,stroke-width:2px,color:#153d3b,font-size:20px,font-weight:bold
-  classDef result fill:#184e50,stroke:#103e40,stroke-width:3px,color:#ffffff,font-size:20px,font-weight:bold
-  classDef detail fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454,font-size:15px
-  class A,B,C main
-  class Z result
-  class N,F detail
-  linkStyle 0,1,2 stroke:#28615d,stroke-width:3px
-  linkStyle 3,4,5 stroke:#849191,stroke-width:1.3px
-```
-
-**确认时查什么？** 系统核对当前批次、权限、卡片保护、未保存的草稿和正文。库中正文仍与提案原文一致才写入修改。已经是建议结果时，登记确认即可。正文另有变化时，保留作者当前版本。要求重新拟定后，旧批次的建议失效。
-
-**同批有好几张卡呢？** 一次只确认一张，其余卡片仍可单独审阅。重复确认同一项会读取已有回执，重启后也能核对原确认结果。
-
-## 11 · 从作者视图取得公开快照
+## 10 · 从作者视图取得公开快照
 
 你写在卡片上的私密备注，自己能看见。点导出时，应用会重新确定别人能看到哪些正文、能拿到哪些原件。把这两样一起记下来，就是本次导出的「公开快照」。
 
@@ -297,7 +271,7 @@ flowchart TD
 
 **哪些原件会随卡交付？** 正文无需删减时，快照保留允许随卡交付的原件。隐私规则删减了正文时，只保留公开部分仍引用的原件。例如，只公开 PDF 里的一段摘录时，还要检查原 PDF 本身能否随摘录交付。[公开快照](../../../../plugin/standard/cards/privacy/src/CardExportSource.kt) · [隐私投影](../../../../plugin/standard/cards/privacy/src/PublicCardPrivacy.kt)
 
-## 12 · 选定格式后怎样编码
+## 11 · 选定格式后怎样编码
 
 同一张卡可以导出为图片、文档或归档包。你选一次格式，设备按登记表找到对应的处理程序，先把结果写到临时位置。
 
@@ -320,7 +294,7 @@ flowchart TD
 
 桌面启动视觉编码时，Windows 安装包和 WSL 加载同一具名 Puppeteer 单文件，并从宿主取得同一版 CARD 渲染资源。编码成功时转入图 13 复核并发布，失败时由同一张图说明如何清理。[图 13 交付与清理](#13--编码完成后怎样正式交付) · [格式与模板登记表](resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json) · [完整格式路径图](routes.md)
 
-## 13 · 编码完成后怎样正式交付
+## 12 · 编码完成后怎样正式交付
 
 假设文件做好时，你刚刚收回了分享权限。图中最后一次检查决定文件能否出现在交付目录或下载区。
 
@@ -348,7 +322,7 @@ flowchart TD
 
 用户重新导出时，从图 11 取得新快照。桌面 ZIP 的九个真实场景覆盖了成功交付、撤权、快照过期、编码失败和重试。[Windows 提交](../tools/src/workspace/CardFiles.kt) · [Android 提交](../../../../platform/android/src/web/CardExport.kt) · [桌面 ZIP 时序](test/js/export-lifecycle.test.mjs)
 
-## 14 · 文章预览与长图
+## 13 · 文章预览与长图
 
 在应用里请文章工具出长图，它会把公开文章页发给电脑，用文章模板生成 PNG。只想看排版时，可以直接打开预览。手上是本地稿件时，也可以用命令行出图。
 
