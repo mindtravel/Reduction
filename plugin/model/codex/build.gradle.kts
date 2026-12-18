@@ -1,14 +1,17 @@
 plugins {
     kotlin("jvm")
     `java-library`
+    `java-test-fixtures`
 }
 
 kotlin {
     jvmToolchain(17)
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
     sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
+    sourceSets.named("testFixtures") { kotlin.setSrcDirs(listOf("testFixtures")) }
 }
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
+sourceSets.testFixtures { resources.setSrcDirs(listOf("testFixtures/resources")) }
 
 dependencies {
     api(project(":runtime:api"))
@@ -18,6 +21,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation(project(":runtime:lifecycle"))
     testImplementation("org.json:json:20240303")
+    testFixturesImplementation("org.json:json:20240303")
 }
 
 val modalityEvidence = layout.buildDirectory.file("codex-modalities.json")

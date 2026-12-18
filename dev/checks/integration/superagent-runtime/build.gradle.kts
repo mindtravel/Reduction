@@ -13,6 +13,7 @@ sourceSets.test { resources.setSrcDirs(listOf("resources")) }
 dependencies {
     testImplementation(project(":data"))
     testImplementation(project(":runtime:api"))
+    testImplementation(testFixtures(project(":runtime:api")))
     testImplementation(project(":runtime:lifecycle"))
     testImplementation(project(":runtime:loading"))
     testImplementation(project(":plugin:harness:shared"))

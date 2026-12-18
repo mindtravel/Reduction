@@ -1,14 +1,10 @@
-package com.mindtravel.reduction.checks.desktopsuperagent.superagent
+package com.mindtravel.reduction.runtime.api.storage
 
-import com.mindtravel.reduction.runtime.api.storage.SqlRow
-import com.mindtravel.reduction.runtime.api.storage.SqlSession
-import com.mindtravel.reduction.runtime.api.storage.SqlValue
-import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Records actual SQL statements and the rows each scanned statement returned. */
-internal class QueryTelemetry {
+class QueryTelemetry {
     data class Statement(val sql: String, val parameterText: String, val rows: Int)
     val statements = CopyOnWriteArrayList<Statement>()
 
@@ -50,7 +46,8 @@ internal class QueryTelemetry {
 }
 
 private val metricDirectory = File("build/reports/s22-perf")
-internal fun writeMetric(name: String, value: org.json.JSONObject) {
+/** Writes a measurement under build/reports/s22-perf of the module under test. */
+fun writeMetric(name: String, value: org.json.JSONObject) {
     metricDirectory.mkdirs()
     File(metricDirectory, name + ".json").writeText(value.toString(2))
 }

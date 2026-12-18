@@ -6,7 +6,8 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 
-internal class CodexFixture private constructor(val folder: File, val executable: File) : AutoCloseable {
+/** A scripted stand-in for the Codex app server, shared by the plugin's and the desktop host's tests. */
+class CodexFixture private constructor(val folder: File, val executable: File) : AutoCloseable {
     fun trace(): List<JSONObject> {
         val file = File(folder, "trace.jsonl")
         if (!file.isFile) return emptyList()
@@ -58,8 +59,7 @@ internal class CodexFixture private constructor(val folder: File, val executable
 
         fun create(scenario: JSONObject = JSONObject(), mutateConfig: (JSONObject) -> Unit = {}): CodexFixture {
             val folder = Files.createTempDirectory("codex-fixture-").toFile().canonicalFile
-            val source = File("test/fixtures/codex_app_server.py")
-            check(source.isFile) { "fixture missing at ${source.absolutePath}" }
+            val source = requireNotNull(CodexFixture::class.java.getResource("/codex-fixture/codex_app_server.py")) { "codex fixture not found" }
             File(folder, "codex_app_server.py").writeText(source.readText())
             val executable = File(folder, "codex.exe")
             executable.writeText("#!/bin/sh\nexec python3 \"\$(dirname \"\$0\")/codex_app_server.py\" \"\$@\"\n")
