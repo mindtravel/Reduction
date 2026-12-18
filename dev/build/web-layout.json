@@ -84,10 +84,6 @@
       "source": "plugin/standard/ui/resources/js/rendering/text.js"
     },
     {
-      "url": "js/rendering/text-tables.js",
-      "source": "plugin/standard/ui/resources/js/rendering/text-tables.js"
-    },
-    {
       "url": "js/components/html/source.js",
       "source": "plugin/standard/cards/ui/render/components/source.js"
     },
