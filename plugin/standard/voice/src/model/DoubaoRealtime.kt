@@ -229,6 +229,9 @@ class DoubaoRealtime(
         private val prepared = adopted != null
         /** True when this press runs on the connection prepared after the previous one. */
         val usedSpare: Boolean get() = prepared
+        /** True when the session had already ended (closed or failed) before [finish] was asked for. */
+        @Volatile var endedBeforeFinish = false
+            private set
         /** True when the connection never became ready. */
         val connectFailed: Boolean get() = openFailure != null
         /** Frames spoken before the connection is ready; sent first, in order, once it is. */
@@ -323,6 +326,7 @@ class DoubaoRealtime(
                 throw ApiException("豆包连接超时")
             }
             openFailure?.let { throw ApiException(it) }
+            endedBeforeFinish = turn.result.isCompleted
             turn.finishing.set(true)
             val sent = wire.send(JSONObject().put("type", "session.close").put("event_id", eventId()))
             val outcome = try {

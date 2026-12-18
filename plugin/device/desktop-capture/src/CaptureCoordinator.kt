@@ -221,7 +221,7 @@ class CaptureCoordinator(
                         current.audio = null
                         val id = current.id
                         val purpose = current.purpose
-                        worker.execute { streaming?.finish(id, submission, traceId, purpose) }
+                        worker.execute { streaming?.finish(id, submission, traceId, purpose, diagnostic) }
                     } else {
                         val audio = current.audio ?: throw CaptureFailure("AudioNotReady")
                         validateWav(audio)

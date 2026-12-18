@@ -15,6 +15,11 @@ interface StreamingCapture {
     /** Ends the utterance, waits for the provider's final text and hands it to the host. */
     fun finish(captureId: String, submissionId: String, traceId: String?, purpose: CapturePurpose)
 
+    /** [finish] with the submission's diagnostics, so the recognition outcome is recorded like a whole-recording one. */
+    fun finish(captureId: String, submissionId: String, traceId: String?, purpose: CapturePurpose,
+               diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?) =
+        finish(captureId, submissionId, traceId, purpose)
+
     fun cancel(captureId: String)
 
     fun releaseOwner(owner: String)

@@ -25,6 +25,7 @@ dependencies {
     testRuntimeOnly(project(":app:desktop-superagent-host"))
     implementation(project(":logging:runtime-adapter"))
     testImplementation("junit:junit:4.13.2")
+    testImplementation(testFixtures(project(":plugin:standard:voice")))
     testImplementation(project(":plugin:harness:superagent:core"))
     implementation(project(":runtime:api"))
     implementation(project(":runtime:tool"))

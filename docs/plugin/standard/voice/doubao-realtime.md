@@ -119,6 +119,8 @@ stateDiagram-v2
 
 **提前建好的连接（备用连接）**：上一次听写成功后，宿主提前建好下一条听写连接，20 秒内的下一次按键直接用它。备用连接空闲时没人读它，服务端在这期间发来的 `error`、`session.failed`、`session.closed`（或连接已断）会留在未读队列里；取用前先查这个队列，有这类事件就丢弃并新开连接，不让这次按键继承一个已经结束的会话。仓库里没有服务端空闲上限的实测或文档，20 秒保持不变。
 
+**诊断**：流式听写和整段识别一样，每次松手都写 `capture.transcription`（`status` 为 ok/empty/failed），失败再写 `capture.transcription.failed`。实时链路不存文字，只记 `textLength`；另记 `stage`（open 连接未就绪 / stream 发送音频时断开 / finish 松手定稿时失败）、脱敏后的错误文字 `message`、是否用了备用连接 `spare` 及其年龄 `spareAgeMs`、备用连接被丢弃的原因 `spareDiscarded`。
+
 **中途断线时已出的文字怎么办**：作废。只有收到 `session.closed` 的定稿才进入对话或剪贴板；暂定文字只是显示，断了就清掉并提示，不会把半句当最终结果。
 
 ## 说的链路
