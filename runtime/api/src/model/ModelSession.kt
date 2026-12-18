@@ -40,6 +40,12 @@ interface ModelSession : AutoCloseable {
     val binding: ModelBinding
     /** The owner may keep this session alive between separate model turns until the role releases it. */
     val reusableAcrossTurns: Boolean get() = false
+    /**
+     * The program behind this session does a worker's whole task with its own tools and cannot call
+     * host tools. Its final message of a completed turn is the task's result, so the host reports it
+     * on the worker's behalf instead of waiting for a report tool call that never comes.
+     */
+    val runsWholeTask: Boolean get() = false
     fun negotiate(input: ModelInput): ModelPlan
     fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit)
     fun importContinuation(value: ModelContinuation)

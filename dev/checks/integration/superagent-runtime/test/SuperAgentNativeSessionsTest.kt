@@ -29,6 +29,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInb
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionMessage
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WholeTaskTurn
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessions
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
@@ -228,6 +229,29 @@ class SuperAgentNativeSessionsTest {
             override fun importContinuation(value:ModelContinuation) {}
             override fun exportContinuation():ModelContinuation?=null
             override fun close(){closes.incrementAndGet()}
+        }
+    }
+    @Test fun wholeTaskModelTurnsAreRecordedForTheExecutorAndOrdinaryModelsAreNot() {
+        Fixture().use { h ->
+            h.send("first","r1");assertEquals("Done",h.outputs.poll(5,TimeUnit.SECONDS));h.idle()
+            assertNull("an ordinary model reports with its tools",h.sessions.wholeTaskTurn(info.id))
+        }
+        Fixture().use { h ->
+            var fail=false
+            h.factory={ object:ModelSession {
+                override val binding=ModelBinding("fixture","whole","fixture")
+                override val runsWholeTask=true
+                override fun negotiate(input:ModelInput)=ModelPlan(ToolEnforcement.NONE)
+                override fun stream(input:ModelInput,emit:(ChatStreamEvent)->Unit){if(fail)throw IllegalStateException("no progress");reply(emit,"Fixed it")}
+                override fun importContinuation(value:ModelContinuation) {}
+                override fun exportContinuation():ModelContinuation?=null
+                override fun close() {}
+            } }
+            h.send("first","r1");assertEquals("Fixed it",h.outputs.poll(5,TimeUnit.SECONDS));h.idle()
+            assertEquals(WholeTaskTurn(true,"Fixed it"),h.sessions.wholeTaskTurn(info.id))
+            fail=true
+            h.send("second","r2");h.idle();assertNotNull(h.errors.poll(5,TimeUnit.SECONDS))
+            assertEquals("a failed turn never carries the previous result",WholeTaskTurn(false,""),h.sessions.wholeTaskTurn(info.id))
         }
     }
     @Test fun reusableSessionStaysAcrossTurnsUntilRoleRelease() {

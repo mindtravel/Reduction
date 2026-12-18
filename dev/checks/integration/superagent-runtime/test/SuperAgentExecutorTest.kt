@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.checks.superagentruntime
 
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
@@ -58,6 +59,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.Executo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WholeTaskTurn
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -191,6 +193,33 @@ class SuperAgentExecutorTest {
         assertNotNull(h.ticket(id).assignments.single().idleAt);assertEquals("waiting",h.ticket(id).assignments.single().report!!.state)
         assertEquals("Finished this turn",h.ticket(id).assignments.single().report!!.summary);assertEquals(1,h.relays.size)
         rows+=observation(h,id,"XS04","Idle");trace("quiet",rows)
+    }
+    @Test fun wholeTaskWorkerCompletedTurnIsReportedReadySoTheTicketEndsAndTheResultIsRelayed() = fixture().use {h->
+        val id=h.accept();h.idle();val session=workerSessionId(id)
+        h.control {h.sessions.whole[session]=WholeTaskTurn(true,"Fixed wordcount.py");h.sessions.idle(session)};h.barrier();h.idle();h.barrier()
+        val ticket=h.ticket(id)
+        assertEquals("completed",ticket.ended!!.outcome);assertEquals("executor",ticket.ended!!.by)
+        assertEquals("ready",latestReport(ticket)!!.state);assertEquals("Fixed wordcount.py",latestReport(ticket)!!.summary)
+        assertEquals(listOf("Fixed wordcount.py"),h.relays.map {it.text})
+    }
+    @Test fun wholeTaskWorkerFailedTurnKeepsItsFailedReportInsteadOfWaiting() = fixture().use {h->
+        val id=h.accept();h.idle();val session=workerSessionId(id)
+        h.control {
+            h.sessions.whole[session]=WholeTaskTurn(false,"")
+            h.sessions.error(session,IllegalStateException("the assistant made no progress for 120 seconds"));h.sessions.idle(session)
+        };h.barrier();h.idle();h.barrier()
+        val ticket=h.ticket(id)
+        assertNull(ticket.ended)
+        assertEquals("failed",latestReport(ticket)!!.state)
+        assertTrue(latestReport(ticket)!!.summary.contains("no progress for 120 seconds"))
+        assertEquals(1,h.relays.size);assertTrue(h.relays.single().text.contains("no progress for 120 seconds"))
+    }
+    @Test fun wholeTaskWorkerTurnWithoutAResultIsReportedFailedWithAReason() = fixture().use {h->
+        val id=h.accept();h.idle();val session=workerSessionId(id)
+        h.control {h.sessions.whole[session]=WholeTaskTurn(false,"");h.sessions.idle(session)};h.barrier();h.idle();h.barrier()
+        val report=latestReport(h.ticket(id))!!
+        assertEquals("failed",report.state);assertTrue(report.summary,report.summary.contains("without a result"))
+        assertEquals(1,h.relays.size)
     }
     @Test fun handoffStopsChildrenButLeavesAndCollectsTheUsersBackgroundJob() = fixture().use {h->
         val id=h.accept();h.idle();val ended=h.hold<EndedWorkerJob?>();h.background.jobs=listOf(NamedWorkerJob("server","server (preview)"));h.background.collect={_,_,_->ended}
@@ -478,6 +507,8 @@ class SuperAgentExecutorTest {
         override fun cancel(sessionId:String,keepInbox:Boolean){cancelled.add(sessionId to keepInbox);running.remove(sessionId);listeners.forEach {it.idle(sessionId,true)}}
         override fun whenIdle(sessionId:String)=idleWait ?: CompletableFuture.completedFuture(Unit)
         override fun lastAssistantText(sessionId:String)=last[sessionId].orEmpty()
+        val whole=ConcurrentHashMap<String,WholeTaskTurn>()
+        override fun wholeTaskTurn(sessionId:String)=whole[sessionId]
         override fun resume(sessionId:String)=CompletableFuture.completedFuture(Unit)
         override fun release(sessionId:String):CompletionStage<Unit>{released.add(sessionId);return CompletableFuture.completedFuture(Unit)}
         override fun subscribe(listener:NativeSessionListener):AutoCloseable{listeners.add(listener);return AutoCloseable{listeners.remove(listener)}}

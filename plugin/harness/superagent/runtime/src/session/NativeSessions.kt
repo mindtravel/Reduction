@@ -121,6 +121,9 @@ class NativeSessions(
         @Volatile var retained: ModelSession? = null
         var rebuildReason: String? = null
         @Volatile var lastText = ""
+        /** The model of the latest turn runs the whole task; its turns end as [wholeTurn]. */
+        @Volatile var wholeTask = false
+        @Volatile var wholeTurn: WholeTaskTurn? = null
     }
     private val bindings = ConcurrentHashMap<String,Binding>()
     private val listeners = CopyOnWriteArrayList<NativeSessionListener>()
@@ -188,6 +191,7 @@ class NativeSessions(
         return step.takeIf { binding.signal?.isCancelled==false && binding.progress===turn }
     }
     override fun lastAssistantText(sessionId: String) = bindings[sessionId]?.lastText ?: ""
+    override fun wholeTaskTurn(sessionId: String) = bindings[sessionId]?.wholeTurn
     override fun subscribe(listener: NativeSessionListener): AutoCloseable { listeners.add(listener);return AutoCloseable { listeners.remove(listener) } }
     override fun cancel(sessionId: String, keepInbox: Boolean) {
         val binding=bindings[sessionId] ?: return
@@ -308,6 +312,7 @@ class NativeSessions(
             val reused=synchronized(binding.lock){binding.retained}
             val model=reused?:host.openModel(binding.info).also{owned=it}
             modelSession=model
+            binding.wholeTask=model.runsWholeTask
             owned?.let { inbox.state(binding.info.id,"model-continuation")?.let { raw ->
                 val saved=JSONObject(raw)
                 val owner=ModelBinding(saved.getString("provider"),saved.getString("model"),saved.getString("configuration"))
@@ -445,6 +450,8 @@ class NativeSessions(
                 }
                 result=ModelLoop(model,durableTools,hooks,policy=policy)
                     .run(ModelInput(emptyList(),emptyList(),requirement=policy.requirement,cancellation=signal))
+                // A selecting session may have switched models during the turn.
+                binding.wholeTask=model.runsWholeTask
             }
         } catch(error:Throwable) {
             failure=unwrap(error)
@@ -533,6 +540,8 @@ class NativeSessions(
             binding.run=null;binding.signal=null;binding.progress=null
             if(failure!=null || cancelled)binding.suspended=true
             if(result!=null)binding.lastText=result
+            binding.wholeTurn=if(!binding.wholeTask)null
+                else WholeTaskTurn(!cancelled && failure==null && !result.isNullOrBlank(),result.orEmpty())
         }
         try {
             try { inbox.atomic {

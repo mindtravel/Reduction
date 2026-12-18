@@ -21,6 +21,12 @@ interface NativeSessionListener {
     fun output(sessionId: String, text: String) {}
 }
 
+/**
+ * The last turn of a session whose model does the whole task with its own tools. [completed] means
+ * the turn ended normally and [text] is its final message; otherwise the turn failed or gave nothing.
+ */
+data class WholeTaskTurn(val completed: Boolean, val text: String)
+
 /** Session services required by the ported Executor; no Ticket lifecycle decisions. */
 interface WorkerSessions {
     fun ensure(info: SessionInfo): CompletionStage<Unit>
@@ -34,6 +40,8 @@ interface WorkerSessions {
     fun cancel(sessionId: String, keepInbox: Boolean = true)
     fun whenIdle(sessionId: String): CompletionStage<Unit>
     fun lastAssistantText(sessionId: String): String
+    /** How the last turn of a session whose model runs the whole task ended; null for every other session. */
+    fun wholeTaskTurn(sessionId: String): WholeTaskTurn? = null
     fun resume(sessionId: String): CompletionStage<Unit>
     /** Close the role session and any retained resource before the binding is discarded. */
     fun release(sessionId: String): CompletionStage<Unit> = java.util.concurrent.CompletableFuture.completedFuture(Unit)

@@ -10,6 +10,7 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 
 - `SubscriptionModelPlugin.runsWholeTask`：程序自己完成整轮工作，不调用宿主工具。这类选项只给执行者；助手（调度者）必须调用工具回复，看不到它，保存时也会被拒绝。图片摘要、上下文摘要这类宿主内部调用也不会发给它。
 - `open(model, capabilities, directory)`：打开会话时带上工单的文件夹。
+- `ModelSession.runsWholeTask`：打开的会话带着同一个标记，宿主据此替执行者汇报（见下文「结果怎样交回」）。
 
 宿主原来只认一个订阅插件，现在用 `LocalModelCatalogs` 同时容纳多个，按提供方标识区分。
 
@@ -27,10 +28,23 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 
 1. 发出任务：首轮把工单消息（不含 Reduction 的系统提示和工具说明）交给助手；同一工单的后续消息用 `orca agent send` 发到同一个对话。
 2. 等结果：Reduction 在执行者自己的线程里每 2 秒 `orca agent read` 一次。助手的每条消息、每个工具步骤（开始、完成、失败）记为诊断事件 `model.delegate_progress`；启动、登记工作区、重试分别记 `model.delegate_started`、`model.delegate_workspace`、`model.delegate_retry`。
-3. 取结果：对话状态变为 `done` 时，本轮最后一条助手消息就是执行者这一轮的回复。助手不会调用 `orchestrator_report`，所以工单按「执行者结束了这一轮但没有报告」处理：回复转给助手（调度者），由它决定下一步。状态是 `blocked`/`waiting` 时回复会注明「在等人处理」。
+3. 取结果：对话状态变为 `done` 时，本轮最后一条助手消息就是执行者这一轮的回复。状态是 `blocked`/`waiting` 时不算结果：这一轮以失败结束，原因写明「停下来等人处理」并附上助手最后说的话。
 4. 超时：沿用 Codex 插件的语义，连续 120 秒看不到任何变化才判失败；工具步骤仍在运行时不计入静默。
 5. 启动结果未知（`*_operation_unknown`）：先用 `orca agent list` 找本次新出现的同一助手会话，找到就接着用；找不到才用 `--retry-launch <operationId>` 重放一次原命令。不会发出第二个任务。
 6. 取消：Orca 1.4.313 的命令行没有停止对话的命令。取消工单时插件停止轮询，并用 `orca agent send --now` 让正在进行的一轮立即结束、不再改文件；这是尽力而为，对话本身留在 Orca 里。
+
+## 结果怎样交回
+
+普通执行者靠调用 `orchestrator_report` 结束工单；整单委托的程序调不了 Reduction 的工具。以前它的回复只被记成「执行者结束了这一轮但没有报告」（`waiting`），工单停在进行中，调度者也收不到可以收尾的结果。
+
+现在执行器（`WorkspaceExecutor`）对 `runsWholeTask` 的会话代为汇报，对所有这类插件通用，不认具体插件：
+
+- 这一轮正常结束且有回复：按 `ready` 汇报，回复就是结果摘要。工单以 `completed` 结束（有前置工单时按原规则），结果转给调度者，由它回复用户。
+- 这一轮失败（Orca 报错、无进展超时、等人处理等）：沿用执行者失败的原路径，按 `failed` 汇报并附原因，转给调度者；从桌面对话直接交办的工单先自动重试一次，再失败就以 `failed` 结束；其他工单按 Core 的规则由调度者决定重试或结束。失败之后不会再被改记成 `waiting`。
+- 这一轮结束了却没有给出结果：按 `failed` 汇报，原因是「程序结束了这一轮但没有结果」。
+- 取消：工单被停止时不再汇报。
+
+代为汇报不核对交付物声明（整单委托的程序不声明交付物）。
 
 ## 不受沙箱约束
 
@@ -44,11 +58,15 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 | Orca 没运行 | 选项不出现；已选中的执行者提示「Orca 没有运行。请打开 Orca 后再试」，工单不启动助手 |
 | 助手都没登录 | 选项不出现；原因「Orca 里没有已登录的编程助手」 |
 | 工作区只读 | 工单失败：「这个工单的工作区是只读的」 |
+| 助手做完 | 工单以完成结束，助手的最后一条回复作为结果交给调度者和用户 |
 | 助手 120 秒无进展 | 工单失败，提示到 Orca 里查看 |
+| 助手停下来等人处理 | 工单失败，原因「停下来等人处理」并附助手最后说的话 |
 | Orca 返回错误 | 工单失败，附 Orca 的错误说明（不含凭据） |
 
 ## 验证
 
-`./gradlew :plugin:model:orca:test` 用假的命令行（`test/fixtures/orca_cli.py`）覆盖：列出已登录的助手、原地登记并启动、结果提取、工具步骤进度、结果未知时先核实再按操作编号重试、后续消息发到同一对话、取消、Orca 未运行、助手未登录、静默超时，以及 Windows 参数转义。测试不连接真实 Orca。
+`./gradlew :plugin:model:orca:test` 用假的命令行（`test/fixtures/orca_cli.py`）覆盖：列出已登录的助手、原地登记并启动、结果提取、工具步骤进度、结果未知时先核实再按操作编号重试、后续消息发到同一对话、取消、Orca 未运行、助手未登录、静默超时、等人处理与无回复时的失败、会话带 `runsWholeTask` 标记，以及 Windows 参数转义。测试不连接真实 Orca。
+
+结果交回由 `:dev:checks:integration:superagent-runtime:test`（`SuperAgentExecutorTest`、`SuperAgentNativeSessionsTest` 的 wholeTask 用例）和 `:app:desktop-superagent-host:test`（`BetaDispatchIntegrationTest` 的 wholeTask 用例：整单程序的回复结束工单并到达对话；失败按 `failed` 汇报并带原因、不会变成 `waiting`）覆盖。
 
 **未验证**：真实 Orca 上的整轮执行、取消时 `--now` 的实际效果、含引号和换行的长提示经 `orca.exe` 传递，以及 `folder` 类工作区的选择器格式。

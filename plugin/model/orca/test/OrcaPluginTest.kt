@@ -173,6 +173,36 @@ class OrcaPluginTest {
         }
     }
 
+    @Test fun theOpenedSessionTellsTheHostItRunsTheWholeTask() {
+        OrcaFixture.create().use { fixture ->
+            com.mindtravel.reduction.runtime.model.LocalModelCatalog(fixture.plugin()).open("codex", fixture.workspace).use { session ->
+                assertTrue("the host reports the result for a whole-task worker", session.runsWholeTask)
+                assertTrue(session.reusableAcrossTurns)
+            }
+        }
+    }
+
+    @Test fun anAssistantWaitingForAPersonIsAFailureWithItsReasonNotAResult() {
+        for (stuck in listOf("blocked", "waiting")) {
+            val turn = JSONArray().put(JSONObject().put("add", OrcaFixture.said("需要你批准运行 rm。")))
+                .put(JSONObject().put("state", stuck))
+            OrcaFixture.create(JSONObject().put("turns", JSONArray().put(turn))).use { fixture ->
+                val failure = runCatching { answer(open(fixture), input(listOf(system, ticket))) }.exceptionOrNull()
+                assertTrue(failure.toString(), failure is ModelFailure && failure.kind == ModelFailureKind.PROVIDER_FAILURE)
+                assertTrue(failure!!.message, failure.message!!.contains("等人处理") && failure.message!!.contains("需要你批准运行 rm。"))
+            }
+        }
+    }
+
+    @Test fun anAssistantThatEndsWithoutAReplyFails() {
+        val turn = JSONArray().put(JSONObject().put("add", OrcaFixture.tool("shell", "completed")))
+            .put(JSONObject().put("state", "done"))
+        OrcaFixture.create(JSONObject().put("turns", JSONArray().put(turn))).use { fixture ->
+            val failure = runCatching { answer(open(fixture), input(listOf(system, ticket))) }.exceptionOrNull()
+            assertTrue(failure.toString(), failure is ModelFailure && failure.message!!.contains("没有回复"))
+        }
+    }
+
     @Test fun refusesRolesThatMustCallHostTools() {
         OrcaFixture.create().use { fixture ->
             val required = input(listOf(system, ticket)).copy(requirement = ToolRequirement.REQUIRED)

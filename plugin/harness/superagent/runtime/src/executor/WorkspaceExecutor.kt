@@ -25,10 +25,13 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.said
 import com.mindtravel.reduction.plugin.harness.superagent.core.waitsForPerson
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WholeTaskTurn
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.util.concurrent.*
+
+private const val WHOLE_TASK_NO_RESULT="Error: the worker's program ended its turn without a result. Look at the program's own record of the task before retrying."
 
 /** Core Executor port, preserving upstream launch/delivery/recovery/background behavior. */
 class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timing:ExecutorTiming=ExecutorTiming()):com.mindtravel.reduction.plugin.harness.superagent.core.Executor,AutoCloseable {
@@ -344,6 +347,7 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
             if(host.closing()||look.isCancelled||!quiet||current==null||resuming.contains(idle.id))return@thenApplyAsync Unit
             host.engine.turnEnded(ticket.id,idle.id)
             if(handedOff(current))return@thenApplyAsync Unit
+            host.sessions.wholeTaskTurn(sessionId)?.let {turn->wholeTaskEnded(current,turn);return@thenApplyAsync Unit}
             val text=host.sessions.lastAssistantText(sessionId).trim()
             host.store.atomic {
                 val previous=latestReport(current)?.summary.orEmpty()
@@ -353,6 +357,22 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
             };Unit
         },host.control)
     },host.control)
+    /**
+     * A worker whose model runs the whole task cannot call the report tool. Its completed turn is
+     * reported for it as ready, so the ticket ends and its final message reaches the main session;
+     * a turn that ended without a result is reported as failed with the reason. A failed turn was
+     * already reported by the error path and is left as it is.
+     */
+    private fun wholeTaskEnded(ticket:Ticket,turn:WholeTaskTurn){
+        if(turn.completed){
+            host.store.atomic {
+                val updated=host.engine.report(ticket.id,WorkerReport("ready",turn.text))
+                host.relay(host.resultRelay(updated,"ready",turn.text))
+            };return
+        }
+        if(latestReport(ticket)?.state=="failed")return
+        failed(ticket.id,WHOLE_TASK_NO_RESULT)
+    }
     private fun handedOff(ticket:Ticket):Boolean {
         val assignment=runningAssignment(ticket);val report=assignment?.report
         val since=!assignment?.deliveredAt.isNullOrEmpty()&&report!=null&&assignment!!.deliveredAt!!>=report.at

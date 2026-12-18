@@ -24,6 +24,7 @@ class SelectingModelSession(
     private var cleanupUnconfirmed=false
     override val binding get() = current.binding
     override val reusableAcrossTurns get() = current.reusableAcrossTurns
+    override val runsWholeTask get() = current.runsWholeTask
     private fun requireUsable() {
         check(!closed && !closing) { "Model session is closed or closing" }
         if(cleanupUnconfirmed)throw ModelFailure(ModelFailureKind.CLEANUP_FAILED,"A role-model cleanup remains unconfirmed")
