@@ -15,7 +15,8 @@ internal class LibraryTransfer(private val store: PersonalStore) {
 
     /** Reset only the desktop's old phone transfer history, inside the pairing transaction. */
     fun resetPhoneReceipts() = store.transaction {
-        for (key in listOf("sync.phone", "sync.received", "sync.offerSequence", "sync.lastPhone", ModelSettingsSync.LAST_PHONE)) setMeta(key, null)
+        for (key in listOf("sync.phone", "sync.received", "sync.offerSequence", "sync.lastPhone", PersonalExchange.AGREED,
+                ModelSettingsSync.LAST_PHONE)) setMeta(key, null)
         transferParts.prepare(UPLOAD, emptySet())
         transferParts.prepare(SERVED, emptySet())
     }
@@ -67,10 +68,23 @@ internal class LibraryTransfer(private val store: PersonalStore) {
                 require(reply.getBoolean("valid") && reply.getInt("next")==first) { "Incomplete or corrupt original" }
             } while (!page.getBoolean("end"))
         }
-        val response = call("commit",pending.request)
+        // A desktop that can rebuild this phone's image from the agreed baseline says so in its offer reply.
+        // Older desktops leave the field out, and older phones never read it.
+        fun full(mode: String): Pair<JSONObject, PersonalExchange.Traffic> =
+            call("commit",pending.request) to PersonalExchange.Traffic(mode, pending.sent.recordKeys().size, -1)
+        val (response, sent) = if (pending.deltaReady && offer.opt("delta") == 1) {
+            val request = exchange.deltaRequest(pending)
+            val reply = call("commit-delta",request)
+            if (reply.has("full")) {
+                PersonalWire.fields(reply,"full")
+                full("fallback")
+            } else exchange.expandDelta(pending,reply) to
+                PersonalExchange.Traffic("delta", exchange.deltaRecords(request), exchange.deltaRecords(reply))
+        } else full("full")
         require(response.getLong("sequence")==pending.sequence && response.get("peer")==pair.phone)
         val remote = PersonalWire.decodeCatalog(response.getJSONObject("snapshot"))
         require(remote.libraryId==pair.library)
+        val traffic = if (sent.receivedRecords >= 0) sent else sent.copy(receivedRecords = remote.recordKeys().size)
         val hashes = remote.referencedBlobs()
         fun PersonalTransaction.checkPending() {
             require(libraryId==pending.localLibrary && meta("sync.sent")?.toLong()==pending.sequence && paired())
@@ -94,7 +108,7 @@ internal class LibraryTransfer(private val store: PersonalStore) {
         return store.transaction {
             checkPending()
             transferParts.install(DOWNLOAD,hashes)
-            exchange.finish(pending,response,paired)
+            exchange.finish(pending,response,paired).copy(traffic = traffic)
         }
     }
 
@@ -118,7 +132,8 @@ internal class LibraryTransfer(private val store: PersonalStore) {
                 setMeta("sync.offerSequence",sequence.toString())
                 val missing = transferParts.prepare(UPLOAD,hashes)
                 answer(JSONObject().put("missing",JSONObject(missing.mapKeys { it.key.value }))
-                    .put("state",state(PersonalWire.encodeCatalog(catalog()),modelSettings.forSync()?.encode())))
+                    .put("state",PersonalWire.state(PersonalWire.encodeCatalog(catalog()),modelSettings.forSync()?.encode()))
+                    .put("delta",1))
             }
             "write" -> {
                 require(sequence>received)
@@ -138,6 +153,19 @@ internal class LibraryTransfer(private val store: PersonalStore) {
                     check(transferParts.prepare(SERVED,served).isEmpty())
                 }
             }
+            "commit-delta" -> {
+                require(args.get("peer")==pair.phone && args.getLong("sequence")==sequence)
+                val accepted = exchange.acceptDelta(args) { delta ->
+                    // The offer listed every original the phone's whole image references; the changed
+                    // records can only add references from that list.
+                    val wanted = transferParts.wanted(UPLOAD)
+                    require((delta.referencedBlobs() - wanted).isEmpty()) { "Original manifest changed" }
+                    transferParts.install(UPLOAD,wanted)
+                    wanted
+                }
+                accepted.catalog?.let { check(transferParts.prepare(SERVED,it.referencedBlobs()).isEmpty()) }
+                accepted.result
+            }
             "read" -> {
                 PersonalWire.fields(args,"hash","first")
                 val hash = BlobHash(args.get("hash") as String)
@@ -149,16 +177,7 @@ internal class LibraryTransfer(private val store: PersonalStore) {
         result.copy(payload = JSONObject().put("id",id).put("payload",result.payload))
     }
 
-    /** One value for everything a commit would carry, so two sides can tell they already agree. */
-    private fun state(snapshot: JSONObject, models: JSONObject?): String {
-        // Object keys carry no order of their own, so they are written sorted.
-        fun ordered(value: Any?): Any? = when (value) {
-            is JSONObject -> JSONArray(value.keys().asSequence().sorted().flatMap { listOf(it, ordered(value.get(it))) }.toList())
-            is JSONArray -> JSONArray((0 until value.length()).map { ordered(value.get(it)) })
-            else -> value
-        }
-        return BlobHash.of(JSONArray(listOf(ordered(snapshot), ordered(models ?: JSONObject.NULL))).toString().toByteArray(Charsets.UTF_8)).value
-    }
+    private fun state(snapshot: JSONObject, models: JSONObject?) = PersonalWire.state(snapshot, models)
 
     private companion object {
         const val UPLOAD = "from-phone"

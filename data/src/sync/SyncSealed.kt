@@ -133,7 +133,7 @@ class SealedPersonalExchange(private val store: PersonalStore, private val now: 
             val old = pairing(library,phone)
             require(old == null || allowReplace || old.secret == key) { "个人库配对密钥发生变化" }
             if (old != null && old.secret != key) {
-                for (syncKey in listOf("sync.desktop", "sync.ack", "sync.sent", "sync.baseline",
+                for (syncKey in listOf("sync.desktop", "sync.ack", "sync.sent", "sync.baseline", PersonalExchange.FULL_NEXT,
                         ModelSettingsSync.BASELINE, ModelSettingsSync.LAST_PHONE)) setMeta(syncKey, null)
             }
             setMeta("seal.desktopLibrary", library.value)
