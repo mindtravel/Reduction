@@ -191,4 +191,28 @@ class TicketGrantTest {
         assertEquals(migrated, store.ensure("old-ticket") { grant() })
         assertEquals(migrated, store.read("old-ticket"))
     }
+
+    @Test fun aRevokedGrantIsSeenOnTheNextReadAndAnUnchangedFileIsParsedOnce() {
+        val file = File(temporary.root, "ticket-grants.json")
+        val store = TicketGrantStore(file)
+        val parses = java.util.concurrent.atomic.AtomicInteger()
+        com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe.sink = { stage, _ ->
+            if (stage == "grant.parse") parses.incrementAndGet()
+        }
+        try {
+            val granted = store.ensure("ticket-a") { grant() }
+            repeat(5) { assertEquals(granted, store.read("ticket-a")) }
+            assertEquals(1, parses.get())
+
+            val revoked = TicketGrant.readOnly()
+            store.write("ticket-a", revoked)
+            assertEquals(revoked, store.read("ticket-a"))
+
+            // Another writer of the same file, such as a second process, changes it underneath.
+            TicketGrantStore(file).write("ticket-a", granted)
+            assertEquals(granted, store.read("ticket-a"))
+        } finally {
+            com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe.sink = null
+        }
+    }
 }

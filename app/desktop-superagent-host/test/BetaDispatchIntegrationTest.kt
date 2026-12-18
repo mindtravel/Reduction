@@ -434,12 +434,13 @@ class BetaDispatchIntegrationTest {
     internal inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true,
                                 directories: List<AgentDirectory>? = null,
         private val nativeTools: (CompanyToolCatalog, CancelSignal, com.mindtravel.reduction.runtime.api.host.ToolTask?) -> Unit = { _, _, _ -> },
-        val gateway: Gateway = Gateway()) : AutoCloseable {
+        val gateway: Gateway = Gateway(), conversationDiagnostics: Boolean = false) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
         val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
-        val history = HistoryRepository(store, File(data, "context")) { null }
+        val diagnosticLog = DiagnosticLog(File(data, "diagnostics"), "beta-dispatch", freeSpace = { Long.MAX_VALUE })
+        val history = HistoryRepository(store, File(data, "context")) { diagnosticLog.takeIf { conversationDiagnostics } }
         val cards = CardRepository(store, File(data, "card-cache"))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val announcements = CopyOnWriteArrayList<Pair<String, String>>()
@@ -471,8 +472,7 @@ class BetaDispatchIntegrationTest {
                 conversations = DesktopHostConversations(gateway, host.relay),
                 storage = DesktopHostStorage(data, config, store, cards, desktopPublicPrivacy(),
                     CardSources(File(config, "mounts.json"))),
-                diagnostics = DesktopHostDiagnostics(
-                    DiagnosticLog(File(data, "diagnostics"), "beta-dispatch", freeSpace = { Long.MAX_VALUE }), {}),
+                diagnostics = DesktopHostDiagnostics(diagnosticLog, {}),
                 execution = DesktopHostExecution(platform(user, captured)),
                 tools = DesktopHostTools(nativeTools, memoTool = memoTool),
             )
@@ -609,8 +609,8 @@ class BetaDispatchIntegrationTest {
     internal fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true,
                         directories: List<AgentDirectory>? = null,
                         nativeTools: (CompanyToolCatalog, CancelSignal, com.mindtravel.reduction.runtime.api.host.ToolTask?) -> Unit = { _, _, _ -> },
-                        gateway: Gateway = Gateway()): Fixture =
-        Fixture(name, authorized, writable, directories, nativeTools, gateway)
+                        gateway: Gateway = Gateway(), conversationDiagnostics: Boolean = false): Fixture =
+        Fixture(name, authorized, writable, directories, nativeTools, gateway, conversationDiagnostics)
 
     private val shellPolicy = TestWorkspaceFilePolicy()
 

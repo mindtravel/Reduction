@@ -92,7 +92,7 @@ class DiagnosticVerifierTest {
         finish(fixture)
         assertTrue(verify(fixture).toString(2), verify(fixture).getBoolean("complete"))
         val hash = attachment.getString("sha256")
-        assertTrue(File(fixture.log.storageDirectory, "evidence/${hash.take(2)}/$hash").delete())
+        assertTrue(fixture.log.evidenceLocation(attachment).also { assertEquals(hash, it.name) }.delete())
         val broken = verify(fixture)
         assertFalse(broken.getBoolean("complete"))
         assertTrue(broken.toString(2), codes(broken).any { it.contains("evidence") || it == "storage_incomplete" })

@@ -306,7 +306,9 @@ class DiagnosticLog private constructor(
             .put("mimeType", mimeType).put("name", redactor.text(name)).put("redacted", redacted)
         try {
             ensureInitialized(); space()
-            val target = evidenceFile(hash, VERSION)
+            // Evidence lives in its trace's own folder, so it is kept and rolled away with that trace.
+            ref.put("trace", traceId)
+            val target = evidenceFile(hash, VERSION, traceId)
             if (target.isFile) require(target.length() == bytes.size.toLong()) { "Diagnostic evidence is corrupted" }
             else atomic(target, bytes)
             ref.put("complete", true).put("completeness", if (redacted) "redacted" else "complete")
@@ -406,7 +408,7 @@ class DiagnosticLog private constructor(
                 require(part.optString("kind") != "text_capture") { "Nested captures are unsupported" }
                 copyEvidence(part, sink)
             }
-        } else evidenceFile(expected, version).inputStream().use { it.copyTo(sink) }
+        } else evidenceFile(expected, version, ref.optString("trace").takeIf(String::isNotEmpty)).inputStream().use { it.copyTo(sink) }
         require(count == ref.getLong("bytes") && hex(hash.digest()) == expected) { "Diagnostic evidence digest mismatch" }
     }
 
@@ -863,8 +865,16 @@ class DiagnosticLog private constructor(
             }
         } catch (_: Exception) { }
     }
-    private fun evidenceFile(hash: String, version: Int): File {
+    /** Where a reference's bytes are stored. */
+    internal fun evidenceLocation(reference: JSONObject): File = evidenceFile(reference.getString("sha256"),
+        reference.getInt("schemaVersion"), reference.optString("trace").takeIf(String::isNotEmpty))
+    /** A reference that names its trace is in that trace's folder; older references use the shared folder. */
+    private fun evidenceFile(hash: String, version: Int, traceId: String? = null): File {
         requireHash(hash); requireVersion(version)
+        if (version == VERSION && traceId != null) {
+            requireId(traceId)
+            return File(storageDirectory, "traces/$traceId/evidence/${hash.take(2)}/$hash")
+        }
         return File(if (version == VERSION) storageDirectory else directory, "evidence/${hash.take(2)}/$hash")
     }
     private fun now() = Instant.ofEpochMilli(clock()).toString()

@@ -175,9 +175,9 @@ class Conversation(
         val settingsSnapshot = runCatching { settingsRepository.load() }
         val submittedDiagnostic = diagnostics.begin(lineId, id,
             if (voice != null) "voice_chat" else if (uploads.isNotEmpty() || images.isNotEmpty()) "attachment_chat" else "text_chat",
-            raw, shown, { context -> JSONArray(uploads.map { context.blob(it.bytes, it.mime, it.name) } +
+            raw, shown, { JSONArray(uploads.map { ConversationDiagnostics.attachment(it.bytes, it.mime) } +
                 images.filter { image -> uploads.none { it.name == image.name } }.map { image ->
-                    context.blob(java.util.Base64.getDecoder().decode(image.base64), image.mediaType, image.name)
+                    ConversationDiagnostics.attachment(java.util.Base64.getDecoder().decode(image.base64), image.mediaType)
                 }) }, diagnosticPages.values.any { it } && diagnosticUiSubscribed(), settingsSnapshot.getOrNull()?.autoSpeak == true)
         if (!ensureHistory()) {
             diagnostics.rejected(lineId, "history_read")
@@ -220,8 +220,8 @@ class Conversation(
         val line = ContextLine(lineId, Role.USER, text, System.currentTimeMillis(), images, if (shown != text) shown else null, authoredText = authored,
             pointerContext = livePointerContext)
         val inputEvents = diagnostics.prepared(lineId, "conversation.input.persisted",
-            JSONObject().put("text", text).put("shown", shown).put("messageId", lineId)
-                .put("attachments", JSONArray(uploads.mapNotNull { submittedDiagnostic?.blob(it.bytes, it.mime, it.name) })),
+            ConversationDiagnostics.text(text).put("messageId", lineId).put("attachmentCount", uploads.size)
+                .put("attachments", JSONArray(uploads.map { ConversationDiagnostics.attachment(it.bytes, it.mime) })),
             occurredAt = line.at)
         lines += line
         if (voice == null) {
@@ -847,10 +847,10 @@ class Conversation(
         val at = minOf(maxOf(System.currentTimeMillis(), (lines.getOrNull(next - 1)?.at ?: 0L) + 1), lines.getOrNull(next)?.at ?: Long.MAX_VALUE)
         lines.add(next, ContextLine(lineId, Role.ASSISTANT, reply, at, speech = summary, spoken = spoken, cards = cards, undos = CardLinks.distinctUndos(undos)))
         val replyEvents = diagnostics.prepared(inputId, "conversation.reply.persisted",
-            JSONObject().put("messageId", lineId).put("content", reply).put("at", at))
+            ConversationDiagnostics.text(reply).put("messageId", lineId).put("at", at))
         if (!save(diagnosticEvents = replyEvents)) {
             diagnostics.context(inputId)?.event(
-                "conversation.reply.failed",JSONObject().put("content",reply).put("reason","history_save"),"failed")
+                "conversation.reply.failed",JSONObject().put("length",reply.length).put("reason","history_save"),"failed")
             lines.removeAt(next)
             return false
         }

@@ -208,7 +208,8 @@ class ChatController(
         val diagnostic = diagnosticContext?.child("conversation.turn", org.json.JSONObject().put("turnId", requestId))
             ?: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current?.span(origin.messageId, "conversation.turn",
             org.json.JSONObject().put("turnId", requestId).put("originMessageId", origin.messageId).put("originAt", origin.at))
-        diagnostic?.event("chat.queued", org.json.JSONObject().put("text", userText).put("shown", visibleUserText).put("role", role.name))
+        diagnostic?.event("chat.queued", com.mindtravel.reduction.plugin.standard.chat.diagnostics.ConversationDiagnostics.text(userText)
+            .put("shownLength", visibleUserText.length).put("role", role.name))
         var toolInFlight = false
         val reply = Reply(requestId, origin, { stage, detail ->
             if (stage == "chat.tool.started") toolInFlight = true
