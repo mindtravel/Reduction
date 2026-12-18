@@ -4,6 +4,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
 import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.quotaFailure
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.transientFailure
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.HttpStatusException
@@ -29,10 +30,13 @@ data class HostFailure(val code: String, val userMessage: String, val detail: St
         const val LAUNCH = "execution_environment_unavailable"
         const val MODEL = "model_request_failed"
         const val STOPPED = "ticket_stopped"
+        const val QUOTA = "model_quota_exhausted"
         fun launch(detail: String) = HostFailure(LAUNCH, "执行环境没能启动", detail)
         fun model(detail: String, reason: String? = null) = HostFailure(MODEL,
             if (reason.isNullOrBlank()) "模型请求失败" else "模型请求失败：$reason", detail)
         fun stopped(detail: String) = HostFailure(STOPPED, "被停止", detail)
+        /** The service's own sentence already says what stopped and what brings it back. */
+        fun quota(sentence: String, detail: String) = HostFailure(QUOTA, sentence, detail)
 
         private fun normalized(value: String) = value.replace(Regex("\\s+"), " ").trim()
 
@@ -82,6 +86,12 @@ class HostFailures(
      */
     fun model(runtime: WorkspaceRuntime, ticketId: String, failure: Throwable, detail: String): Throwable {
         if (failure is CancellationException) return failure
+        quotaFailure(failure)?.let { quota ->
+            val host = HostFailure.quota(quota.message.orEmpty(), detail)
+            record(runtime, ticketId, host)
+            announce(sanitize(host.sentence))
+            return HostFailureException(host, failure, sanitize(host.display))
+        }
         val reason = if (failure is ApiException) detail.take(180).takeIf(String::isNotBlank) else null
         val host = HostFailure.model(detail, reason)
         record(runtime, ticketId, host)

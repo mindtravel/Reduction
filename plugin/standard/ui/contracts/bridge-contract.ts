@@ -103,6 +103,7 @@ export const bridgeMethods = {
   dataUsage: ['string'],
   cleanupDataNow: ['string'],
   detectModelEndpoint: ['string', 'string'],
+  modelAccounts: ['string', 'string'],
   openExportsFolder: ['boolean'],
   shareDiagnostics: ['void'],
   setWakeWordEnabled: ['boolean', 'boolean'],
@@ -127,7 +128,7 @@ export const desktopOnlyMethods = [
     'agentActivity', 'agentActivityHistory', 'agentActivityDetail',
   'setPointerContext', 'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
   'readCardSource', 'saveCardSource', 'showCardSource', 'revealCardPath',
-  'dataUsage', 'cleanupDataNow', 'openExportsFolder', 'settingsGuideBlocked', 'detectModelEndpoint',
+  'dataUsage', 'cleanupDataNow', 'openExportsFolder', 'settingsGuideBlocked', 'detectModelEndpoint', 'modelAccounts',
 ] as const satisfies readonly BridgeMethod[];
 
 /** Android capabilities with no equivalent desktop action. */

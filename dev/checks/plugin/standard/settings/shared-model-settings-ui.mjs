@@ -384,6 +384,62 @@ try{
    [['https://synthetic.invalid/v1','synthetic-second-model','synthetic-original-key'],['https://synthetic.invalid/v1','synthetic-third-model','synthetic-original-key']]);
  }
  check('A new or edited custom entry is probed by the host on save; failure is shown with the override, success is saved and named');
+ // The saved choice's balance or plan shows under the role's title; the page asks the host and never sends a key.
+ {
+  const initial=sharedSettingsFixture();
+  initial.roleModels.assistant.plugin='deepseek';
+  const page=await setup(initial,{desktop:true,width:1120});
+  await page.evaluate(()=>{
+   const host=window.sharedSettingsHost;host.accountAsks=[];
+   host.accountReply={assistant:{balances:[{amount:'12.34',currency:'CNY'}],plan:'',windows:[],exhausted:false}};
+   window.Android.modelAccounts=raw=>{host.accountAsks.push(JSON.parse(raw));return Promise.resolve(JSON.stringify(host.accountReply));};
+  });
+  await open(page);
+  const line=role=>page.$eval('[data-model-role="'+role+'"] [data-model-account]',el=>el.hidden?null:el.textContent);
+  const refresh=()=>page.$eval('#refreshModelAccounts',el=>!el.hidden);
+  await page.waitForFunction(()=>!document.querySelector('[data-model-role="assistant"] [data-model-account]').hidden);
+  assert.equal(await line('assistant'),'余额 ¥12.34');
+  assert.equal(await line('worker'),null,'A role the host cannot answer for shows nothing');
+  assert(await refresh(),'One refresh entry appears once a line is shown');
+  const first=await page.evaluate(()=>window.sharedSettingsHost.accountAsks[0]);
+  assert.equal(first.refresh,false);
+  assert.deepEqual(first.roles.find(row=>row.role==='assistant'),{role:'assistant',plugin:'deepseek'});
+  assert(!JSON.stringify(first).includes('preview-key'),'The page never sends a key to ask for a balance');
+  await page.$$eval('[data-model-role]',panels=>panels.forEach(panel=>{panel.open=false;}));
+  await page.$eval('#modelSettingsMessage',el=>el.scrollIntoView({block:'start'}));
+  await page.screenshot({path:path.join(output,'account-zh-1120.png')});
+  const resetsAt=await page.evaluate(()=>{const at=new Date();at.setHours(16,0,0,0);return Math.floor(at.getTime()/1000);});
+  await configure(page,{accountReply:{assistant:{balances:[],plan:'ChatGPT Pro',windows:[{usedPercent:32,label:'5 小时',resetsAt}],exhausted:false}}});
+  const asked=await page.evaluate(()=>window.sharedSettingsHost.accountAsks.length);
+  await page.click('#refreshModelAccounts');
+  await page.waitForFunction(count=>window.sharedSettingsHost.accountAsks.length>count&&
+   document.querySelector('[data-model-role="assistant"] [data-model-account]').textContent.startsWith('ChatGPT'),{},asked);
+  assert.equal(await page.evaluate(()=>window.sharedSettingsHost.accountAsks.at(-1).refresh),true);
+  assert.equal(await line('assistant'),'ChatGPT Pro · 5 小时额度已用 32%，16:00 恢复');
+  await page.$eval('[data-model-role="assistant"]',el=>{el.open=true;});
+  await page.select('#assistantProfile','opencode-go');
+  assert.equal(await line('assistant'),null,'An unsaved choice has no saved account to show');
+  await page.select('#assistantProfile','deepseek');
+  assert.equal(await line('assistant'),'ChatGPT Pro · 5 小时额度已用 32%，16:00 恢复');
+  await configure(page,{accountReply:{}});
+  await page.click('#refreshModelAccounts');
+  await page.waitForFunction(()=>document.querySelector('[data-model-role="assistant"] [data-model-account]').hidden);
+  assert.equal(await refresh(),false,'Nothing known, nothing shown, no refresh entry');
+  const text=await page.evaluate(async()=>{
+   const {accountText}=await import('/js/features/settings/settings.js');
+   const now=new Date(2026,0,2,9,0);
+   return [accountText({balances:[{amount:'0.00',currency:'CNY'},{amount:'1.50',currency:'USD'}],exhausted:true},now),
+    accountText({balances:[{amount:'3',currency:'EUR'}]},now),
+    accountText({plan:'ChatGPT Plus',windows:[{usedPercent:100,label:'每周',resetsAt:new Date(2026,0,5,8,30).getTime()/1000},{usedPercent:5,label:''}]},now),
+    accountText(null,now)];
+  });
+  assert.deepEqual(text,['余额 ¥0.00 / $1.50，已不足','余额 3 EUR','ChatGPT Plus · 每周额度已用 100%，1月5日 08:30 恢复；额度已用 5%','']);
+  // The phone has no account bridge: no line and no refresh entry.
+  const phone=await setup(initial);await open(phone);
+  assert.deepEqual(await phone.$$eval('[data-model-account]',els=>els.map(el=>el.hidden)),[true,true]);
+  assert.equal(await phone.$eval('#refreshModelAccounts',el=>el.hidden),true);
+ }
+ check('The saved choice shows its balance or plan from the host; refresh asks again; unknown and phone show nothing');
 
  // The same conflict UI dispatches the worker independently and keeps an assistant draft.
  {

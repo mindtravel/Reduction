@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.model.codex
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.model.DiscoveredModels
+import com.mindtravel.reduction.runtime.model.ModelAccount
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import org.json.JSONArray
 import org.json.JSONObject
@@ -93,6 +94,15 @@ class CodexWire internal constructor(
         val account = call("account/read", JSONObject().put("refreshToken", false))
         if (account.optJSONObject("account")?.optString("type") != "chatgpt")
             throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "ChatGPT 登录已失效，请重新登录")
+    }
+
+    /** Plan and usage, neither of which spends inference. Usage is left out when this App Server cannot read it. */
+    fun account(): ModelAccount {
+        val account = call("account/read", JSONObject().put("refreshToken", false)).optJSONObject("account")
+        val limits = try {
+            call("account/rateLimits/read", JSONObject().put("excludeResetCreditDetails", true))
+        } catch (_: ModelFailure) { null }
+        return CodexAccount.account(account, limits)
     }
 
     fun configuration(): JSONObject {
@@ -235,6 +245,8 @@ class CodexWire internal constructor(
     fun awaitTurnAction(threadId: String, turnId: String, declaredTools: Set<String>,
                         notice: (kind: String, message: String) -> Unit = { _, _ -> }): Action {
         var reply: String? = null
+        // The latest usage the server pushed, so a used-up plan can say when it comes back.
+        var limits: JSONObject? = null
         while (true) {
             val message = readMessage()
             val method = message.optString("method")
@@ -267,9 +279,11 @@ class CodexWire internal constructor(
             when (method) {
                 "account/updated" -> requireChatgptAccount(message.optJSONObject("params"))
                 "model/rerouted" -> throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "Codex 改用了其他模型")
+                "account/rateLimits/updated" -> limits = message.optJSONObject("params")?.optJSONObject("rateLimits") ?: limits
                 "error" -> {
                     val params = message.optJSONObject("params")
                     if (params?.optBoolean("willRetry") != true) {
+                        CodexAccount.exhausted(params?.optJSONObject("error"), limits)?.let { throw it }
                         throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "Codex 请求失败")
                     }
                     // Codex retries its own transport; without a record the wait looks like model time.
@@ -308,6 +322,7 @@ class CodexWire internal constructor(
                     val turn = params.getJSONObject("turn")
                     if (turn.optString("id") != turnId) continue
                     if (turn.getString("status") != "completed" || turn.opt("error")?.takeUnless { it === JSONObject.NULL } != null) {
+                        CodexAccount.exhausted(turn.optJSONObject("error"), limits)?.let { throw it }
                         throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "Codex 请求失败")
                     }
                     val text = reply ?: throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型未返回内容")

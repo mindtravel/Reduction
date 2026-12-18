@@ -32,6 +32,12 @@ interface ModelPlugin : PluginModelContract {
 
     /** How [adapter] recognises a custom address that speaks its protocol; null when it cannot tell. */
     fun probe(adapter: String): EndpointProbe? = null
+
+    /**
+     * The balance or plan behind [target], read without spending inference; null when this plugin
+     * cannot tell. A read that fails returns null rather than throwing.
+     */
+    fun account(target: AccountTarget): ModelAccount? = null
 }
 
 /** The host's connections to model services that are reached through it. Offered to plugins as a service. */

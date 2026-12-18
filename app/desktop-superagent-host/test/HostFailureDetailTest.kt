@@ -59,4 +59,17 @@ class HostFailureDetailTest {
         assertTrue(stop.display.contains("被停止（ticket_stopped）：用户要求停止"))
         assertTrue(stop.sentence.contains("被停止：用户要求停止"))
     }
+
+    @Test fun aUsedUpQuotaIsStatedInTheServicesOwnSentenceAndNeverRetried() {
+        val quota = com.mindtravel.reduction.runtime.api.QuotaExhaustedException("Fixture",
+            com.mindtravel.reduction.runtime.api.QuotaExhaustedException.Kind.BALANCE)
+        val wrapped = com.mindtravel.reduction.runtime.api.model.ModelFailure(
+            com.mindtravel.reduction.runtime.api.model.ModelFailureKind.PROVIDER_FAILURE, quota.message.orEmpty(), quota)
+        assertTrue(com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.quotaFailure(wrapped) === quota)
+        assertFalse(com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.transientFailure(wrapped))
+        val failure = HostFailure.quota(quota.message.orEmpty(), quota.message.orEmpty())
+        assertEquals(HostFailure.QUOTA, failure.code)
+        assertEquals("Fixture 余额不足，已停止。充值后可继续。", failure.sentence)
+        assertEquals("Fixture 余额不足，已停止。充值后可继续。（model_quota_exhausted）", failure.display)
+    }
 }

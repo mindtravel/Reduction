@@ -40,6 +40,14 @@ class CodexRole(project: String, private val path: String?, target: String?) : S
             DiscoveredModels(login = "unknown", available = false, reason = "无法核对 Codex 订阅状态")
         }
     }
+    override fun account(signal: CancelSignal): com.mindtravel.reduction.runtime.model.ModelAccount? {
+        if (!installed) return null
+        return try {
+            CodexModelSession(requireNotNull(exe), ModelCapabilities.unknown).use { it.account(signal) }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) { null }
+    }
     override fun validate(model: String, effort: String?) {
         require(effort == null &&
             model.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}"))) { "Codex 模型名称无效" }

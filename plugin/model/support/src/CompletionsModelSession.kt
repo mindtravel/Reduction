@@ -88,11 +88,15 @@ class CompletionsModelSession(
         val payload = encodeBody(body, encodedMessages)
         val candidateReasoning = StringBuilder()
         val output = ModelOutput()
-        http.stream("/chat/completions", apiKey, body, payload, input.cancellation, input.diagnostic) { line ->
-            parser.parse(line) { candidateReasoning.append(it) }.forEach { event ->
-                output.accept(event)
-                if (event != ChatStreamEvent.Done) emit(event)
+        try {
+            http.stream("/chat/completions", apiKey, body, payload, input.cancellation, input.diagnostic) { line ->
+                parser.parse(line) { candidateReasoning.append(it) }.forEach { event ->
+                    output.accept(event)
+                    if (event != ChatStreamEvent.Done) emit(event)
+                }
             }
+        } catch (failure: com.mindtravel.reduction.runtime.api.HttpStatusException) {
+            throw quotaFailure(failure, binding.provider, http.host)
         }
         input.cancellation.ensureActive()
         val calls = output.complete(input)

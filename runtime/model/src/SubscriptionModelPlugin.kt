@@ -36,6 +36,8 @@ interface SubscriptionModelPlugin : Plugin {
     fun open(model: String, capabilities: ModelCapabilities): ModelSession
     fun localAgentArguments(task: String): List<String> = emptyList()
     fun localAgentReady(executable: File): Boolean = false
+    /** The signed-in plan and its usage windows, read without spending inference; null when unknown. */
+    fun account(signal: CancelSignal): ModelAccount? = null
 }
 
 /**

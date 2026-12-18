@@ -111,6 +111,8 @@ fun inputMessage(input: TicketInput, trigger: JSONObject? = null): String? = whe
     else -> null
 }
 fun transientFailure(error: Throwable): Boolean {
+    // A used-up balance or plan waits for the person; retrying would only repeat the refusal.
+    if(quotaFailure(error)!=null)return false
     val seen=mutableSetOf<Throwable>()
     var current:Throwable?=error
     while(current!=null&&seen.add(current)){
@@ -125,3 +127,7 @@ fun transientFailure(error: Throwable): Boolean {
     }
     return false
 }
+
+/** The quota refusal anywhere in [error]'s causes, if the model service stopped for lack of balance or usage. */
+fun quotaFailure(error: Throwable): com.mindtravel.reduction.runtime.api.QuotaExhaustedException? =
+    generateSequence(error){it.cause}.take(8).filterIsInstance<com.mindtravel.reduction.runtime.api.QuotaExhaustedException>().firstOrNull()

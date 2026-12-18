@@ -66,6 +66,7 @@ export const MODEL_PLUGIN_CATALOG = Object.freeze({
   "providers": [
     {
       "id": "deepseek",
+      "name": "DeepSeek",
       "adapter": "completions",
       "credential": "required",
       "defaultBaseUrl": "https://api.deepseek.com",
@@ -87,6 +88,13 @@ export const MODEL_PLUGIN_CATALOG = Object.freeze({
       "thinking": true,
       "reasoningContent": true,
       "promptCache": true,
+      "balance": {
+        "url": "https://api.deepseek.com/user/balance",
+        "list": "balance_infos",
+        "amount": "total_balance",
+        "currency": "currency",
+        "available": "is_available"
+      },
       "profiles": [
         {
           "id": "deepseek",
@@ -96,6 +104,7 @@ export const MODEL_PLUGIN_CATALOG = Object.freeze({
     },
     {
       "id": "opencode-go",
+      "name": "OpenCode Go",
       "adapter": "completions",
       "credential": "required",
       "defaultBaseUrl": "https://opencode.ai/zen/go/v1",

@@ -81,6 +81,49 @@
 - 能力不可用时，宿主给出明确回退或拒绝，不静默改变用户选择。
 - GPT Realtime 等独立语音能力与普通文本模型分开配置、分开保存凭据。
 
+## 余额与套餐
+
+AI 突然停下很恼人，所以设置页在每个角色标题下用一行小字显示所选来源的账户状态，余额用完时明确停下并说明原因。
+
+**统一格式。** 模型插件可以实现 `ModelPlugin.account(AccountTarget)`（订阅插件为 `SubscriptionModelPlugin.account(signal)`），返回 `ModelAccount`：
+
+| 字段 | 含义 |
+| --- | --- |
+| `balances` | 余额，可多条：金额（原样文本，不丢位数）+ 币种 |
+| `plan` | 套餐名称，例如“ChatGPT Pro” |
+| `windows` | 用量窗口：已用百分比、恢复时间（秒）、窗口说明（如“5 小时”“每周”） |
+| `exhausted` | 服务方已表示这个账户现在不能再付费使用 |
+
+返回 null 表示查不到。查询失败也按查不到处理，不报错，界面不显示这一行。通用层（`runtime/model` 的 `ModelAccounts`）只认这个格式，不认厂商。
+
+**何时查询。** 只在设置页打开、用户点“刷新余额”时查询；发生余额不足或额度用尽的失败后，已缓存的结果作废，下次打开设置页重新查询。结果在宿主保留 60 秒。不做后台定时轮询。这些查询都不消耗推理额度。
+
+**目录行声明余额查询。** Chat Completions 服务商在 `model-plugins.json` 的一行里声明，不写代码：
+
+```json
+"name": "DeepSeek",
+"balance": { "url": "https://api.deepseek.com/user/balance", "list": "balance_infos",
+             "amount": "total_balance", "currency": "currency", "available": "is_available" }
+```
+
+- `url` 只能是 https，且主机必须属于这一行的 `officialBaseUrls`；只有角色使用的是该服务商的官方地址（或留空用默认地址）时才带上用户的密钥发出这一次 GET，不跟随跳转。
+- `list` 指余额数组字段，省略表示整个应答就是一条余额；`amount`、`currency`、`available` 是字段名。字段依据 DeepSeek 公开文档 *Get User Balance*（`GET /user/balance`，`is_available` 与 `balance_infos[{currency,total_balance,granted_balance,topped_up_balance}]`）。
+- 没有声明的目录行、自定义条目、未保存的选择：不显示。
+- `name` 是服务商的显示名，用在失败说明里；省略时用地址的主机名。
+
+**订阅。** Codex 插件开一个短命的 App Server 进程，只调用 `account/read`（套餐 `planType`）和 `account/rateLimits/read`（`rateLimits.primary/secondary` 的 `usedPercent`、`windowDurationMins`、`resetsAt`），不建线程、不发起对话，读完即结束进程。旧版 App Server 不支持用量查询时只显示套餐。
+
+**余额不足 = 明确停下。** 各插件把自家的拒绝翻译成同一个失败类型 `QuotaExhaustedException`（`runtime/api`）：
+
+- Chat Completions：HTTP 402（DeepSeek 文档称 *Insufficient Balance*）→ “DeepSeek 余额不足，已停止。充值后可继续。”
+- Codex：轮次错误码 `usageLimitExceeded` → “ChatGPT 订阅 额度已用完，已停止。预计 16:00 恢复。”恢复时间取本轮收到的 `account/rateLimits/updated` 里已满窗口的最晚恢复时间；没有则说“额度恢复后可继续”。
+
+这个失败不重试、不自动换模型。对话直接显示这句话；工单记录为 `model_quota_exhausted`，原因同一句话。
+
+**界面。** 例如“余额 ¥12.34”“ChatGPT Pro · 5 小时额度已用 32%，16:00 恢复”。有任一行显示时才出现一个“刷新余额”按钮，没有新增设置项。页面只把角色名和所选来源 id 交给宿主，密钥只在宿主内使用。
+
+**手机。** 目前只在电脑端显示。手机设置页共用同一份代码，但手机桥没有这个查询，所以不显示这一行和刷新按钮；手机上的失败说明与电脑相同。
+
 ## 模型与 harness 边界
 
 `runtime/api` 定义模型会话契约，`runtime/chat` 实现通用循环，`runtime/lifecycle` 管理任务生命周期，具体提供方适配放在 `plugin/model/`。harness 不直接依赖某个模型提供方。
