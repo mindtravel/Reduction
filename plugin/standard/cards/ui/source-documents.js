@@ -12,7 +12,10 @@ function documentView(info, readBytes, unavailable) {
     open(target, preferred) {
       const available = readers.filter(reader => reader.available?.() !== false);
       const reader = available.find(reader => reader.id === preferred) ?? available[0];
-      const dispose = reader?.mount(target, info, { readBytes, unavailable });
+      const mounted = reader?.mount(target, info, { readBytes, unavailable });
+      // Only a cleanup function is kept: the Markdown reader returns its frame, and calling that
+      // on the next switch threw and left the next card or file unopened.
+      const dispose = typeof mounted === 'function' ? mounted : undefined;
       if (!reader) target.textContent = unavailable || '此设备没有可用的阅读器。';
       return {
         options: available.map(({ id, label }) => ({ id, label })),

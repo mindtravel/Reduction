@@ -13,7 +13,16 @@
   document.documentElement.classList.add('desktop-client');
   const post = (path, body, type, keepalive = false) => fetch(path, { method: 'POST', headers: { 'X-Reduction': '1', 'Content-Type': type || 'application/json' }, body, keepalive });
 
+  // Chromium refuses a synchronous request while the page is being dismissed and throws, so a
+  // call made from a pagehide handler (such as clearing the card pointer) is sent without waiting.
+  let dismissing = false;
+  window.addEventListener('pagehide', () => { dismissing = true; });
+  window.addEventListener('pageshow', () => { dismissing = false; });
   function call(method, args) {
+    if (dismissing) {
+      post('/bridge/' + method, JSON.stringify(args), undefined, true).catch(() => {});
+      return undefined;
+    }
     const request = new XMLHttpRequest();
     request.open('POST', '/bridge/' + method, false);
     request.setRequestHeader('X-Reduction', '1');
