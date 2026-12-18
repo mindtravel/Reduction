@@ -2,6 +2,7 @@ package com.mindtravel.reduction.plugin.standard.chat.diagnostics
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticCapture
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
@@ -41,19 +42,62 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
             .put("processInstanceId", anchor.optString("originProcessInstanceId", anchor.optString("processInstanceId"))))
         if (voice != null && voice.submissionId.isNotBlank() && voice.traceId.isNotBlank() && voice.traceId != originId)
             links.put(JSONObject().put("relation", "voice_input").put("traceId", voice.traceId).put("submissionId", voice.submissionId))
-        return log.span(originId, "conversation", refs, links = links).also { context ->
-            contexts[originId] = context
-            if (anchor != null) context.event("conversation.resumed", JSONObject().put("reason", "context_reopened")
+        val span = log.span(originId, "conversation", refs, links = links)
+        // Opening a context to look at or re-display an earlier turn is not a continuation of it. The
+        // resume marker is written only when this process actually records more work in that trace.
+        val resume: ((DiagnosticSpan) -> Unit)? = when {
+            anchor != null -> { root -> root.event("conversation.resumed", JSONObject().put("reason", "context_reopened")
                 .put("previousEventId", anchor.getString("eventId")).put("previousSpanId", anchor.getString("spanId"))
-                .put("previousProcessInstanceId", anchor.optString("originProcessInstanceId", anchor.optString("processInstanceId"))))
-            else if (rows.isNotEmpty()) context.event("trace.coverage", JSONObject().put("stage", "resume")
-                .put("status", "missing").put("reason", "historical_context_identity_unreadable"))
+                .put("previousProcessInstanceId", anchor.optString("originProcessInstanceId", anchor.optString("processInstanceId")))) }
+            rows.isNotEmpty() -> { root -> root.event("trace.coverage", JSONObject().put("stage", "resume")
+                .put("status", "missing").put("reason", "historical_context_identity_unreadable")) }
+            else -> null
+        }
+        return (if (resume == null) span else ContinuedSpan(span, Resume(span, resume))).also { contexts[originId] = it }
+    }
+
+    /**
+     * A page confirmed it displayed a message. While this process is recording the turn the fact joins
+     * its trace; a re-display of an earlier turn goes to this startup's trace and links back to it.
+     */
+    fun rendered(originId: String, refs: JSONObject, data: JSONObject, eventId: String): Boolean {
+        val log = history.diagnosticLog() ?: return false
+        if (log.appendedByThisProcess(originId))
+            return context(originId)?.event("conversation.rendered", data, "ok", eventId = eventId) != null
+        return log.observationContext(originId, "conversation.render", refs)
+            .event("conversation.rendered", data, "ok", eventId = eventId) != null
+    }
+
+    private class Resume(private val root: DiagnosticSpan, private val write: (DiagnosticSpan) -> Unit) {
+        private var done = false
+        @Synchronized fun ensure() { if (!done) { done = true; write(root) } }
+    }
+
+    /** Writes the pending resume marker before the first fact this span or its children record. */
+    private class ContinuedSpan(private val inner: DiagnosticSpan, val resume: Resume) : DiagnosticSpan by inner {
+        override fun child(component: String, refs: JSONObject): DiagnosticSpan = ContinuedSpan(inner.child(component, refs), resume)
+        override fun withLinks(links: JSONArray): DiagnosticSpan = ContinuedSpan(inner.withLinks(links), resume)
+        override fun relatedTrace(traceId: String, component: String, refs: JSONObject, relation: String): DiagnosticSpan {
+            resume.ensure(); return inner.relatedTrace(traceId, component, refs, relation)
+        }
+        override fun event(type: String, data: JSONObject, outcome: String, eventId: String?, occurredAtUtc: String?): JSONObject? {
+            resume.ensure(); return inner.event(type, data, outcome, eventId, occurredAtUtc)
+        }
+        override fun prepare(type: String, data: JSONObject, outcome: String, eventId: String, occurredAtUtc: String?): JSONObject {
+            resume.ensure(); return inner.prepare(type, data, outcome, eventId, occurredAtUtc)
+        }
+        override fun openTextCapture(name: String, mimeType: String): DiagnosticCapture {
+            resume.ensure(); return inner.openTextCapture(name, mimeType)
+        }
+        override fun failure(type: String, error: Throwable, data: JSONObject, outcome: String): JSONObject? {
+            resume.ensure(); return inner.failure(type, error, data, outcome)
         }
     }
 
     private fun declare(context: DiagnosticSpan, profile: String, uiSubscribed: Boolean, speechExpected: Boolean): JSONArray {
         val log = history.diagnosticLog() ?: return JSONArray()
         return synchronized(log) {
+            (context as? ContinuedSpan)?.resume?.ensure()
             val prior = runCatching { log.readTrace(context.traceId) }.getOrDefault(JSONArray())
             val rows = (0 until prior.length()).map(prior::getJSONObject)
             val start = rows.firstOrNull { it.optString("eventType") == "trace.started" }

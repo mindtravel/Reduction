@@ -1144,6 +1144,7 @@ class ConversationHistoryTest {
             setRenderPage(conversation, "closed-page", visible = true)
             delivery
         }
+        val originSegments = File(diagnostics, "v2/traces/render-origin").list().orEmpty().toSet()
         // Reopen both the business reader and the recorder without replaying the delivery.
         com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(diagnostics).use { log ->
             val repository = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
@@ -1166,6 +1167,9 @@ class ConversationHistoryTest {
             assertFalse("A result removed by clear must no longer accept a render receipt",
                 reopened.acknowledgeChatRender(receipt.toString()))
             assertEquals(1, renderedObservations(log, receipt.getString("originMessageId")).size)
+            assertEquals("Re-display after restart must not append to the finished trace",
+                originSegments, File(diagnostics, "v2/traces/render-origin").list().orEmpty().toSet())
+            assertEquals(listOf(log.startupTraceId), log.observingTraces("render-origin"))
         }
     }
 
@@ -1192,9 +1196,12 @@ class ConversationHistoryTest {
             .put("subscribed", subscribed).toString()))
     }
 
+    /** Render facts of the live turn sit in its trace; later re-display is linked from a startup trace. */
     private fun renderedObservations(log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog, origin: String): List<JSONObject> {
-        val trace = log.readTrace(origin)
-        return (0 until trace.length()).map(trace::getJSONObject).filter { it.getString("eventType") == "conversation.rendered" }
+        val report = log.readTraceReport(origin)
+        val rows = listOf(report.getJSONArray("events"), report.getJSONArray("observations"))
+            .flatMap { rows -> (0 until rows.length()).map(rows::getJSONObject) }
+        return rows.filter { it.getString("eventType") == "conversation.rendered" }
             .map { JSONObject(log.readEvidence(it.getJSONObject("dataRef")).toString(Charsets.UTF_8)) }
     }
 

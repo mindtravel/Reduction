@@ -62,6 +62,9 @@ class DiagnosticLog private constructor(
     private val lock = locks.computeIfAbsent(directory.absoluteFile.normalize().path) { Any() }
     private val redactor = DiagnosticRedactor()
     private val processId = UUID.randomUUID().toString()
+    /** Restart, recovery and re-display observations of this process; earlier traces stay closed. */
+    val startupTraceId = STARTUP_PREFIX + processId
+    private var startupSpanId: String? = null
     private val startedNs = System.nanoTime()
     private val incomplete = linkedSetOf<String>()
     private val warnings = linkedMapOf<String, JSONObject>()
@@ -162,6 +165,31 @@ class DiagnosticLog private constructor(
                 links: JSONArray = JSONArray(), spanId: String = UUID.randomUUID().toString()): DiagnosticContext {
         requireId(traceId); requireId(spanId); require(component.isNotBlank()); parentSpanId?.let(::requireId)
         return DiagnosticContext(this, traceId, spanId, parentSpanId, component, JSONObject(businessRefs.toString()), JSONArray(links.toString()))
+    }
+
+    /** True only when this process already appended to the trace, so the trace is still being lived. */
+    fun appendedByThisProcess(traceId: String): Boolean = synchronized(lock) { segments.containsKey(traceId) }
+
+    /**
+     * A context in this startup's own trace that links to [subjectTraceId]. Facts observed after the
+     * subject finished (recovery checks, re-display) are written here, never appended to the subject.
+     */
+    fun observationContext(subjectTraceId: String, component: String, businessRefs: JSONObject = JSONObject(),
+                           spanId: String = UUID.randomUUID().toString()): DiagnosticContext = synchronized(lock) {
+        requireId(subjectTraceId)
+        val links = JSONArray().put(JSONObject().put("relation", OBSERVES).put("traceId", subjectTraceId))
+        context(startupTraceId, component, businessRefs, startupRoot(), links, spanId)
+    }
+
+    private fun startupRoot(): String? {
+        startupSpanId?.let { return it }
+        if (!initialized || closed) return null
+        val span = "startup-root"
+        val started = context(startupTraceId, "diagnostics.startup", spanId = span).event("trace.started",
+            JSONObject().put("profile", "system").put("profileVersion", DiagnosticContract.VERSION)
+                .put("conditions", JSONObject().put("uiSubscribed", false).put("remoteExpected", false)))
+        if (started != null) startupSpanId = span
+        return startupSpanId
     }
 
     private data class PreparedFact(val prepared: JSONObject, val clean: JSONObject)
@@ -287,9 +315,13 @@ class DiagnosticLog private constructor(
         }
     }
 
-    fun readTrace(traceId: String): JSONArray = readTraceReport(traceId).getJSONArray("events")
+    fun readTrace(traceId: String): JSONArray = readTraceReport(traceId, VERSION, false).getJSONArray("events")
     fun readLegacyTraceReport(traceId: String): JSONObject = readTraceReport(traceId, LEGACY_VERSION)
-    fun readTraceReport(traceId: String, schemaVersion: Int = VERSION): JSONObject {
+    /**
+     * One trace's own events, plus observations that later startups recorded about it in their own
+     * traces (linked with relation "observes"), so a reader gets the whole history of one operation.
+     */
+    fun readTraceReport(traceId: String, schemaVersion: Int = VERSION, includeObservations: Boolean = true): JSONObject {
         requireId(traceId); requireVersion(schemaVersion)
         val events = JSONArray(); val issues = JSONArray(); val seen = mutableMapOf<String, String>()
         if (schemaVersion==LEGACY_VERSION) {
@@ -320,9 +352,36 @@ class DiagnosticLog private constructor(
                 for (index in 0 until failures.length()) issues.put(JSONObject(failures.getJSONObject(index).toString()).put("eventId", identity).put("segment", file.name))
             }
         }
-        return JSONObject().put("schemaVersion", schemaVersion).put("traceId", traceId).put("events", events).put("issues", issues)
+        val report = JSONObject().put("schemaVersion", schemaVersion).put("traceId", traceId).put("events", events).put("issues", issues)
             .put("legacy", schemaVersion == LEGACY_VERSION).put("storageComplete", issues.length() == 0)
             .put("complete", false).put("status", if (schemaVersion == LEGACY_VERSION) "legacy_unverified" else "unverified")
+        if (schemaVersion == VERSION && includeObservations) readObservations(traceId, report)
+        return report
+    }
+
+    private fun readObservations(traceId: String, report: JSONObject) {
+        val observers = JSONArray(); val rows = mutableListOf<JSONObject>(); val issues = JSONArray()
+        val sources = synchronized(lock) {
+            runCatching { observingTraces(traceId) }.getOrElse {
+                issues.put(JSONObject().put("code", "observation_index_unavailable").put("detail", redactor.text(it.message.orEmpty())))
+                emptyList()
+            }.map { it to traceFiles(it, VERSION).map { file -> file to file.length() } }
+        }
+        for ((observer, files) in sources) {
+            observers.put(observer)
+            val seen = hashSetOf<String>()
+            for ((file, length) in files) scan(file, length, observer, VERSION, issues) { row ->
+                if (observes(row, traceId) && seen.add(row.getString("eventId"))) {
+                    rows += row
+                    val failures = inspectEvidence(row.getJSONObject("dataRef")).getJSONArray("issues")
+                    for (index in 0 until failures.length()) issues.put(JSONObject(failures.getJSONObject(index).toString())
+                        .put("eventId", row.getString("eventId")).put("traceId", observer))
+                }
+            }
+        }
+        report.put("observedBy", observers)
+            .put("observations", JSONArray(rows.sortedBy { it.optString("observedAtUtc") }))
+            .put("observationIssues", issues)
     }
 
     fun readEvidence(reference: JSONObject): ByteArray = ByteArrayOutputStream().also { copyEvidence(reference, it) }.toByteArray()
@@ -424,6 +483,18 @@ class DiagnosticLog private constructor(
             } finally { ioStats.findTracesNanos += System.nanoTime() - started }
         }
     }
+    /** Traces whose events link to [traceId] with relation "observes"; verified against the source records. */
+    fun observingTraces(traceId: String): List<String> = synchronized(lock) {
+        requireId(traceId)
+        refreshReferenceIndex()
+        val candidates = referenceIndex.optJSONArray(observerKey(traceId)) ?: return@synchronized emptyList()
+        (0 until candidates.length()).map(candidates::getString).distinct().filter { observer ->
+            var matched = false
+            for (file in traceFiles(observer, VERSION)) scan(file, file.length(), observer, VERSION, JSONArray()) { if (observes(it, traceId)) matched = true }
+            matched
+        }.sorted()
+    }
+    private fun observerKey(traceId: String) = digest(("links.$OBSERVES\u0000$traceId").toByteArray(Charsets.UTF_8))
     private fun loadReferenceIndex() {
         val file=File(storageDirectory,"index/references.json")
         val stamp=if(file.isFile) Files.getLastModifiedTime(file.toPath()).toString()+":"+file.length() else ""
@@ -459,6 +530,14 @@ class DiagnosticLog private constructor(
                 val traces=referenceIndex.optJSONArray(key) ?: JSONArray().also { referenceIndex.put(key,it) }
                 if((0 until traces.length()).none { traces.getString(it)==row.getString("traceId") }) traces.put(row.getString("traceId"))
             }
+        }
+        val links=row.optJSONArray("links") ?: JSONArray()
+        for(index in 0 until links.length()) {
+            val link=links.optJSONObject(index) ?: continue
+            val subject=link.optString("traceId")
+            if(link.optString("relation")!=OBSERVES || !subject.matches(ID) || subject==row.getString("traceId")) continue
+            val traces=referenceIndex.optJSONArray(observerKey(subject)) ?: JSONArray().also { referenceIndex.put(observerKey(subject),it) }
+            if((0 until traces.length()).none { traces.getString(it)==row.getString("traceId") }) traces.put(row.getString("traceId"))
         }
     }
     private fun refreshReferenceIndex(): Boolean {
@@ -533,6 +612,8 @@ class DiagnosticLog private constructor(
     }
     override fun close() = synchronized(lock) {
         if (!closed) {
+            startupSpanId?.let { span -> context(startupTraceId, "diagnostics.startup", spanId = span)
+                .event("trace.finished", JSONObject().put("result", "closed"), "ok") }
             if (referenceIndexDirty) { saveReferenceIndex(); referenceIndexDirty = false }
             if (initialized) try { atomic(File(storageDirectory, "recorders/$processId.closed.json"),
                 JSONObject().put("closedAtUtc", now()).put("processInstanceId", processId).toString().toByteArray()) }
@@ -546,6 +627,8 @@ class DiagnosticLog private constructor(
         for (file in folder.listFiles().orEmpty().filter { it.extension == "json" && !it.name.endsWith(".closed.json") }) {
             val previous = file.nameWithoutExtension
             if (previous == processId || !previous.matches(ID) || File(folder, "$previous.closed.json").exists()) continue
+            // A recorder whose interruption was fully observed once is not rescanned on every start.
+            if (File(folder, "$previous.recovered").exists()) continue
             val ownerFile = File(folder, "$previous.lock")
             if (!ownerFile.isFile) continue
             val inactive = try { FileChannel.open(ownerFile.toPath(), StandardOpenOption.WRITE).use { channel ->
@@ -553,7 +636,10 @@ class DiagnosticLog private constructor(
                 if (acquired == null) false else { acquired.release(); true }
             } } catch (_: IOException) { false }
             if (!inactive) continue
+            var transient = false
             for (traceId in traceIds()) {
+                // The startup trace only holds observations about other traces; its interruption is not news.
+                if (traceId.startsWith(STARTUP_PREFIX)) continue
                 val parts = synchronized(lock) {
                     if (closed) return
                     traceFiles(traceId, VERSION).map { it to it.length() }
@@ -576,6 +662,8 @@ class DiagnosticLog private constructor(
                     for (index in 0 until partIssues.length()) issues.put(partIssues.get(index))
                     if (part.name.contains(previous) && partIssues.length() > 0) sourceDamaged = true
                 }
+                // A segment locked by a live writer is unreadable for a moment; check it on a later start.
+                if (unavailable(issues)) { transient = true; continue }
                 if (finished && issues.length() == 0) continue
                 // A recovery observation is never evidence of another interruption. Skip a source
                 // recorder that only wrote recovery.observed in this trace and left readable segments.
@@ -588,15 +676,28 @@ class DiagnosticLog private constructor(
                 val id = recoveryEventId(traceId, "recorder:$previous", data)
                 synchronized(lock) {
                     if (closed) return
-                    context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed", data,
-                        "incomplete", eventId = id)
+                    observeRecovery(traceId, id, data)
                 }
+            }
+            synchronized(lock) {
+                if (closed) return
+                if (!transient) atomic(File(folder, "$previous.recovered"), JSONObject().put("schemaVersion", VERSION)
+                    .put("processInstanceId", previous).put("observedBy", processId).put("atUtc", now()).toString().toByteArray())
             }
         }
     }
+
+    /** Each distinct recovery conclusion is recorded once, in the startup trace that first observed it. */
+    private fun observeRecovery(subject: String, id: String, data: JSONObject) {
+        if (findEvent(subject, id) != null || observingTraces(subject).any { findEvent(it, id) != null }) return
+        observationContext(subject, "diagnostics.recovery", spanId = id).event("recovery.observed", data, "incomplete", eventId = id)
+    }
+    private fun unavailable(issues: JSONArray) =
+        (0 until issues.length()).any { issues.optJSONObject(it)?.optString("code") == "segment_unavailable" }
     private fun recoverDamagedSegments() {
         for (traceId in traceIds()) for (file in traceFiles(traceId, VERSION)) {
-            inspectSegment(traceId, file)
+            // A live writer's byte-range lock can make a segment briefly unreadable on Windows.
+            try { inspectSegment(traceId, file) } catch (_: IOException) {}
         }
     }
 
@@ -641,7 +742,7 @@ class DiagnosticLog private constructor(
             var previousProcess = "not_recorded"
             val length = synchronized(lock) { if (closed) return; file.length() }
             scan(file, length, traceId, VERSION, issues) { previousProcess = it.optString("processInstanceId", "not_recorded") }
-            if (issues.length() == 0) return
+            if (issues.length() == 0 || unavailable(issues)) return
             val hash = digest(file)
             val data = JSONObject().put("previousProcessInstanceId", previousProcess)
                 .put("recoveredFrom", JSONObject().put("segmentId", file.nameWithoutExtension).put("sha256", hash))
@@ -653,8 +754,7 @@ class DiagnosticLog private constructor(
                 if (closed) return
                 if (file.length() == length) {
                     markIncomplete(traceId)
-                    context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed", data,
-                        "incomplete", eventId = id)
+                    observeRecovery(traceId, id, data)
                     return
                 }
             }
@@ -783,6 +883,15 @@ class DiagnosticLog private constructor(
         private const val ACTIVE_TRACE_MILLIS = 15L * 60L * 1000L
         const val LEGACY_VERSION = 1
         private val ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,159}")
+        const val STARTUP_PREFIX = "startup-"
+        /** Link relation from a startup observation to the earlier trace it describes. */
+        const val OBSERVES = "observes"
+        private fun observes(row: JSONObject, traceId: String): Boolean {
+            val links = row.optJSONArray("links") ?: return false
+            return row.optString("traceId") != traceId && (0 until links.length()).any {
+                links.optJSONObject(it)?.let { link -> link.optString("relation") == OBSERVES && link.optString("traceId") == traceId } == true
+            }
+        }
         private val INDEX_FIELDS=setOf("conversationId","originMessageId","submissionId","captureId","ticket","executionCallId","requestId","transportRequestId","deliveryId")
         private val locks = ConcurrentHashMap<String, Any>()
         private var shutdownRegistered = false

@@ -20,6 +20,8 @@ class DiagnosticSegmentNamingTest {
         requireNotNull(log.context(TRACE,"fixture").event("trace.finished",
             JSONObject().put("result","ok").put("writer",writer).put("item",item),"ok"))
     private fun files(root: File) = File(root,"v2/traces/"+TRACE).listFiles()!!.filter { it.extension=="jsonl" }.sortedBy { it.name }
+    private fun startupSegment(root: File, event: JSONObject) =
+        File(root,"v2/traces/"+event.getString("traceId")+"/"+event.getString("segmentId")+".jsonl")
     private fun compact(file: File, event: JSONObject) {
         assertEquals(59,file.name.length)
         assertEquals(event.getString("segmentId")+".jsonl",file.name)
@@ -83,23 +85,25 @@ class DiagnosticSegmentNamingTest {
         lateinit var newer: File
         lateinit var newBytes: ByteArray
         log(root).use { recorder ->
-            append(recorder)
+            val appended=append(recorder)
             val report=recorder.readTraceReport(TRACE)
             assertFalse(report.getBoolean("storageComplete"))
             assertTrue(report.getJSONArray("issues").toString().contains("segment_tail_incomplete"))
             val events=report.getJSONArray("events")
-            assertEquals(3,events.length())
-            val recovery=(0 until events.length()).map(events::getJSONObject).single { it.getString("eventType")=="recovery.observed" }
+            assertEquals(2,events.length())
+            val observations=report.getJSONArray("observations")
+            val recovery=(0 until observations.length()).map(observations::getJSONObject).single { it.getString("eventType")=="recovery.observed" }
             val data=JSONObject(recorder.readEvidence(recovery.getJSONObject("dataRef")).toString(Charsets.UTF_8))
             assertEquals("segment_damaged",data.getString("reason"))
             assertEquals(old.nameWithoutExtension,data.getJSONObject("recoveredFrom").getString("segmentId"))
             newer=files(root).single { it!=old }
-            compact(newer,recovery)
+            compact(newer,appended)
+            compact(startupSegment(root,recovery),recovery)
             assertArrayEquals(damaged,old.readBytes())
             newBytes=newer.readBytes()
         }
         log(root).use { restarted ->
-            assertEquals(3,restarted.readTrace(TRACE).length())
+            assertEquals(2,restarted.readTrace(TRACE).length())
             assertEquals(2,files(root).size)
             assertArrayEquals(damaged,old.readBytes())
             assertArrayEquals(newBytes,newer.readBytes())
@@ -115,17 +119,20 @@ class DiagnosticSegmentNamingTest {
             .put("startedAtUtc","2026-11-28T12:46:53Z").toString())
         File(recorders,OWNER+".lock").writeBytes(byteArrayOf())
         log(root).use { recorder ->
-            val rows=recorder.readTrace(TRACE)
+            val rows=recorder.readTraceReport(TRACE).getJSONArray("observations")
             val recovery=(0 until rows.length()).map(rows::getJSONObject).single { it.getString("eventType")=="recovery.observed" }
             val data=JSONObject(recorder.readEvidence(recovery.getJSONObject("dataRef")).toString(Charsets.UTF_8))
             assertEquals(OWNER,data.getString("previousProcessInstanceId"))
             assertEquals("recorder_interrupted",data.getString("reason"))
             assertFalse(data.has("exitCode"))
-            compact(files(root).single { it!=old },recovery)
+            compact(startupSegment(root,recovery),recovery)
+            assertEquals(listOf(old),files(root))
             assertArrayEquals(original,old.readBytes())
         }
         log(root).use { restarted ->
-            assertEquals(2,restarted.readTrace(TRACE).length())
+            assertEquals(1,restarted.readTrace(TRACE).length())
+            assertEquals(1,restarted.readTraceReport(TRACE).getJSONArray("observations").length())
+            assertEquals(listOf(old),files(root))
             assertArrayEquals(original,old.readBytes())
         }
     }
