@@ -183,7 +183,7 @@ stateDiagram-v2
 
 PcNativeAuditTest 把真实 PcController 回调接到 UpdateController 和受控电脑来源，观察首次连接验证、三轮连接验证和前台检查的请求数。第一次进入已验证触发一次清单请求；后续续约只更新连接有效期，不重复请求。清单和安装包都只来自已核对主机指纹的配对连接，安装调用保持为零。
 
-原生 bridge 审查另外记录当前 Native PcInfo 的 relay 字段和导出方法，以及 PcBridge 状态读取的设置加载次数。受控 SQLite 占锁记录只证明该调用路径可以等待存储事务，不代表用户手机上的卡顿原因。
+原生 bridge 审查另外记录当前 Native PcInfo 的 relay 字段和导出方法，以及 Android 桥读取 PC 状态时的设置加载次数。受控 SQLite 占锁记录只证明该调用路径可以等待存储事务，不代表用户手机上的卡顿原因。
 
 ## 更新与电脑连接共用入口
 

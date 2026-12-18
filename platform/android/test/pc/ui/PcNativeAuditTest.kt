@@ -16,7 +16,6 @@ import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.platform.android.ui.bridge.AndroidBridge
-import com.mindtravel.reduction.platform.android.ui.bridge.PcBridge
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -215,11 +214,11 @@ class PcNativeAuditTest {
         settings.importLegacy(cipher, AppSettings(pcHost = "fixture.invalid", pcUser = "reduction-sync"))
         val loadEntered = AtomicReference<CountDownLatch?>()
         PcFixture { loadEntered.get()?.countDown(); settings.load(cipher) }.use { pc ->
-            val bridge = PcBridge(pc.controller)
+            val bridge = pc.controller
             pc.loads.set(0)
             ledger.transactions.set(0)
             val began = System.nanoTime()
-            assertEquals("disconnected", JSONObject(bridge.status()).getString("state"))
+            assertEquals("disconnected", JSONObject(bridge.statusJson()).getString("state"))
             val statusNanos = System.nanoTime() - began
             val statusLoads = pc.loads.get()
             val statusTransactions = ledger.transactions.get()
@@ -254,7 +253,7 @@ class PcNativeAuditTest {
                 val start = System.nanoTime()
                 val read = workers.submit<String> {
                     readerThread.set(Thread.currentThread())
-                    bridge.status()
+                    bridge.statusJson()
                 }
                 assertTrue(entered.await(2, TimeUnit.SECONDS))
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
