@@ -100,6 +100,10 @@ class ChatController(
         return pairedApi(settings, PairedApiModel(role, selected.plugin, resolution.model, capabilities))
     }
 
+    /** Whether the assistant's engine already holds this saved message; null when it cannot tell. */
+    internal fun holds(settings: AppSettings, origin: DispatchOrigin): Boolean? =
+        runCatching { selectedEngine(settings, PairedModelRole.ASSISTANT)?.holds(origin) }.getOrNull()
+
     internal fun configurationError(settings: AppSettings, text: String, assistantOnly: Boolean = false): String? {
         if (selectedEngine(settings, PairedModelRole.ASSISTANT) != null) return null
         return "请先配置助手的对话模型"
@@ -110,7 +114,7 @@ class ChatController(
     private val waiting = linkedSetOf<Reply>()
     private var tail: Job? = null
 
-    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin, (Boolean) -> Unit, () -> Unit) -> Boolean, onJoined: () -> Unit = {}, run: suspend CoroutineScope.() -> Unit) {
+    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin, (String?) -> Unit, () -> Unit) -> Boolean, onJoined: () -> Unit = {}, run: suspend CoroutineScope.() -> Unit) {
         val job = synchronized(lock) {
             val previous = tail
             val ahead = (waiting.lastOrNull() ?: current)?.origin
@@ -119,9 +123,11 @@ class ChatController(
                 var accepted = false
                 // How the host settled a follow-up it accepted into the running turn.
                 val settled = CompletableDeferred<JoinOutcome>()
+                var answeredBy = ""
                 if (previous != null && ahead != null && reply.authorized()) {
-                    val notJoined: (Boolean) -> Unit = { answered ->
-                        settled.complete(if (answered) JoinOutcome.ANSWERED else JoinOutcome.DROPPED); Unit
+                    val notJoined: (String?) -> Unit = { line ->
+                        if (line != null) answeredBy = line
+                        settled.complete(if (line != null) JoinOutcome.ANSWERED else JoinOutcome.DROPPED); Unit
                     }
                     val confirmJoined: () -> Unit = {
                         settled.complete(JoinOutcome.JOINED)
@@ -139,7 +145,8 @@ class ChatController(
                 // it as a turn of its own so it is answered or fails visibly, never left waiting.
                 when (if (accepted) settled.await() else JoinOutcome.DROPPED) {
                     JoinOutcome.JOINED -> { reply.record("chat.merged", ""); return@launch }
-                    JoinOutcome.ANSWERED -> { reply.record("chat.completed", "answered_by_host_turn"); return@launch }
+                    // The detail names the standing reply line, so the trace links this message to its answer.
+                    JoinOutcome.ANSWERED -> { reply.record("chat.completed", "answered_by:$answeredBy"); return@launch }
                     JoinOutcome.DROPPED -> Unit
                 }
                 synchronized(lock) {

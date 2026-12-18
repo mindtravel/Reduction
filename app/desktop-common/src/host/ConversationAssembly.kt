@@ -27,6 +27,9 @@ import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import org.json.JSONObject
 import java.io.File
 
@@ -48,7 +51,7 @@ class ConversationAssembly(
     emitter: EventSink,
     speech: SpeechController,
     say: (Cue) -> Unit,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     today: () -> String,
     private val services: (conversation: () -> Conversation, history: () -> HistoryRepository) -> DesktopHarnessServices,
     private val cardsThroughWorkspace: Boolean = false,
@@ -83,6 +86,11 @@ class ConversationAssembly(
         val plugin = pluginHost.create(PluginKind.HARNESS, harnessId, context) as DesktopHarnessPlugin
         val opened = plugin.create(context)
         current = opened
+        // Messages the last process saved but never answered; the engine waits for its runtime, so off this thread.
+        scope.launch(Dispatchers.IO) {
+            runCatching { conversation.recoverUnanswered() }
+                .onFailure { Logs.add("Unanswered message recovery failed: " + it.javaClass.simpleName) }
+        }
         return opened
     }
 
@@ -98,8 +106,9 @@ class ConversationAssembly(
         settingsRepository = settings,
         chatEngine = object : ChatEngine {
             override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String,
-                                images: List<ChatImage>, onNotJoined: (Boolean) -> Unit, onJoined: () -> Unit): Boolean =
+                                images: List<ChatImage>, onNotJoined: (String?) -> Unit, onJoined: () -> Unit): Boolean =
                 current?.conversation()?.queued(previous, origin, text, images, onNotJoined, onJoined) == true
+            override fun holds(origin: DispatchOrigin): Boolean? = current?.conversation()?.holds(origin)
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) =
                 (current?.conversation() ?: fallbackChat).run(request, tools, callbacks)
         },

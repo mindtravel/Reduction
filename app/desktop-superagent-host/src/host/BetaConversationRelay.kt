@@ -69,7 +69,7 @@ internal class BetaConversationRelay(
     private var reportReply: (String) -> CardLinks.Reply = { CardLinks.Reply() }
     private val inputs = linkedSetOf<String>()
     /** A follow-up waiting on the master; carried once a turn ended with it still unread in the inbox. */
-    private class Join(val joined: () -> Unit, val notJoined: (Boolean) -> Unit) {
+    private class Join(val joined: () -> Unit, val notJoined: (String?) -> Unit) {
         var carried = false
     }
     private val joins = LinkedHashMap<String, Join>()
@@ -115,7 +115,11 @@ internal class BetaConversationRelay(
                 clearCards()
                 emptySet<String>() to CardLinks.Reply()
             } else takeReply()
-            finishJoins(taken.first)
+            // A carried follow-up answered by an output no chat turn claims is answered by that standing line.
+            finishJoins(taken.first) {
+                if (turn != null) "" else lastAssistantDelivery(sessionId)
+                    ?.let { runCatching { conversation().standingReplyLineId(it) }.getOrNull() }.orEmpty()
+            }
             // The host's sentence stands in for the master's words in the same reply shape, so a
             // live turn accepts it exactly as a standing reply does.
             val content = cause?.let { JSONObject().put("summary", it).put("spoken", it).toString() } ?: text
@@ -161,7 +165,7 @@ internal class BetaConversationRelay(
     }
 
     /** Registers the follow-up that may be answered by the running master turn. */
-    fun awaitJoin(deliveryId: String, onJoined: () -> Unit, onNotJoined: (Boolean) -> Unit = {}) {
+    fun awaitJoin(deliveryId: String, onJoined: () -> Unit, onNotJoined: (String?) -> Unit = {}) {
         synchronized(lock) { joins[deliveryId] = Join(onJoined, onNotJoined) }
     }
 
@@ -173,11 +177,12 @@ internal class BetaConversationRelay(
      * A join is confirmed only by the message id this answer actually read. A carried follow-up
      * read now was answered by a later turn of its own, which is not a merge.
      */
-    private fun finishJoins(read: Set<String>) {
+    private fun finishJoins(read: Set<String>, answerLine: () -> String) {
         val answered = synchronized(lock) {
             joins.filterKeys { it in read }.also { joins.keys.removeAll(it.keys) }.values.toList()
         }
-        for (join in answered) runCatching { if (join.carried) join.notJoined(true) else join.joined() }
+        val line by lazy(answerLine)
+        for (join in answered) runCatching { if (join.carried) join.notJoined(line) else join.joined() }
         carryOrDrop()
     }
 
@@ -195,13 +200,13 @@ internal class BetaConversationRelay(
             joins.forEach { (id, join) -> if (id in waiting) join.carried = true }
             joins.filterKeys { it !in waiting }.also { joins.keys.removeAll(it.keys) }.values.toList()
         }
-        for (join in missed) runCatching { join.notJoined(false) }
+        for (join in missed) runCatching { join.notJoined(null) }
     }
 
     /** The master failed, was cancelled or lost its runtime: no waiting follow-up will be read. */
     private fun dropJoins() {
         val missed = synchronized(lock) { joins.values.toList().also { joins.clear() } }
-        for (join in missed) runCatching { join.notJoined(false) }
+        for (join in missed) runCatching { join.notJoined(null) }
     }
 
     private fun clearCards() = synchronized(lock) { changedCards.clear(); inputs.clear() }
@@ -338,16 +343,19 @@ internal class BetaConversationRelay(
         val reply = StructuredReply.parse(text)
         val summary = reply?.summary ?: text.trim()
         if (summary.isEmpty()) return
-        val deliveryId = synchronized(lock) { inbox }
-            ?.messages(sessionId, SessionBox.history)
-            ?.lastOrNull { it.message().optString("role") == "assistant" }
-            ?.id ?: return
+        val deliveryId = lastAssistantDelivery(sessionId) ?: return
         synchronized(lock) {
             pending.putIfAbsent(deliveryId, Standing(deliveryId, summary, reply?.spoken ?: summary,
                 reply?.fullReply, System.currentTimeMillis(), facts.cards, facts.undos))
         }
         schedule()
     }
+
+    /** The master's last answer in its history: the delivery id its standing line is written under. */
+    private fun lastAssistantDelivery(sessionId: String): String? = synchronized(lock) { inbox }
+        ?.messages(sessionId, SessionBox.history)
+        ?.lastOrNull { it.message().optString("role") == "assistant" }
+        ?.id
 
     private fun schedule() {
         if (closed.get() || scheduler.isShutdown) return

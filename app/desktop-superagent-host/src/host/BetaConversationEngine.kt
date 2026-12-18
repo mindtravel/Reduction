@@ -64,7 +64,7 @@ internal class BetaConversationEngine(
     private val open: () -> BetaConversationRuntime,
 ) : ChatEngine {
     override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String,
-                        images: List<ChatImage>, onNotJoined: (Boolean) -> Unit, onJoined: () -> Unit): Boolean {
+                        images: List<ChatImage>, onNotJoined: (String?) -> Unit, onJoined: () -> Unit): Boolean {
         if (relay == null || origin.libraryId != previous.libraryId ||
             origin.conversationId != previous.conversationId) return false
         val runtime = try { open() } catch (failure: Throwable) {
@@ -105,6 +105,15 @@ internal class BetaConversationEngine(
                 true
             }
         }
+    }
+
+    override fun holds(origin: DispatchOrigin): Boolean? {
+        val runtime = try { open() } catch (_: Throwable) { return null }
+        if (runtime.problem != null || !runtime.sessions.exists(runtime.masterId)) return null
+        return try {
+            runtime.sessions.holds(runtime.masterId, deliveryRequestId(origin, ""))
+                .toCompletableFuture().get(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) { null }
     }
 
     private fun deliveryRequestId(origin: DispatchOrigin?, fallback: String): String =

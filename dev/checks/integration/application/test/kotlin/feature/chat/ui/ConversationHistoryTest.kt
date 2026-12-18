@@ -1491,7 +1491,7 @@ class ConversationHistoryTest {
             override fun queued(previous: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin,
                                 origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin, text: String,
                                 images: List<com.mindtravel.reduction.runtime.api.model.ChatImage>,
-                                onNotJoined: (Boolean) -> Unit, onJoined: () -> Unit): Boolean {
+                                onNotJoined: (String?) -> Unit, onJoined: () -> Unit): Boolean {
                 if (text != "第二句") return false
                 onJoined()
                 return true
@@ -1525,6 +1525,79 @@ class ConversationHistoryTest {
         assertEquals(true, rows.single { it.getString("role") == "user" && it.getString("content") == "第二句" }.getBoolean("merged"))
         assertEquals(2, rows.count { it.getString("role") == "user" })
     }
+
+    @Test fun messagesQueuedInMemoryBeforeARestartAreRunAgainOrReportedOnce() {
+        val dir = temp.newFolder()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        // The first process: one turn hangs and the next message waits behind it in memory only.
+        val stuck = object : ChatEngine {
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                started.countDown()
+                release.await(30, TimeUnit.SECONDS)
+            }
+        }
+        val before = open(dir, engineOverride = stuck)
+        assertTrue(before.submit("第一句"))
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        assertTrue(before.submit("第二句"))
+        assertTrue(before.submit("第三句"))
+
+        // The restarted process: the host already holds the second message, so only the others run.
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val held = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val answering = object : ChatEngine {
+            override fun holds(origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin): Boolean? {
+                val text = rows(before).single { it.getString("id") == origin.messageId }.getString("content")
+                held += text
+                return text == "第二句"
+            }
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                val text = request.messages.last { it.role == Role.USER }.content.orEmpty()
+                asked += text
+                callbacks.onInitialInputAccepted()
+                callbacks.onCompleted(structuredReply("答复：$text"))
+            }
+        }
+        val after = open(dir, engineOverride = answering, history = HistoryRepository(testLibrary(dir), File(dir, "conversation.context")))
+        assertEquals(2, after.recoverUnanswered())
+        val deadline = System.currentTimeMillis() + 5_000
+        while (rows(after).count { it.getString("role") == "assistant" } < 2 && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertEquals(listOf("第一句", "第三句"), asked.toList())
+        assertEquals(listOf("第一句", "第二句", "第三句"), held.toList())
+        assertEquals("runs once per process", 0, after.recoverUnanswered())
+        assertTrue(rows(after).none { it.optString("content").contains("重启时没有处理") })
+        release.countDown()
+    }
+
+    @Test fun anOldUnansweredMessageIsMarkedFailedAndReportedInsteadOfRunAgain() {
+        val dir = temp.newFolder()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val stuck = object : ChatEngine {
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                started.countDown()
+                release.await(30, TimeUnit.SECONDS)
+            }
+        }
+        val before = open(dir, engineOverride = stuck)
+        assertTrue(before.submit("很久以前的一句"))
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        val never = object : ChatEngine {
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) = error("must not run again")
+        }
+        val after = open(dir, engineOverride = never, history = HistoryRepository(testLibrary(dir), File(dir, "conversation.context")))
+        assertEquals(0, after.recoverUnanswered(now = System.currentTimeMillis() + 7 * 60 * 60 * 1000L))
+        assertTrue(rows(after).last().getString("content").contains("重启时没有处理"))
+        val reopened = open(dir, engineOverride = never, history = HistoryRepository(testLibrary(dir), File(dir, "conversation.context")))
+        assertEquals("the failure is persisted, so it is reported once", 0,
+            reopened.recoverUnanswered(now = System.currentTimeMillis() + 8 * 60 * 60 * 1000L))
+        assertEquals(1, rows(reopened).count { it.optString("content").contains("重启时没有处理") })
+        release.countDown()
+    }
+
+    private fun rows(conversation: Conversation): List<JSONObject> =
+        JSONArray(conversation.historyJson()).let { array -> (0 until array.length()).map { array.getJSONObject(it) } }
 
     private fun structuredReply(text: String, summary: String = "摘要", spoken: String = summary) =
         JSONObject().put("summary", summary).put("spoken", spoken).put("full_reply", text).toString()
