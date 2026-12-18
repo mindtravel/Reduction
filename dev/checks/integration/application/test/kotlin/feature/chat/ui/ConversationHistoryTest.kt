@@ -1491,7 +1491,7 @@ class ConversationHistoryTest {
             override fun queued(previous: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin,
                                 origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin, text: String,
                                 images: List<com.mindtravel.reduction.runtime.api.model.ChatImage>,
-                                onJoined: () -> Unit): Boolean {
+                                onNotJoined: (Boolean) -> Unit, onJoined: () -> Unit): Boolean {
                 if (text != "第二句") return false
                 onJoined()
                 return true

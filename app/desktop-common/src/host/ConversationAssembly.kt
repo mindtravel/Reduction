@@ -98,8 +98,8 @@ class ConversationAssembly(
         settingsRepository = settings,
         chatEngine = object : ChatEngine {
             override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String,
-                                images: List<ChatImage>, onJoined: () -> Unit): Boolean =
-                current?.conversation()?.queued(previous, origin, text, images, onJoined) == true
+                                images: List<ChatImage>, onNotJoined: (Boolean) -> Unit, onJoined: () -> Unit): Boolean =
+                current?.conversation()?.queued(previous, origin, text, images, onNotJoined, onJoined) == true
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) =
                 (current?.conversation() ?: fallbackChat).run(request, tools, callbacks)
         },

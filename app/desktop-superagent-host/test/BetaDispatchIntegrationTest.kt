@@ -2412,6 +2412,44 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    @Test fun queuedSecondMessageIsAnsweredOnItsOwnWhenTheRunningTurnFailsBeforeReadingIt() {
+        fixture("queued-running-fails").use { h ->
+            val firstSeen = CompletableFuture<Unit>()
+            val release = CompletableFuture<Unit>()
+            h.gateway.masterTurn = master@{ request, onEvent ->
+                val prompt = promptOf(request) ?: return@master false
+                if (prompt.optString("kind") != "message") return@master false
+                when (prompt.optString("text")) {
+                    "第一句" -> {
+                        firstSeen.complete(Unit)
+                        release.get(15, TimeUnit.SECONDS)
+                        throw com.mindtravel.reduction.runtime.api.model.ModelFailure(
+                            com.mindtravel.reduction.runtime.api.model.ModelFailureKind.PROVIDER_FAILURE, "上游断开")
+                    }
+                    "第二句" -> { emitReply(onEvent, "第二句单独答。"); true }
+                    else -> false
+                }
+            }
+            h.submit("第一句")
+            firstSeen.get(15, TimeUnit.SECONDS)
+            h.submit("第二句")
+            val runtime = h.runtime()
+            h.await("second message reached the running turn inbox") {
+                runtime.inbox.messages(runtime.masterId, SessionBox.nextStep)
+                    .any { it.message().optString("content").contains("\"text\":\"第二句\"") }
+            }
+            release.complete(Unit)
+            // The failed turn never read the follow-up and left the master stopped: it must still be answered.
+            h.await("second message answered on its own", timeoutMs = 15_000) {
+                h.assistantRows().any { it.getString("content") == "第二句单独答。" }
+            }
+            h.await("chat idle", timeoutMs = 10_000) { !h.conversation.isBusy() }
+            val second = h.rows().single { it.getString("role") == "user" && it.getString("content") == "第二句" }
+            assertFalse(second.optBoolean("merged", false))
+            assertEquals(1, h.assistantRows().count { it.getString("content") == "第二句单独答。" })
+        }
+    }
+
     private fun sha256(bytes: ByteArray): String =
         java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 

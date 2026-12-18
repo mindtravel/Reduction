@@ -47,7 +47,7 @@ object DiagnosticContract {
         add("speech.skipped", fields("speechOwnerId" to Type.ID, "reason" to Type.ID))
         add("chat.queued", fields("text" to Type.TEXT, "shown" to Type.TEXT, "role" to Type.ID), conversation)
         add("chat.exception", fields("exception" to Type.ARRAY, "phase" to Type.ID), conversation)
-        for (name in listOf("chat.completed", "chat.failed", "chat.cancelled", "chat.yielded", "chat.awaiting_chief"))
+        for (name in listOf("chat.completed", "chat.merged", "chat.failed", "chat.cancelled", "chat.yielded", "chat.awaiting_chief"))
             add(name, fields("detail" to Type.TEXT), conversation)
         for (name in listOf("chat.tool.started", "chat.tool.succeeded", "chat.tool.failed")) add(name, fields("detail" to Type.TEXT), conversation)
         add("chat.speech.contract_failed", fields("detail" to Type.ID), conversation)
