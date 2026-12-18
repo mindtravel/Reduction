@@ -192,11 +192,14 @@ export const decodeDirectory = array(fields({ name: text, directory: flag }));
 const sourceFields = { folder: text, relative: text, name: text, language: text, size: count };
 const fileView = fields({ ...sourceFields, format: choice('text', 'markdown'), text, revision: optional(text) });
 const pdfView = fields({ ...sourceFields, format: choice('pdf') });
+const htmlView = fields({ ...sourceFields, format: choice('html'), ticket: text });
 const fileError = fields({ error: text });
 export function decodeSource(value) {
     const input = object(value, 'source');
     if ('error' in input)
         return fileError(input, 'source');
+    if (input.format === 'html')
+        return htmlView(input, 'source');
     return input.format === 'pdf' ? pdfView(input, 'source') : fileView(input, 'source');
 }
 export const decodeSourceSave = (value) => choice('saved', 'conflict', 'read-only', 'limit', 'failed')(value, 'sourceSave');

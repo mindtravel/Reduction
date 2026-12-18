@@ -200,6 +200,13 @@ internal class DesktopHttpRoutes(
             exchange.responseHeaders.set("Cache-Control", "no-store")
             return replyJson(exchange, 200, identity.toString())
         }
+        if (exchange.requestMethod == "GET" && path.startsWith(DesktopSourceHtml.ROUTE)) {
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            val file = runCatching {
+                cardSources.html(path.removePrefix(DesktopSourceHtml.ROUTE), settings.load())
+            }.getOrElse { return replyJson(exchange, 404, "{}") }
+            return DesktopSourceHtml.serve(exchange, file)
+        }
         if (exchange.requestMethod == "GET") return resources.serveFile(exchange, path)
         // Only this page may give orders: a request from any other site cannot carry this header.
         if (exchange.requestHeaders.getFirst("X-Reduction") != "1") return replyJson(exchange, 403, "{}")

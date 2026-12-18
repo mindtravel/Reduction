@@ -15,18 +15,25 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.security.SecureRandom
 
 class CardSources(private val config: File) : WorkspaceSourceMounts {
     enum class SaveResult(val wire: String) {
         SAVED("saved"), CONFLICT("conflict"), READ_ONLY("read-only"), LIMIT("limit"), FAILED("failed")
     }
 
-    private enum class Format(val wire: String) { MARKDOWN("markdown"), TEXT("text"), PDF("pdf") }
+    private enum class Format(val wire: String) { MARKDOWN("markdown"), TEXT("text"), PDF("pdf"), HTML("html") }
 
     private fun format(file: File) = when (file.extension.lowercase()) {
         "md", "markdown", "mdown", "mkd" -> Format.MARKDOWN
         "pdf" -> Format.PDF
+        "html", "htm" -> Format.HTML
         else -> Format.TEXT
+    }
+
+    // Tickets name pages opened in this run; only the most recent few stay valid.
+    private val htmlTickets = object : LinkedHashMap<String, Pair<String, String>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>) = size > 16
     }
 
     private fun mounts(): Map<String, String> = sources.readEntries(config)
@@ -89,6 +96,11 @@ class CardSources(private val config: File) : WorkspaceSourceMounts {
             require(file.length() <= MAX_PDF_BYTES) { "PDF 超过 ${MAX_PDF_BYTES / 1024 / 1024} MB，请在文件管理器中打开" }
             return view.put("size", file.length()).toString()
         }
+        if (format == Format.HTML) {
+            require(file.length() <= MAX_HTML_BYTES) { "网页超过 ${MAX_HTML_BYTES / 1024 / 1024} MB，请在文件管理器中打开" }
+            // A page can be tens of megabytes: the bridge carries a ticket, the bytes go over HTTP.
+            return view.put("size", file.length()).put("ticket", htmlTicket(folder, relative)).toString()
+        }
         val bytes = readBounded(file, MAX_SOURCE_BYTES)
         val content = decodeText(bytes)
         view.put("size", bytes.size).put("text", content)
@@ -103,6 +115,20 @@ class CardSources(private val config: File) : WorkspaceSourceMounts {
         val file = resolve(folder, relative, settings)
         require(file.isFile && format(file) == Format.PDF) { "无法打开此 PDF" }
         return readBounded(file, MAX_PDF_BYTES)
+    }
+
+    private fun htmlTicket(folder: String, relative: String): String = synchronized(htmlTickets) {
+        val ticket = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+        htmlTickets[ticket] = folder to relative
+        ticket
+    }
+
+    /** The page behind a ticket from [read]; the folder grant is checked again on every use. */
+    fun html(ticket: String, settings: WorkspaceDirectoryGrants): File {
+        val (folder, relative) = synchronized(htmlTickets) { htmlTickets[ticket] } ?: error("网页未打开")
+        val file = resolve(folder, relative, settings)
+        require(file.isFile && format(file) == Format.HTML && file.length() <= MAX_HTML_BYTES) { "无法打开此网页" }
+        return file
     }
 
     @Synchronized
@@ -177,6 +203,7 @@ class CardSources(private val config: File) : WorkspaceSourceMounts {
     private companion object {
         const val MAX_SOURCE_BYTES = 1_048_576
         const val MAX_PDF_BYTES = 32 * 1_048_576
+        const val MAX_HTML_BYTES = 128L * 1_048_576
 
         val sources = EntryFile<String>(
             name = "card-sources.json",

@@ -212,6 +212,24 @@ async function main(){
       await verifySourceDocuments(host, writable, readonly);
       return;
     }
+    if (process.argv.includes('--source-html')) {
+      const profile = path.join(temp, 'source-html');
+      const config = path.join(profile, 'config');
+      const pages = path.join(temp, 'source-html-pages');
+      // A real large page may be timed too; its folder is mounted read-only and never written.
+      const sample = process.env.REDUCTION_SOURCE_HTML_SAMPLE;
+      for (const directory of [config, pages]) await fs.mkdir(directory, {recursive:true});
+      await fs.writeFile(path.join(config, 'card-sources.json'),
+        JSON.stringify({Pages:pages, ...(sample ? {Sample:path.dirname(sample)} : {})}));
+      const host = await open(profile);
+      hosts.push(host);
+      const settings = JSON.parse(await host.call('loadSettings', []));
+      settings.agentDirectories = [pages, ...(sample ? [path.dirname(sample)] : [])].map(folder => ({path:folder,access:'read'}));
+      assert(await saveSettings(host.call.bind(host), settings));
+      const {verifySourceHtml} = await import('./source-html-ui.mjs');
+      await verifySourceHtml(host, profile, pages, sample ? path.basename(sample) : '');
+      return;
+    }
     if(process.argv.includes('--settings-ui')){
       const screenshot=process.env.REDUCTION_ROLE_MODEL_SCREENSHOT;
       assert(screenshot,'Set REDUCTION_ROLE_MODEL_SCREENSHOT to a PNG path for the browser captures');

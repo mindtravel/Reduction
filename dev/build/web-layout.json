@@ -352,6 +352,10 @@
       "source": "plugin/standard/cards/ui/source-editor.js"
     },
     {
+      "url": "js/features/cards/source-html-reader.js",
+      "source": "plugin/standard/cards/ui/source-html-reader.js"
+    },
+    {
       "url": "js/features/cards/source-markdown-reader.js",
       "source": "plugin/standard/cards/ui/source-markdown-reader.js"
     },
