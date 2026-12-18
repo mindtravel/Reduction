@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.runtime.model
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.api.model.ModelSession
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
@@ -44,16 +45,23 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
     fun validate(id: String, model: String, effort: String?) {
         require(id == provider) { "工作区已锁定本机模型" }; access.validate(model, effort)
     }
-    fun profile(id: String?, model: String?): RoleModelProfile {
-        val name = if (id == provider && model != null) model else access.defaultModel
-        return RoleModelProfile(provider, mapOf(provider to ModelApi(model = name)))
+    /** The selected model, and the reasoning effort chosen with it, kept in the profile so a change reopens the session. */
+    fun profile(id: String?, model: String?, effort: String? = null): RoleModelProfile {
+        val selected = id == provider && model != null
+        val name = if (selected) model!! else access.defaultModel
+        val options = if (selected && effort != null) ModelPluginOptions(provider, JSONObject().put(EFFORT, effort)) else ModelPluginOptions()
+        return RoleModelProfile(provider, mapOf(provider to ModelApi(model = name, pluginOptions = options)))
     }
-    fun open(model: String, directory: File? = null): ModelSession = access.open(model, capabilities(model), directory).let { session ->
+    /** The reasoning effort a [profile] of this program carries, if one was chosen. */
+    fun effort(profile: RoleModelProfile): String? =
+        if (profile.plugin != provider) null else profile.api()?.pluginOptions?.fieldsFor(provider)?.optString(EFFORT)?.ifBlank { null }
+    fun open(model: String, directory: File? = null, effort: String? = null): ModelSession =
+        wholeTask(access.open(model, capabilities(model), directory, effort))
+    private fun wholeTask(session: ModelSession): ModelSession =
         if (!access.keepsSessionAcrossTurns && !access.runsWholeTask) session else object : ModelSession by session {
             override val reusableAcrossTurns = access.keepsSessionAcrossTurns || session.reusableAcrossTurns
             override val runsWholeTask = access.runsWholeTask || session.runsWholeTask
         }
-    }
     fun capabilities(model: String): ModelCapabilities {
         if (!installed) return ModelCapabilities.unknown
         val declared = usable()?.data?.models?.get(model) ?: return ModelCapabilities.unknown
@@ -75,6 +83,7 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
                 }
         })
     }
+    private companion object { const val EFFORT = "reasoning_effort" }
     /** Waitable refresh: concurrent callers share one bounded discovery, with no time-based expiry. */
     fun refresh(executor: Executor, signal: CancelSignal): CompletableFuture<DiscoveredModels> {
         if (!installed) return CompletableFuture.completedFuture(DiscoveredModels())

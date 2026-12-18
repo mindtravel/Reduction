@@ -41,6 +41,9 @@ interface SubscriptionModelPlugin : Plugin {
     fun open(model: String, capabilities: ModelCapabilities): ModelSession
     /** A program that runs whole tasks needs the folder the ticket works in; others ignore it. */
     fun open(model: String, capabilities: ModelCapabilities, directory: File?): ModelSession = open(model, capabilities)
+    /** With the reasoning effort [validate] accepted for this model; a program that takes none ignores it. */
+    fun open(model: String, capabilities: ModelCapabilities, directory: File?, effort: String?): ModelSession =
+        open(model, capabilities, directory)
     fun localAgentArguments(task: String): List<String> = emptyList()
     fun localAgentReady(executable: File): Boolean = false
     /** The signed-in plan and its usage windows, read without spending inference; null when unknown. */

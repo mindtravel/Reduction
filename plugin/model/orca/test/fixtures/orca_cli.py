@@ -68,6 +68,12 @@ elif command == "agent installed":
     ok({"agents": cfg.get("agents", [])})
 elif command == "account list":
     ok(cfg.get("accounts", {}))
+elif command == "agent models":
+    agent = flag("--agent")
+    listed = cfg.get("models", {})
+    if agent not in listed:
+        fail("capability_unsupported", "Agent %s does not support --model at launch." % agent)
+    ok({"agent": agent, "origin": "probe", "models": listed[agent]})
 elif command == "repo list":
     ok({"repos": state["repos"]})
 elif command == "repo add":

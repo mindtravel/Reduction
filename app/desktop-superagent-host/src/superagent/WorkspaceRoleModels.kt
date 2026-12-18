@@ -57,7 +57,7 @@ class WorkspaceRoleModels(
 
     private fun resolve(role: SessionRole, override: RoleModel?): RoleModelProfile {
         localModels.selected(override?.provider)?.takeIf { usable(it, role) }?.let {
-            return it.profile(override?.provider,override?.model)
+            return it.profile(override?.provider,override?.model,override?.reasoningEffort)
         }
         val current = configuredRole(role)
         require(localModels.of(current.plugin) == null) { "本机订阅需要在工作区单独启用" }
@@ -193,7 +193,7 @@ class WorkspaceRoleModels(
             val context = diagnostic(info)
             val local = localModels.of(selected.plugin)
             val model = if (local != null) {
-                local.open(selected.model(), if (local.runsWholeTask) workDirectory(runtime, info) else null)
+                local.open(selected.model(), if (local.runsWholeTask) workDirectory(runtime, info) else null, local.effort(selected))
             } else {
                 check(!selected.missingApi()) { "Role model is not configured: " + ModelProfileResolver.resolve(selected).reason }
                 val api = selected.api()

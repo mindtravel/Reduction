@@ -1,6 +1,6 @@
 # 经 Orca 的编程助手当执行者
 
-你用什么编程助手都可以接到 Reduction：只要它能在 [Orca](https://github.com/stablyai/orca) 里运行并已登录，执行者的模型选择里就会出现「经 Orca 的 Codex」这样的选项，选中即用。设置里不多一个下拉框，也不多一个要填的字段；用哪个模型由 Orca 和助手自己决定。
+你用什么编程助手都可以接到 Reduction：只要它能在 [Orca](https://github.com/stablyai/orca) 里以对话方式运行，执行者的模型选择里就会出现「经 Orca 的 Codex」「经 Orca 的 DeepSeek Harness · DeepSeek-V4-Pro (DeepSeek Account)」这样的选项，选中即用。设置里不多一个下拉框，也不多一个要填的字段：只写助手名的选项让 Orca 和助手自己定模型，带模型的选项指定 Orca 列出的那个模型。
 
 插件在 `plugin/model/orca`，经 PluginHost 清单注册为 `SubscriptionModelPlugin`。通用层和宿主只看契约，不出现 Orca 标识；`verifyPluginBoundaries` 的 BM15 会拒绝这类引用（按单词匹配，`orchestratorCalls` 之类不算）。
 
@@ -10,6 +10,7 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 
 - `SubscriptionModelPlugin.runsWholeTask`：程序自己完成整轮工作，不调用宿主工具。这类选项只给执行者；助手（调度者）必须调用工具回复，看不到它，保存时也会被拒绝。图片摘要、上下文摘要这类宿主内部调用也不会发给它。
 - `open(model, capabilities, directory)`：打开会话时带上工单的文件夹。
+- `open(model, capabilities, directory, effort)`：再带上 `validate` 接受过的推理档位。默认实现丢掉档位、调用上一个方法，不收档位的插件不用改。宿主把角色设置里的 `reasoningEffort` 放进本机模型的配置（`LocalModelCatalog.profile`），档位一变就重开会话。
 - `ModelSession.runsWholeTask`：打开的会话带着同一个标记，宿主据此替执行者汇报（见下文「结果怎样交回」）。
 
 宿主原来只认一个订阅插件，现在用 `LocalModelCatalogs` 同时容纳多个，按提供方标识区分。
@@ -17,8 +18,23 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 ## 前提
 
 - Windows 上装了 Orca 桌面版，并在后台运行。插件每次调用前在标准安装位置（`%LOCALAPPDATA%\Programs\orca\resources\bin\orca.exe`）找命令行；可以用 `REDUCTION_ORCA_EXE` 指定别的位置（给 `orca.cmd` 时改用同目录的 `orca.exe`，避免 cmd.exe 二次解析参数）。
-- 在 Orca 里登录要用的助手。插件只读 `orca account list` 里「有没有登录」，不读账号名或邮箱，也不碰任何凭据文件。
+- 助手能登录模型服务。插件只读 `orca account list` 里「有没有登录」，不读账号名或邮箱，也不碰任何凭据文件：
+  - 列表里有这个助手、且 Orca 检查过它自己的登录（有 `systemDefault` 或 `systemDefaultNeedsSignIn`）：已登录（`hasAuth`、`activeAccountId`、`accounts` 有一个成立）才出现。Codex、Claude Code 属于这一类。
+  - 列表里没有这个助手，或只有 Orca 自己的可选账号（只有空的 `accounts` 和 `activeAccountId`）：视为助手自己管登录，直接出现。没登录时由对话失败报出来（见「故障表现」）。DeepSeek Harness、OpenCode 属于这一类。
+- DeepSeek Harness（`dsh`）：装好 Windows 版 DeepSeek Harness 即可，Orca 在它的安装目录里找命令行。模型和推理档位只在对话方式（chat）下生效，插件总是用对话方式启动。
+- OpenCode（`opencode`）：Orca 对话方式只认 Windows 上 `%USERPROFILE%\.opencode\bin` 里的 `opencode.exe`；WSL 里的 OpenCode 只能以终端方式启动，拿不到会话编号和状态，接不上。装法见官方脚本 `https://opencode.ai/install`：它只下载 npm 上的 `@opencode/cli-windows-x64`、放进上述目录并写一个 `opencode2.cmd`；在 Git Bash 里加 `--no-modify-path` 运行就不改任何 shell 配置。OpenCode 自带免费模型，不登录也能用；要用自己的模型服务，在 Windows 上运行 `opencode auth login` 登录。安装同时带来 `opencode2` 这个助手编号，它不接受 `--model`，只出现不带模型的选项。
 - Git 在 Windows 的 PATH 里。Orca 若在装 Git 之前就已启动，要重启 Orca 才能看到。
+
+## 模型和推理档位
+
+发现模型时，插件对每个可用的助手调用一次 `orca agent models --agent <id>`（在 Windows 上运行；从 WSL 的目录调用时 Orca 会拒绝列出，那时只给不带模型的选项），结果按 Orca 程序和助手缓存 10 分钟，所有工作区共用；列不出来（助手不支持、Orca 超时）的记 1 分钟，期间只给不带模型的选项，不反复去问。
+
+选项的编号就是保存在设置里的 `model`：
+
+- `dsh`：只有助手名，和旧版保存的值一样，启动时不传 `--model`，用 Orca 和助手的默认模型。已保存的设置不用迁移。
+- `dsh:<模型编号>`：冒号后面原样是 Orca 列出的模型编号（DeepSeek Harness 的编号形如 `["deepseek-account","deepseek-v4-pro"]`），启动时传 `--model <模型编号>`。标签是「经 Orca 的 助手名 · 模型名」，Orca 标为默认的模型后面加「（默认）」。
+
+推理档位用角色设置里的 `reasoningEffort`，保存时（`validate`）只接受 Orca 为这个模型列出的档位（DeepSeek Harness 是 off/low/high/max；Codex 是 low/medium/high/xhigh/max）；OpenCode 的免费模型多数不列档位（Orca 用过某个模型后可能补上），没列的设了就会被拒绝。选了档位时启动带 `--effort`；Orca 要求 `--effort` 必须和 `--model` 一起给，所以只写助手名又设了档位时，插件补上 Orca 标为默认的模型。设置页目前没有档位控件，档位要通过设置接口写入。
 
 ## 工作区落点：原地
 
@@ -27,6 +43,7 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 ## 运行
 
 1. 发出任务：首轮把工单消息（不含 Reduction 的系统提示和工具说明）交给助手；同一工单的后续消息用 `orca agent send` 发到同一个对话。
+   - 交接：新开的对话（切换了执行者，或之前的对话因失败、重启而关闭）首轮把工单里之前的助手回复也带上，标成 `[Earlier reply]`，开头一句提示助手先看工作区里已有的改动。只带最近 4 条、每条最多 1500 字，更早的只写一句省略了几条；空回复（只有工具调用的那种）不带。同一个对话的后续消息不再带，它自己有记录。
 2. 等结果：Reduction 在执行者自己的线程里每 2 秒 `orca agent read` 一次。助手的每条消息、每个工具步骤（开始、完成、失败）记为诊断事件 `model.delegate_progress`；启动、登记工作区、重试分别记 `model.delegate_started`、`model.delegate_workspace`、`model.delegate_retry`。
 3. 取结果：对话状态变为 `done` 时，本轮最后一条助手消息就是执行者这一轮的回复。状态是 `blocked`/`waiting` 时不算结果：这一轮以失败结束，原因写明「停下来等人处理」并附上助手最后说的话。
 4. 超时：沿用 Codex 插件的语义，连续 120 秒看不到任何变化才判失败；工具步骤仍在运行时不计入静默。
@@ -57,6 +74,8 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 | 没装 Orca | 选项不出现；Agent 设置无此项 |
 | Orca 没运行 | 选项不出现；已选中的执行者提示「Orca 没有运行。请打开 Orca 后再试」，工单不启动助手 |
 | 助手都没登录 | 选项不出现；原因「Orca 里没有已登录的编程助手」 |
+| 自己管登录的助手（DeepSeek Harness、OpenCode）没登录 | 选项照常出现；工单失败，附 Orca 或助手的错误说明 |
+| 保存了 Orca 没列出的档位或模型 | 保存被拒绝，提示可选的档位或请刷新后重选 |
 | 工作区只读 | 工单失败：「这个工单的工作区是只读的」 |
 | 助手做完 | 工单以完成结束，助手的最后一条回复作为结果交给调度者和用户 |
 | 助手 120 秒无进展 | 工单失败，提示到 Orca 里查看 |
@@ -65,8 +84,12 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 
 ## 验证
 
-`./gradlew :plugin:model:orca:test` 用假的命令行（`test/fixtures/orca_cli.py`）覆盖：列出已登录的助手、原地登记并启动、结果提取、工具步骤进度、结果未知时先核实再按操作编号重试、后续消息发到同一对话、取消、Orca 未运行、助手未登录、静默超时、等人处理与无回复时的失败、会话带 `runsWholeTask` 标记，以及 Windows 参数转义。测试不连接真实 Orca。
+`./gradlew :plugin:model:orca:test` 用假的命令行（`test/fixtures/orca_cli.py`）覆盖：列出可用的助手（有键已登录、有键未登录、没有键、只有 Orca 可选账号）、按模型列出选项和缓存、模型和档位的校验与启动参数、新对话首轮的交接与后续消息不重复、原地登记并启动、结果提取、工具步骤进度、结果未知时先核实再按操作编号重试、后续消息发到同一对话、取消、Orca 未运行、助手未登录、静默超时、等人处理与无回复时的失败、会话带 `runsWholeTask` 标记，以及 Windows 参数转义。测试不连接真实 Orca。
 
 结果交回由 `:dev:checks:integration:superagent-runtime:test`（`SuperAgentExecutorTest`、`SuperAgentNativeSessionsTest` 的 wholeTask 用例）和 `:app:desktop-superagent-host:test`（`BetaDispatchIntegrationTest` 的 wholeTask 用例：整单程序的回复结束工单并到达对话；失败按 `failed` 汇报并带原因、不会变成 `waiting`）覆盖。
 
-**未验证**：真实 Orca 上的整轮执行、取消时 `--now` 的实际效果、含引号和换行的长提示经 `orca.exe` 传递，以及 `folder` 类工作区的选择器格式。
+`:runtime:model:test` 的 `LocalModelCatalogEffortTest` 覆盖档位随配置传到 `open`，以及不收档位的插件照旧打开。
+
+真机核对（Orca 1.4.313）：DeepSeek Harness 和 Windows 版 OpenCode 2.6.4 的 `agent models` 字段（`models[].id/label/isDefault/efforts[].value`）与插件解析一致；两者都能 `--surface chat` 启动并完成一个小任务，`agent read` 的状态变为 `done`。
+
+**未验证**：真实 Orca 上经 Reduction 的整轮执行、取消时 `--now` 的实际效果、含引号和换行的长提示经 `orca.exe` 传递，以及 `folder` 类工作区的选择器格式。
