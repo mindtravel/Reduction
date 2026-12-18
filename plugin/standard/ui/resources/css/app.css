@@ -1181,6 +1181,7 @@
   .source-editor pre { max-height:18vh; overflow:auto; white-space:pre-wrap; }
   .source-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   .source-editor .source-actions { justify-content:flex-end; }
+  .source-html { background:#fff; }
   .source-pdf { height:100%; overflow:auto; text-align:center; }
   .source-pdf .source-actions { position:sticky; top:0; z-index:1; justify-content:center; padding:8px; background:var(--bg); }
   .source-pdf canvas { display:block; max-width:100%; height:auto; margin:0 auto; }

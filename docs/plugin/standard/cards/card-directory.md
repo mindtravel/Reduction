@@ -148,6 +148,7 @@ stateDiagram-v2
 - 展开的文件夹路径记在浏览器本地的 `reduction.openCardFolders`。只记展开的，所以新文件夹默认收起。
 - 早期版本记的是收起的名单，键为 `reduction_closed_folders`。新版本不再读写它，也不删除它；装回旧版本时，旧的折叠状态原样还在。
 - 挂载目录下的原件文件夹另有自己的展开记录 `reduction.openSourceDirectories`，行为与此相同，本次没有改动。
+- 原件文件夹里的 `.html`、`.htm` 是自由网页：点开后在卡片页的隔离框里运行，不变成卡片，也不进同步。见[自由网页原件](card-page-mode.md#自由网页原件)。
 - 键盘操作沿用树形目录的约定：→ 展开或进入，← 收起或回到上层，Enter 和空格等同点击。
 - 检查入口：`node dev/checks/plugin/standard/ui/card-directory-folding.mjs`。
 - 绑定文件夹行的检查入口：`node dev/checks/plugin/standard/ui/card-directory-workspaces.mjs`。
