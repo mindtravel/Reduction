@@ -41,7 +41,7 @@ class QuickBuildTest(unittest.TestCase):
         env = patch.dict(os.environ, {"REDUCTION_INTERNAL_BRANCH": "main"})
         env.start()
         self.addCleanup(env.stop)
-        self.calls = {"gradle": 0, "tasks": [], "materialize": 0, "windows": 0, "frontend": 0,
+        self.calls = {"gradle": 0, "tasks": [], "names": [], "materialize": 0, "windows": 0, "frontend": 0,
                       "windows_options": []}
 
     def git(self, *args):
@@ -56,8 +56,9 @@ class QuickBuildTest(unittest.TestCase):
         self.calls["materialize"] += 1
         return {}
 
-    def fake_gradle(self, snapshot, version, code, env, log_path, tasks, timing=None):
+    def fake_gradle(self, snapshot, version, code, env, log_path, tasks, timing=None, name="quick.gradle"):
         self.calls["gradle"] += 1
+        self.calls["names"].append(name)
         self.calls["tasks"].append(list(tasks))
         names = ("platform/android/build.gradle.kts", "dev/release/stages.json")
         manifest = "\n".join(builder.sha(snapshot / name) + "  " + name for name in names).encode()
@@ -139,6 +140,10 @@ class QuickBuildTest(unittest.TestCase):
         self.assertEqual(self.calls["tasks"][0], [qb.CROSS_DEVICE_TASK])
         self.assertNotIn(qb.CROSS_DEVICE_TASK, [task for tasks in self.calls["tasks"][1:] for task in tasks])
 
+    def test_beta_gradle_runs_are_timed_under_distinct_names(self):
+        self.build(channel="beta")
+        self.assertEqual(len(self.calls["names"]), len(set(self.calls["names"])))
+
     def test_internal_quick_candidate_does_not_run_the_cross_device_check(self):
         self.build()
         self.assertNotIn(qb.CROSS_DEVICE_TASK, [task for tasks in self.calls["tasks"] for task in tasks])
@@ -146,11 +151,11 @@ class QuickBuildTest(unittest.TestCase):
     def test_failed_cross_device_check_stops_the_beta_preview_and_names_its_lane(self):
         original = self.fake_gradle
 
-        def failing(snapshot, version, code, env, log_path, tasks, timing=None):
+        def failing(snapshot, version, code, env, log_path, tasks, timing=None, name="quick.gradle"):
             if qb.CROSS_DEVICE_TASK in tasks:
                 self.calls["tasks"].append(list(tasks))
                 raise subprocess.CalledProcessError(1, ["gradle"])
-            return original(snapshot, version, code, env, log_path, tasks, timing)
+            return original(snapshot, version, code, env, log_path, tasks, timing, name)
 
         self.fake_gradle = failing
         with self.assertRaises(qb.LaneFailure) as caught:

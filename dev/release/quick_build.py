@@ -146,7 +146,7 @@ def _lane_log(run_dir, name):
     return path
 
 
-def _quick_gradle(snapshot, version, code, env, log_path, tasks, timing=None):
+def _quick_gradle(snapshot, version, code, env, log_path, tasks, timing=None, name="quick.gradle"):
     command = shlex.split(os.environ.get("GRADLE", "")) or ["bash", str(snapshot / "gradlew")]
     command = [str(snapshot / "gradlew") if Path(arg).name == "gradlew" else arg for arg in command]
     args = ["--console=plain", f"-PappVersionName={version}", f"-PappVersionCode={code}",
@@ -157,7 +157,7 @@ def _quick_gradle(snapshot, version, code, env, log_path, tasks, timing=None):
             subprocess.run([*command, *args], cwd=snapshot, env=env, check=True,
                            stdout=log, stderr=subprocess.STDOUT)
     else:
-        timing.subprocess("quick.gradle", [*command, *args], parent="quick", cwd=snapshot, env=env,
+        timing.subprocess(name, [*command, *args], parent="quick", cwd=snapshot, env=env,
                           stdout_path=log_path, stderr_path=log_path)
 
 
@@ -423,7 +423,8 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                 cross_log = _lane_log(run_dir, "cross-device")
                 try:
                     with (timing.phase("quick.cross-device", parent="quick") if timing else _null()):
-                        _quick_gradle(snapshot, version, code, env, cross_log, [CROSS_DEVICE_TASK], timing)
+                        _quick_gradle(snapshot, version, code, env, cross_log, [CROSS_DEVICE_TASK], timing,
+                                      name="quick.cross-device.gradle")
                 except Exception as error:
                     raise LaneFailure("cross-device", cross_log, error) from error
 
