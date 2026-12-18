@@ -270,7 +270,7 @@ flowchart TD
 
 **确认时查什么？** 系统核对当前批次、权限、卡片保护、未保存的草稿和正文。库中正文仍与提案原文一致才写入修改。已经是建议结果时，登记确认即可。正文另有变化时，保留作者当前版本。要求重新拟定后，旧批次的建议失效。
 
-**同批有好几张卡呢？** 一次只确认一张，其余卡片仍可单独审阅。重复确认同一项会读取已有回执，重启后也能核对原确认结果。[桌面审批](../../tasks/ui/workspace/workspace-organization-review.js) · [审批与重放用例](../../../../dev/checks/platform/windows/card-organization-approval.cjs)
+**同批有好几张卡呢？** 一次只确认一张，其余卡片仍可单独审阅。重复确认同一项会读取已有回执，重启后也能核对原确认结果。[审批与重放用例](../../../../dev/checks/platform/windows/card-organization-approval.cjs)
 
 ## 11 · 从作者视图取得公开快照
 

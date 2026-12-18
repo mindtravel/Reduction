@@ -8,7 +8,7 @@
 
 行为基准是 [deepseek-ai/dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype/tree/8c32a9dc5d72c033816c6a8110b37f40cf94fba4)，固定提交 `8c32a9dc5d72c033816c6a8110b37f40cf94fba4`。这是公开研究原型。知乎文章访问返回 403，未作为已读证据。阅读顺序是上游 [领域](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/docs/001-domain.md)、[执行](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/docs/003-execution.md)、[架构](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/docs/007-architecture.md)，再读对应 core 方法。
 
-[原移植计划](../../../../../docs/plugin/harness/agent-company/superagent-kotlin-plan.md)保留了早期方案。以下差异按最终决定修正：
+早期移植方案与最终决定的差异如下：
 
 | 原计划条款 | 本次验收口径 |
 | --- | --- |
@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | 官方核心参考运行 | [reference-conformance.test.mjs](../../../../../tests/plugin/harness/superagent/core/reference-conformance.test.mjs)、[reference-lock.json](../../../../../tests/plugin/harness/superagent/core/reference-lock.json) | 真实运行外部固定源码，20 场景、160 步骤通过 |
 | Kotlin 重放合同 | [SuperAgentCoreReplayContract.kt](../../../../../plugin/harness/superagent/core/testFixtures/SuperAgentCoreReplayContract.kt)、[golden](../../../../../plugin/harness/superagent/core/testFixtures/resources/superagent/upstream-conformance.json) | 已接真实 Kotlin Engine，内存和 SQLite 两套仓储分别通过 20 场景、160 步骤 |
-| 当前 Assistant 边界 | [SuperAgentAssistantToolsTest.kt](../../../integration/superagent-runtime/test/SuperAgentAssistantToolsTest.kt) | 真实 AssistantTools、AssistantIngress、Engine 和 SQLite；模型不能伪造消息身份/actor，读卡授权有效且读卡不触发派工 |
+| 当前 Assistant 边界 | [SuperAgentAssistantIngressTest.kt](../../../integration/superagent-runtime/test/SuperAgentAssistantIngressTest.kt) | 真实 AssistantIngress、Engine 和 SQLite；模型不能伪造消息身份/actor，读卡授权有效且读卡不触发派工 |
 
 SA-B01 使用真实 AssistantTools 和 ToolRegistry，外部 provider 仅记录调用；不声称 Ticket 已写库。SA-B02–SA-B05 由 SuperAgent 工具测试覆盖，验证模型不能伪造消息身份或 actor，获准读卡返回正文且不触发派工，未获准读卡不返回正文。后续还须验证真实 Source 的身份、幂等、工作区隔离和回原对话，包括语音入口；这些不能代替集成测试。
 
@@ -135,7 +135,7 @@ node dev/checks/plugin/harness/superagent/verify-frozen-materials.mjs dev/checks
 
 ## 工作区管理入口
 
-[管理入口](../../../../../docs/plugin/harness/agent-company/superagent-management.md)与[固定上游对照](../../../../../docs/plugin/harness/agent-company/superagent-management-upstream-review.md)说明原型调用链、原回执与必要的本机授权差异。所属 JVM 测试 SuperAgentWorkspaceManagementTest 使用实际 SQLite、Engine、RuntimeServices 和 NativeSessions，测试属性 superagentManagementEvidence 指定输出目录；其中 exchanges-*.json 保存完整请求和响应，供界面回放。
+[管理入口](../../../../../docs/plugin/harness/agent-company/superagent-management.md)说明原型调用链、原回执与必要的本机授权差异。所属 JVM 测试 SuperAgentWorkspaceManagementTest 使用实际 SQLite、Engine、RuntimeServices 和 NativeSessions，测试属性 superagentManagementEvidence 指定输出目录；其中 exchanges-*.json 保存完整请求和响应，供界面回放。
 
 JVM 模块的 `check` 会运行 `verifyWorkspaceManagement`。也可以用已有的测试回执单独复核。
 

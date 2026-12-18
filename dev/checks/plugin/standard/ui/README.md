@@ -8,9 +8,9 @@
 
 ## 真实宿主交互回归
 
-日常改 UI 时，在仓库根目录运行 `npm ci --prefix dev/checks`，然后运行 `npm run test:ui --prefix dev/checks -- --quick`。完整模式使用 `npm run test:ui --prefix dev/checks`，还需要当前的 `:platform:windows:installDist`。快速和完整入口都包含独立的 preview 阶段，执行同一份主预览脚本，并输出每项检查的结果、日志和浏览器证据。[功能、设计与可访问性测试指南](../../../../../docs/dev/checks/ui-interaction-contracts.md)
+日常改 UI 时，在仓库根目录运行 `npm ci --prefix dev/checks`，然后运行 `npm run test:ui --prefix dev/checks -- --quick`。完整模式使用 `npm run test:ui --prefix dev/checks`，还需要当前的 `:platform:windows:installDist`。快速和完整入口都包含独立的 preview 阶段，执行同一份主预览脚本，并输出每项检查的结果、日志和浏览器证据。
 
-在仓库根目录构建 `:platform:windows:installDist`，然后运行 `npm ci --prefix dev/checks` 和 `npm run test:frontend --prefix dev/checks`。测试从独立个人库打开卡片，用鼠标和窄屏触摸操作移动、回收、恢复和刷新，再核对原卡 ID、原链接和正文。命令输出本次 JSON 报告和截图的目录。CI 和本机内部版共用这个入口。[操作与故障复现](../../../../../docs/dev/checks/ui-interaction-contracts.md)
+在仓库根目录构建 `:platform:windows:installDist`，然后运行 `npm ci --prefix dev/checks` 和 `npm run test:frontend --prefix dev/checks`。测试从独立个人库打开卡片，用鼠标和窄屏触摸操作移动、回收、恢复和刷新，再核对原卡 ID、原链接和正文。命令输出本次 JSON 报告和截图的目录。CI 和本机内部版共用这个入口。
 
 ## 运行
 
