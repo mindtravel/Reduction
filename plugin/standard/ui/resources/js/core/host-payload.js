@@ -50,10 +50,12 @@ const modelUrl = (value, path) => {
     }
     return address;
 };
-const modelApiFields = fields({ baseUrl: modelUrl, model: text, key: text, pluginOptions: optional(object) });
+const modelApiFields = fields({ baseUrl: modelUrl, model: text, key: text, pluginOptions: optional(object),
+    protocol: optional(text), headers: optional(object), sessionHeader: optional(text) });
+// An absent optional field stays absent, so an entry that uses none is passed on key for key.
 const modelApi = (value, path) => {
-    const { pluginOptions, ...api } = modelApiFields(value, path);
-    return pluginOptions === undefined ? api : { ...api, pluginOptions };
+    const { baseUrl, model, key, ...extra } = modelApiFields(value, path);
+    return { baseUrl, model, key, ...Object.fromEntries(Object.entries(extra).filter(([, field]) => field !== undefined)) };
 };
 function modelId(value, path) {
     const id = text(value, path);

@@ -804,6 +804,8 @@
   .plugin-status { margin-inline-start: 8px; color: var(--muted); font-size: .85em; overflow-wrap: anywhere; }
   .plugin-status:empty { display: none; }
   .settings-help { display: block; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  /* The detection line opens the manual override, so it keeps its disclosure marker. */
+  summary.settings-help { display: list-item; cursor: pointer; }
   .settings-models:not(:has(> .plugin-config[open] [data-model-api]:not(.hidden))) > .settings-help { display: none; }
   .settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; }
   #settingsSheet .app-info { margin: 4px 0 0; overflow-wrap: anywhere; }

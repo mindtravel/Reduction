@@ -344,6 +344,47 @@ try{
  }
  check('Shared uninstalled providers remain editable/selectable; provider switches preserve options without copying another role key');
 
+ // A custom entry asks the host which interface its address speaks; the user chooses nothing.
+ {
+  const initial=sharedSettingsFixture();
+  initial.roleModels.assistant.plugin='ext-other-device';
+  initial.roleModels.assistant['ext-other-device']={baseUrl:'https://synthetic.invalid/v1',model:'synthetic-original-model',key:'synthetic-original-key'};
+  const page=await setup(initial);await open(page);
+  await page.$eval('[data-model-role="assistant"]',el=>{el.open=true;});
+  const line=()=>page.$eval('[data-model-role="assistant"] [data-model-detected]',el=>el.textContent);
+  const advanced=()=>page.$eval('[data-model-role="assistant"] [data-model-advanced]',el=>[el.hidden,el.open]);
+  const saves=()=>page.evaluate(()=>window.sharedSettingsHost.saves.length);
+  assert.deepEqual(await advanced(),[false,false],'The manual override stays shut');
+  assert.equal(await page.$eval('#assistantModel',el=>el.list?.id),'assistantModelNames','The model name is free text with suggestions');
+  await page.evaluate(()=>{
+   const host=window.sharedSettingsHost;host.probes=[];host.probeReply={ok:false,protocol:'',label:'',message:'synthetic-failure。'};
+   window.Android.detectModelEndpoint=raw=>{host.probes.push(JSON.parse(raw));return Promise.resolve(JSON.stringify(host.probeReply));};
+  });
+  await configure(page,{saveReply:{version:1,ok:false,code:'invalid_settings',message:'fixed'}});
+  const before=await saves();
+  await page.click('#saveSettings');
+  assert.equal(await saves(),before+1,'An entry saved unchanged is not probed');
+  assert.equal(await page.evaluate(()=>window.sharedSettingsHost.probes.length),0);
+  await set(page,'assistantModel','synthetic-second-model');
+  assert.equal(await line(),'保存时自动识别接口类型');
+  await page.click('#saveSettings');
+  await page.waitForFunction(()=>window.sharedSettingsHost.probes.length===1&&document.getElementById('settingsSheet').dataset.modelState==='Editing');
+  assert.equal(await saves(),before+1,'A failed detection is shown before anything is saved');
+  assert((await line()).startsWith('synthetic-failure。'));
+  assert.deepEqual(await advanced(),[false,true],'A failed detection offers the manual override');
+  await configure(page,{probeReply:{ok:true,protocol:'messages',label:'Synthetic Messages',message:''}});
+  await set(page,'assistantModel','synthetic-third-model');
+  await page.click('#saveSettings');
+  await page.waitForFunction(count=>window.sharedSettingsHost.saves.length>count,{},before+1);
+  const saved=await page.evaluate(()=>window.sharedSettingsHost.saves.at(-1));
+  assert.equal(saved.settings.roleModels.assistant['ext-other-device'].protocol,'messages');
+  assert.equal(saved.settings.roleModels.assistant['ext-other-device'].model,'synthetic-third-model');
+  assert.equal(await line(),'已识别：Synthetic Messages');
+  assert.deepEqual(await page.evaluate(()=>window.sharedSettingsHost.probes.map(row=>[row.baseUrl,row.model,row.key])),
+   [['https://synthetic.invalid/v1','synthetic-second-model','synthetic-original-key'],['https://synthetic.invalid/v1','synthetic-third-model','synthetic-original-key']]);
+ }
+ check('A new or edited custom entry is probed by the host on save; failure is shown with the override, success is saved and named');
+
  // The same conflict UI dispatches the worker independently and keeps an assistant draft.
  {
   const initial=sharedSettingsFixture(),configuration=native.chooseCandidate.readResponse.candidates[0].configuration;

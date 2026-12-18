@@ -329,6 +329,16 @@ class Desktop(
         baseUrl = com.mindtravel.reduction.runtime.api.settings.ModelPlugins.defaultBase("deepseek"),
         log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
     private val modelPlugins get() = installedModelPlugins
+    // The page sends the draft entry; the answer names the adapter and never repeats the key.
+    private fun detectModelEndpoint(raw: String): String {
+        val draft = org.json.JSONObject(raw)
+        val headers = draft.optJSONObject("headers")?.let { map -> map.keys().asSequence().associateWith(map::getString) }.orEmpty()
+        val found = com.mindtravel.reduction.runtime.model.EndpointDetector(modelPlugins).detect(
+            com.mindtravel.reduction.runtime.model.EndpointTarget(draft.getString("baseUrl").trim().trimEnd('/'),
+                draft.optString("key"), draft.getString("model"), headers, draft.optString("sessionHeader")))
+        return org.json.JSONObject().put("ok", found.endpoint != null).put("protocol", found.endpoint?.protocol.orEmpty())
+            .put("label", found.label).put("message", found.message).toString()
+    }
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
         com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(
             ::audioBinding, voiceSettings::audioHandle, modelHttp)
@@ -958,6 +968,7 @@ class Desktop(
             startupNotice = { startupNotice },
             dataUsage = ::dataUsage,
             cleanupDataNow = ::cleanupDataNow,
+            detectModelEndpoint = ::detectModelEndpoint,
             openExportsFolder = ::openExportsFolder,
             settingsGuideBlocked = { blocked -> settingsGuideBlocked.set(blocked) }
         )

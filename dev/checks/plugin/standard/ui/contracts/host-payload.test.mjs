@@ -184,6 +184,18 @@ test('uninstalled model settings stay dormant and new configurable providers sta
   assert.deepEqual(decoded[role.plugin], role[role.plugin]);
   assert.deepEqual(decoded.deepseek, {baseUrl:'',model:'',key:''});
 });
+test('a custom entry keeps its detected interface and headers, and an entry without them is unchanged', () => {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  const role = settings.roleModels.assistant;
+  role.plugin = 'offline-provider';
+  role[role.plugin] = {baseUrl:'https://example.invalid/v1',model:'saved',key:'fixture-only',
+    protocol:'messages',headers:{'x-fixture':'1'},sessionHeader:'x-fixture-session'};
+  assert.deepEqual(decodeSettings(settings).roleModels.assistant[role.plugin], role[role.plugin]);
+  role[role.plugin] = {baseUrl:'https://example.invalid/v1',model:'saved',key:'fixture-only'};
+  assert.deepEqual(Object.keys(decodeSettings(settings).roleModels.assistant[role.plugin]), ['baseUrl','model','key']);
+  role[role.plugin].protocol = 1;
+  assert.throws(() => decodeSettings(settings));
+});
 test('three roles retain separate model configurations for the same provider and address', () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
   for (const [name, role] of Object.entries(settings.roleModels)) {

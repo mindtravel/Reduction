@@ -282,6 +282,92 @@ function parseHeaders(text) {
 }
 const headerText = headers => Object.entries(headers || {}).map(([name, value]) => name + ': ' + value).join('\n');
 
+// What the host last found for a role's custom entry, and whether the user set the interface by hand.
+const detection = {};
+const manualEndpoint = {};
+const endpointSignature = config => JSON.stringify([config?.baseUrl || '', config?.model || '', config?.key || '']);
+const canDetect = () => typeof window.Android?.detectModelEndpoint === 'function';
+
+// The one line a custom entry shows about its interface; opening it is the manual override.
+function detectedLine(panel) {
+  const role = panel.dataset.modelRole, draft = roleModels[role], config = draft[draft.plugin];
+  const found = detection[role];
+  const saved = openedSettings?.roleModels[role]?.[draft.plugin];
+  const current = '接口类型：' + (field(role + 'Protocol').selectedOptions[0]?.text || '');
+  panel.querySelector('[data-model-detected]').textContent =
+    found && found.signature === endpointSignature(config) ? found.text
+    : manualEndpoint[role] || !canDetect() || saved && endpointSignature(saved) === endpointSignature(config) ? current
+    : '保存时自动识别接口类型';
+}
+
+// Asks the host which interface each new or edited custom entry speaks. An entry that is saved
+// unchanged, or set by hand, is never probed. Returns whether any entry could not be recognised.
+function undetectedPanels() {
+  return rolePanels.filter(panel => {
+    const role = panel.dataset.modelRole, draft = roleModels[role], config = draft[draft.plugin];
+    if (!canDetect() || MODEL_PROFILES[draft.plugin] || taskModel(role) || manualEndpoint[role]) return false;
+    if (!config?.baseUrl || !config.model) return false;
+    const signature = endpointSignature(config), saved = openedSettings.roleModels[role]?.[draft.plugin];
+    // A failure is reported once; saving again keeps the entry as it is.
+    return !(saved && endpointSignature(saved) === signature) && detection[role]?.signature !== signature;
+  });
+}
+async function detectEndpoints(panels) {
+  const answers = new Map();
+  let failed = false;
+  for (const panel of panels) {
+    const role = panel.dataset.modelRole, draft = roleModels[role], config = draft[draft.plugin];
+    const signature = endpointSignature(config);
+    let answer = answers.get(signature);
+    if (!answer) {
+      try {
+        const raw = await callBridgeAsync('detectModelEndpoint', JSON.stringify({baseUrl: config.baseUrl, model: config.model,
+          key: config.key, headers: config.headers || {}, sessionHeader: config.sessionHeader || ''}));
+        answer = typeof raw === 'string' && raw ? JSON.parse(raw) : null;
+      } catch { answer = null; }
+      if (!answer) continue;
+      answers.set(signature, answer);
+    }
+    if (answer.ok) {
+      const protocol = field(role + 'Protocol');
+      let option = [...protocol.options].find(option => option.value === answer.protocol);
+      if (!option) protocol.append(option = new Option(answer.label, answer.protocol));
+      option.text = answer.label;
+      protocol.value = answer.protocol;
+      detection[role] = {signature, text: '已识别：' + answer.label};
+      captureRole(role);
+    } else {
+      failed = true;
+      detection[role] = {signature, text: answer.message + '可在此手动设置；再次保存会按当前设置保存。'};
+      panel.querySelector('[data-model-advanced]').open = true;
+    }
+    detectedLine(panel);
+  }
+  return failed;
+}
+
+// Model names are free text. The suggestions are the names already used with the same address.
+const MODEL_NAMES_KEY = 'reduction.modelNames';
+function usedModelNames() {
+  try { return JSON.parse(localStorage.getItem(MODEL_NAMES_KEY) || '{}') || {}; } catch { return {}; }
+}
+function rememberModelNames() {
+  const used = usedModelNames();
+  for (const profile of Object.values(roleModels)) for (const entry of Object.values(profile)) {
+    if (!entry?.baseUrl || !entry.model) continue;
+    used[entry.baseUrl] = [entry.model, ...(used[entry.baseUrl] || []).filter(name => name !== entry.model)].slice(0, 20);
+  }
+  try { localStorage.setItem(MODEL_NAMES_KEY, JSON.stringify(used)); } catch {}
+}
+function suggestModelNames(role) {
+  const base = field(role + 'Base').value.trim();
+  const names = new Set(base ? usedModelNames()[base] || [] : []);
+  for (const profile of Object.values(roleModels)) for (const entry of Object.values(profile)) {
+    if (base && entry?.baseUrl === base && entry.model) names.add(entry.model);
+  }
+  field(role + 'ModelNames').replaceChildren(...[...names].map(name => new Option(name, name)));
+}
+
 function captureRole(role) {
   const draft = roleModels[role];
   if (taskModel(role)||!draft[draft.plugin]) return;
@@ -373,15 +459,23 @@ function showRole(panel,keepFields=false) {
     protocol.value = saved;
     field(role + 'SessionHeader').value = config?.sessionHeader || '';
     field(role + 'Headers').value = headerText(config?.headers);
-    advanced.open = !advanced.hidden && !!(config?.protocol || config?.sessionHeader || config?.headers);
+    // Shut by default: the summary line is all a user needs to see.
+    advanced.open = false;
+    delete manualEndpoint[role];
   }
+  suggestModelNames(role);
+  detectedLine(panel);
   roleStatus(panel);
 }
 
 for (const panel of rolePanels) {
   const role = panel.dataset.modelRole;
-  panel.querySelector('[data-model-api]').addEventListener('input', () => {
+  panel.querySelector('[data-model-api]').addEventListener('input', event => {
+    // Touching the override means the user knows better than the probe.
+    if (event.target.closest('[data-model-advanced]')) { manualEndpoint[role] = true; delete detection[role]; }
     captureRole(role);
+    if (event.target.id === role + 'Base') suggestModelNames(role);
+    detectedLine(panel);
     roleStatus(panel);
   });
   field(roleSelectors[role]).addEventListener('change', event => {
@@ -851,8 +945,18 @@ export function saveSettingsForm() {
 }
 
 async function saveSharedSettings() {
-  const next=currentSettingsFromForm();if(!next)return;
   const turn=formEpoch,libraryId=openedSettings.settingsContext.libraryId;
+  for (const role of Object.keys(roleSelectors)) captureRole(role);
+  const pending=undetectedPanels();
+  if(pending.length){
+    markSettings('Saving','正在识别接口类型…');
+    const failed=await detectEndpoints(pending);
+    if(turn!==formEpoch)return;
+    markSettings('Editing',failed?'有接口未能自动识别，请看对应模型下的说明。':'');
+    if(failed)return;
+  }
+  const recognised=[...new Set(pending.map(panel=>detection[panel.dataset.modelRole]?.text).filter(Boolean))].join('；');
+  const next=currentSettingsFromForm();if(!next)return;
   markSettings('Saving','正在保存并读回设置…');unconfirmed=true;
   const result=persistSettings(next,openedSettings);
   if(turn!==formEpoch)return;
@@ -881,12 +985,13 @@ async function saveSharedSettings() {
       renderSharedStatus();return;
     }
   }
+  rememberModelNames();
   populateSettings(result.settings);ui.updateHint();
   callBridge('setWakeWordEnabled',result.settings.wakeWordEnabled);
   if(result.settings.headsetMicEnabled)callBridge('requestBluetoothPermission');
   ui.closeSheets();
   window.dispatchEvent(new Event('workspace-bindings-saved'));
-  ui.toast(taskEdited?'设置已保存，已确认本机模型。':'设置已保存到资料库，同步状态以对端确认为准。');
+  ui.toast((taskEdited?'设置已保存，已确认本机模型。':'设置已保存到资料库，同步状态以对端确认为准。')+(recognised?' '+recognised:''));
 }
 
 export function testTts() {
