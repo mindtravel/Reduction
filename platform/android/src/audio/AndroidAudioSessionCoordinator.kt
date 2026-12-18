@@ -125,9 +125,6 @@ class AndroidAudioSessionCoordinator(
         dispatch(Event.AcquireRejected(Resource.INPUT, requestId, generation, reason))
     }
 
-    fun inputPartial(requestId: String, generation: Long, handle: String) = synchronized(lock) {
-        dispatch(Event.PartialAcquire(Resource.INPUT, requestId, generation, handle))
-    }
 
     /** Once the real worker has exited, even a failed start is a finished attempt. */
     internal fun finishInput(requestId: String, generation: Long) = synchronized(lock) {
@@ -227,10 +224,6 @@ class AndroidAudioSessionCoordinator(
 
     fun rejected(resource: Resource, requestId: String, generation: Long, reason: Blocker? = null) = synchronized(lock) {
         dispatch(Event.AcquireRejected(resource, requestId, generation, reason))
-    }
-
-    fun partialAcquire(resource: Resource, requestId: String, generation: Long, handle: String) = synchronized(lock) {
-        dispatch(Event.PartialAcquire(resource, requestId, generation, handle))
     }
 
     fun staleStartCompleted(resource: Resource, requestId: String, generation: Long, handle: String) = synchronized(lock) {

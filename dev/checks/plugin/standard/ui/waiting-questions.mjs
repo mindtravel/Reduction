@@ -6,6 +6,7 @@ import path from 'node:path';
 import {openPreview, previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 import {installPreviewCardWrites} from '../../../support/browser/card-write-fixture.mjs';
+import {callCounts, capturePage, installDesktopShell, settleFrames, waitUntil} from '../../../support/browser/desktop-host-fixture.mjs';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
 const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/standard/cards/card-directory.md', import.meta.url),
@@ -42,7 +43,7 @@ const meetingTicket = {ticket_id: 'tc', title: '整理会议记录', state: 'per
   attention: {question: '会议记录按项目分还是按日期分？'}, worker: {running: false, exists: true}};
 
 // Host data only: the loaded application owns every row, control and interaction handler.
-function installHost({settings, cards, directory, activity, waiting, tickets, skin, longQuestion}) {
+function installHost({cards, directory, activity, waiting, tickets, longQuestion}) {
   const state = {directory, cards, activity, waiting, tickets, submissions: [], accept: true,
     calls: [], opened: [], longPages: {
       'ticket/t2/attention': {protocol: 'superagent-workspace-v1', text: longQuestion.slice(0, 20),
@@ -91,42 +92,9 @@ function installHost({settings, cards, directory, activity, waiting, tickets, sk
     pause() { paused = true; },
     resume() { paused = false; for (const resolve of gates.splice(0)) resolve(); },
   };
-  window.Android = {
-    loadSettings: () => JSON.stringify(settings),
-    loadAppearance: () => JSON.stringify({language: {value: 'zh'}, skin: {value: skin}}),
-    setAppearance: () => true,
-    loadHistory: () => '[]',
+  Object.assign(window.Android, {
     submitText: text => { state.submissions.push(text); return state.accept; },
-    installedModelProviders: () => '[]',
-    hasMicPermission: () => false,
-    pcState: () => 'connected',
-    pcConnectionStatus: () => JSON.stringify({state: 'connected', transport: 'ssh', sshConnected: true,
-      checkedAt: Date.now(), validForMs: 60000}),
-    voiceState: () => '{"state":"IDLE"}',
-    updateState: () => 'idle',
-    updateVersion: () => '',
-    agentActivity: () => activity,
-    agentActivityHistory: () => activity,
-    publicCardPrivacy: () => 'redact-private',
-    mikaPhoneSettings: () => '{"enabled":false,"configured":false,"baseUrl":""}',
-    copyText: () => {},
-    canShareCard: () => true,
-    memoView: () => '{}',
-    setMemoDone: () => false,
-  };
-  try {
-    localStorage.setItem('reduction.skin', skin);
-    localStorage.setItem('reduction.lang', 'zh');
-  } catch (_) {}
-  const mark = () => {
-    if (!document.documentElement) return false;
-    document.documentElement.classList.add('desktop-client');
-    return true;
-  };
-  if (!mark()) {
-    const observer = new MutationObserver(() => { if (mark()) observer.disconnect(); });
-    observer.observe(document, {childList: true});
-  }
+  });
 }
 
 let preview;
@@ -135,8 +103,9 @@ async function openDirectory({directory, waiting, tickets = [], skin = 'white_mi
   page.setDefaultTimeout(7000);
   await page.setViewport({width: 1440, height: 1000, deviceScaleFactor: 1});
   await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
-  await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), cards, directory,
-    activity: previewTaskActivity(), waiting, tickets, skin, longQuestion});
+  const activity = previewTaskActivity();
+  await page.evaluateOnNewDocument(installDesktopShell, {settings: previewSettings(), activity, skin});
+  await page.evaluateOnNewDocument(installHost, {cards, directory, activity, waiting, tickets, longQuestion});
   await page.evaluateOnNewDocument(installPreviewCardWrites);
   await page.evaluateOnNewDocument(() => {
     window.cardReads = [];
@@ -206,20 +175,7 @@ async function facts(page) {
     back: [...document.querySelectorAll('#runRows button')].some(button => button.textContent === '回到全部任务'),
   }));
 }
-async function capture(page, name) {
-  if (!output) return;
-  const file = name + '.png';
-  await page.screenshot({path: path.join(output, file), fullPage: true});
-  report.screenshots.push(file);
-}
-async function waitUntil(page, predicate, value) {
-  const deadline = Date.now() + 7000;
-  while (Date.now() < deadline) {
-    if (await page.evaluate(predicate, value)) return;
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  throw new Error('waitUntil timed out');
-}
+const capture = (page, name) => capturePage(output, report, page, name);
 async function refreshWaiting(page) {
   const before = await page.evaluate(() => window.workspaceFixture.snapshot().calls
     .filter(call => call.action === 'directory').length);
@@ -233,19 +189,6 @@ function configureWaiting(page, waiting, tickets) {
     window.workspaceFixture.configure(tickets === undefined ? {waiting} : {waiting, tickets});
     window.dispatchEvent(new Event('reduction-tasks-changed'));
   }, {waiting, tickets});
-}
-async function callCounts(page) {
-  return page.evaluate(() => {
-    const actions = {};
-    for (const call of window.workspaceFixture.snapshot().calls) actions[call.action] = (actions[call.action] || 0) + 1;
-    const cardReads = {};
-    for (const name of window.cardReads) cardReads[name] = (cardReads[name] || 0) + 1;
-    return {actions, cardReads};
-  });
-}
-async function settleFrames(page) {
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() =>
-    requestAnimationFrame(() => setTimeout(resolve, 0)))));
 }
 async function visibleInputFacts(page, id) {
   return page.evaluate(id => {

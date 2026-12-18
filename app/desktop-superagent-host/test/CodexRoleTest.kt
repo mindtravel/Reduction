@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.plugin.model.codex.CodexFixture
 import com.mindtravel.reduction.plugin.model.codex.CodexModelSession
 import com.mindtravel.reduction.plugin.model.codex.CodexRole
 import com.mindtravel.reduction.runtime.api.model.*

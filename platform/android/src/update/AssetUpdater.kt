@@ -43,10 +43,6 @@ class AssetUpdater(
 
         internal fun pinAssets(context: Context): WebAssetSnapshot =
             WebAssetStore(File(context.filesDir, "web")).snapshot { activeDir(context) }
-
-        fun activeVersion(context: Context): String =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_ACTIVE, "").orEmpty()
     }
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -333,8 +333,7 @@ class UpdateControllerTest {
             try {
                 controller.onForeground()
                 assertTrue(entered.await(3, java.util.concurrent.TimeUnit.SECONDS))
-                val bridge = com.mindtravel.reduction.platform.android.ui.bridge.UpdateBridge(controller)
-                repeat(3) { bridge.check() }
+                repeat(3) { controller.check(userInitiated = true) }
                 runBlocking(dispatcher) { } // A queue barrier observes all three manual entries before the response.
                 val pending = JSONObject().put("state", controller.state()).put("requests", f.requests.size).put("manualRequests", 3)
                 release.countDown()
@@ -395,7 +394,7 @@ class UpdateControllerTest {
         val before = controller.state()
         val offset = f.requests.size
         f.events.clear()
-        if (manual) com.mindtravel.reduction.platform.android.ui.bridge.UpdateBridge(controller).check() else controller.check()
+        controller.check(userInitiated = manual)
         saveFeedback(f, controller, id, before, manual, f.requests.drop(offset))
     }
 

@@ -52,9 +52,6 @@ object WorkspaceAssistantProtocol {
     /** Exact fields on a nested `read_result` result reference. */
     val referenceFields: Set<String> = WorkspaceResultRef.wireFields
 
-    /** The field names in a declaration's `required` array. */
-    fun requiredFields(array: JSONArray): Set<String> = (0 until array.length()).map { array.getString(it) }.toSet()
-
     /** Deterministic text form of the declared shape; see [SHAPE_DIGEST]. */
     fun shapeManifest(): String = buildString {
         for (tool in fields.keys.sorted()) {

@@ -1,59 +1,26 @@
 package com.mindtravel.reduction.platform.wsl
 
-import com.mindtravel.reduction.runtime.platform.AccountRuntime
-import com.mindtravel.reduction.runtime.platform.BrowserRuntime
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
-import com.mindtravel.reduction.runtime.platform.DesktopAudio
-import com.mindtravel.reduction.runtime.platform.DesktopFiles
-import com.mindtravel.reduction.runtime.platform.DesktopPaths
-import com.mindtravel.reduction.runtime.platform.DesktopPlatform
-import com.mindtravel.reduction.runtime.platform.DesktopPresentation
 import com.mindtravel.reduction.runtime.platform.LinuxDesktopExecution
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
-import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
-
-
-import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
-
+import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPlatform
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
-import com.mindtravel.reduction.runtime.process.ChildProcesses
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
 
-class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles, DesktopAudio, LinuxDesktopExecution, AccountRuntime, BrowserRuntime, DesktopPresentation {
-    override val paths: DesktopPaths get() = this
-    override val files: DesktopFiles get() = this
-    override val audio: DesktopAudio get() = this
+class WslDesktopPlatform : StandardDesktopPlatform(), LinuxDesktopExecution {
     override val execution: LinuxDesktopExecution get() = this
-    override val account: AccountRuntime get() = this
     override val accountSupported = false
-    override val browser: BrowserRuntime get() = this
     override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform = WslCompanyPlatform(this, supervisors)
-    override val ui: DesktopPresentation get() = this
 
     override val nativeWorkspacePaths = false
-    override val cardProgramDirectory: File
-        get() = root.resolve("app/desktop-host/card").takeIf { it.isDirectory }
-            ?: error("CARD worker is missing from app/desktop-host/card")
+    override val cardProgramDirectory: File get() = sourceCardProgram()
 
-    override fun python(script: String, useConfiguredReader: Boolean): Process {
-        val isCard = script.startsWith("desktop/card/")
-        val configured = System.getenv(PYTHON_EXECUTABLE_VARIABLE)?.takeIf(String::isNotBlank)
-        val executable = configured ?: "python3"
-        val scriptFile = if (isCard) cardProgramDirectory.resolve(script.removePrefix("desktop/card/")) else root.resolve(script)
-        return ChildProcesses.register(ProcessBuilder(executable, "-B", "-X", "utf8", scriptFile.path)
-            .directory(root).redirectErrorStream(true)
-            .apply {
-                environment()["PYTHONUTF8"] = "1"
-                environment()["REDUCTION_DATA_DIR"] = dataDir.path
-                environment()["REDUCTION_CONFIG_DIR"] = configDir.path
-                if (script == "desktop/card/files.py") environment()["REDUCTION_CARD_READERS_DIR"] =
-                    toolDirectory("REDUCTION_CARD_READERS_DIR", "card-readers").path
-            }.start())
-    }
+    override fun python(script: String, useConfiguredReader: Boolean): Process =
+        startPython(configuredPython ?: "python3", script, root)
 
     override fun localPath(path: String): File {
         if (Regex("""^[A-Za-z]:[\\/].*""").matches(path))
@@ -61,14 +28,7 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
         return File(path)
     }
 
-    override fun openFolder(folder: File) {
-        val directory = folder.canonicalFile
-        require(directory.isDirectory) { "所选文件夹不可用" }
-        ProcessBuilder("xdg-open", directory.path)
-            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start()
-    }
+    override fun openFolder(folder: File) = openFolderWith("xdg-open", folder)
 
     override fun prepareSockets() = Unit
     override fun checkStartup() = Unit
@@ -127,7 +87,7 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
     override val supportsRealtimeVoice = false
 
     override fun copyCardExport(file: File, usePublishedFile: Boolean): Boolean = copyCardExportAwt(file)
-    override fun chooseFolder(initial: String, ownerWindow: Long?): String? = WslFolderPicker.choose(initial, ::localPath)
+    override fun chooseFolder(initial: String, ownerWindow: Long?): String? = chooseFolderOnce(initial, ::chooseLinuxFolder)
 
     override val settingsKeyPrefix = "private:"
     override fun protectSettings(value: String, decrypt: Boolean): String = value

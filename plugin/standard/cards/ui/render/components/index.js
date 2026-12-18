@@ -1,4 +1,4 @@
-import { mountCard, updateCardBlock } from '../../../plugins/card/renderer.js';
+import { mountCard } from '../../../plugins/card/renderer.js';
 import { normalizeAttachmentReferences } from '../../../plugins/card/components.js';
 import { bindCardTextSize } from '../../core/text-size.js';
 import { cardMediaPath, cardMediaRoot } from '../../core/card-media.js';
@@ -103,8 +103,6 @@ function bindCardTheme(doc) {
   observer.observe(appRoot, {attributes: true, attributeFilter: ['data-skin']});
   doc.defaultView.addEventListener('pagehide', () => observer.disconnect(), {once: true});
 }
-
-export const updateHtmlBlock = updateCardBlock;
 
 export function mountHtml(target, html, ready, cardName = '', {scrollTables = true, readCopy = () => ({card:cardName, source:html}), markdown = false} = {}) {
   const sheets = markdown ? [markdownStylesheet, formulaStylesheet] : [];

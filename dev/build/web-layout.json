@@ -84,10 +84,6 @@
       "source": "plugin/standard/ui/resources/js/rendering/text.js"
     },
     {
-      "url": "js/rendering/text-tables.js",
-      "source": "plugin/standard/ui/resources/js/rendering/text-tables.js"
-    },
-    {
       "url": "js/components/html/source.js",
       "source": "plugin/standard/cards/ui/render/components/source.js"
     },
@@ -378,10 +374,6 @@
     {
       "url": "js/features/cards/text-format.js",
       "source": "plugin/standard/cards/ui/text-format.js"
-    },
-    {
-      "url": "js/features/chat/author.js",
-      "source": "plugin/standard/chat/ui/author.js"
     },
     {
       "url": "js/features/chat/chat.js",
@@ -890,58 +882,6 @@
     {
       "url": "vendor/marked.umd.js",
       "source": "plugin/standard/ui/resources/vendor/marked.umd.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/LICENSE",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/LICENSE"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hand_landmark_full.tflite",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hand_landmark_full.tflite"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hand_landmark_lite.tflite",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hand_landmark_lite.tflite"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands.binarypb",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.binarypb"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_packed_assets.data",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_packed_assets.data"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_packed_assets_loader.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_packed_assets_loader.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.data",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_simd_wasm_bin.data"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_simd_wasm_bin.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.wasm",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_simd_wasm_bin.wasm"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_wasm_bin.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_wasm_bin.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_wasm_bin.wasm",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_wasm_bin.wasm"
-    },
-    {
-      "url": "vendor/mediapipe-hands/package.json",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/package.json"
     },
     {
       "url": "vendor/pdf-lib/LICENSE.md",

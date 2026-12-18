@@ -1,5 +1,5 @@
 import { formatChatLinks } from './external-links.js';
-import { layoutTextTables } from './text-tables.js';
+import { layoutTextTables } from '../../plugins/card/text-tables.js';
 import { decorateReferences, renderPlainText } from './references.js';
 
 /**

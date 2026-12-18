@@ -2,7 +2,7 @@
 
 Most places now say **assistant**, **orchestrator**, **worker** and **workspace**. A few still say `chief` and `staff` because those spellings are part of something older that has to keep working.
 
-When you run the layout checks, one of them scans every tracked file (outside `archive/` and `docs/archive/`) for the words `chief` and `staff`, in both file contents and file paths. It looks for them as word parts, not only as separate words: `chiefReport`, `windowsApiStaff`, `staff_skills`, `staff-skills` and `staff2` all count. A letter before the word hides it, so `mischief` and `understaffed` do not count; a lowercase suffix does, so `staffing` still counts as `staff`. A hit is allowed only when the reason below says why it must stay. Every other hit must be renamed.
+When you run the layout checks, one of them scans every tracked file for the words `chief` and `staff`, in both file contents and file paths. It looks for them as word parts, not only as separate words: `chiefReport`, `windowsApiStaff`, `staff_skills`, `staff-skills` and `staff2` all count. A letter before the word hides it, so `mischief` and `understaffed` do not count; a lowercase suffix does, so `staffing` still counts as `staff`. A hit is allowed only when the reason below says why it must stay. Every other hit must be renamed.
 
 If an entry stops matching anything, the check fails too, so this table only keeps what is still needed.
 
@@ -67,7 +67,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/work.txt` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/skills/alphaxiv-research/SKILL.md` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/tools.json` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
-| `dev/checks/integration/task-management/README.md` | A | Sealed historical test name recorded as evidence; renaming it would falsify the record. |
 | `dev/checks/integration/workspace-tool-wire.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/integration/workspace-tool-wire.test.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/standard/ui/divider-contract.mjs` | B | Desktop phone assistant status endpoint in the UI fixture. |
@@ -83,7 +82,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/platform/windows/windows-settings-upgrade.ps1` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-delivery-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-permissions-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument. |
-| `dev/checks/plugin/harness/agent-company/management.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/harness/superagent/README.md` | A | Migration note naming the retired components it replaces. |
 | `dev/checks/plugin/model/README.md` | A | Dev note about the already-archived legacy harness and removed observation script. |
 | `dev/checks/plugin/model/model-combinations.mjs` | B | wire or stored name exercised by fixtures. |
@@ -107,13 +105,9 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/support/pairing/sync-fixture-forward.py` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/fixtures/harness/run-agent-fixture.sh` | B | wire or stored name exercised by fixtures. |
 | `dev/local/profile-template.example/workflow/tools.json` | B | Version-1 tools.json template still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys. |
-| `dev/maintenance/convert-chief-ledger.py` | A | Offline converter for the retired chief ledger; the old name is its input domain. |
-| `dev/maintenance/test_chief_papers.py` | A | Offline converter for the retired chief ledger; the old name is its input domain. |
 | `dev/release/test_internal_build.py` | B | wire or stored name exercised by fixtures. |
-| `docs/data/storage/card-management.md` | B | HTTP path shared with deployed desktop/phone clients. |
-| `docs/dev/checks/redundancy-audit.md` | A | Read-only audit report cites retired file names while documenting findings. |
 | `docs/logging/diagnostics/README.md` | B | Diagnostic event and field names recorded by older traces. |
-| `docs/overview/engineering-contracts.md` | B | wire or stored name exercised by fixtures. |
+| `docs/overview/agent-company-handoff.svg` | B | 历史工单流程图，从原归档移出，图中保留当时的角色名。 |
 | `docs/overview/mermaid.min.js` | A | Vendored third-party bundle; the English word staff refers to parser threads, not a role. |
 | `docs/platform/windows/superagent-permission-save.md` | B | HTTP path shared with deployed desktop/phone clients. |
 | `docs/plugin/standard/settings/plugin-pages.md` | B | HTTP path shared with deployed desktop/phone clients. |
@@ -143,7 +137,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `plugin/standard/cards/ui/cards.js` | B | stored URL fragment. |
 | `plugin/standard/cards/ui/source-storage.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/chat/src/history/WorkspaceDeliveryNaming.kt` | B | stored URL fragment; stored result id prefix. |
-| `plugin/standard/chat/src/model/WorkspaceReplySummary.kt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `plugin/standard/settings/ui/desktop-phone-assistant.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/settings/ui/desktop-phone-invitation.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/settings/ui/local-api-settings.js` | B | HTTP path shared with deployed desktop/phone clients. |

@@ -75,22 +75,6 @@ class FrozenCards(directory: File) {
         }
     }
 
-    /** The host supplies a ticket's verified card version and selected attachment, never an arbitrary blob path. */
-    fun <T> inspectOriginal(revision: String, id: AttachmentId, inspect: (File) -> T): T {
-        val attachment = card(revision).attachments.single { it.id == id }
-        val path = original(attachment.content)
-        require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && path.toRealPath().startsWith(root.toRealPath())) { "冻结的附件原件缺失" }
-        val copy = Files.createTempFile("reduction-frozen-artifact-", ".tmp")
-        try {
-            val sha = MessageDigest.getInstance("SHA-256")
-            Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { input ->
-                Files.newOutputStream(copy).use { out -> DigestInputStream(input,sha).copyTo(out) }
-            }
-            require(digest(sha.digest()) == attachment.content.value) { "成果卡附件与已交付版本不符" }
-            return inspect(copy.toFile())
-        } finally { Files.deleteIfExists(copy) }
-    }
-
     data class Range(val base64: String, val total: Long, val next: Long?)
     fun readOriginal(revision: String, id: AttachmentId, offset: Long): Range {
         val ref = card(revision).attachments.single { it.id == id }

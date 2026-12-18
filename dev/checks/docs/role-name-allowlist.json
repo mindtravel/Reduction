@@ -216,12 +216,6 @@
     "class": "A"
   },
   {
-    "glob": "dev/checks/integration/task-management/README.md",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Sealed historical test name recorded as evidence; renaming it would falsify the record.",
-    "class": "A"
-  },
-  {
     "glob": "dev/checks/integration/workspace-tool-wire.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire actor/route value mirrored by fixtures.",
@@ -312,12 +306,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/harness/agent-company/management.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire actor/route value mirrored by fixtures.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/harness/superagent/README.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Migration note naming the retired components it replaces.",
@@ -396,12 +384,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/desktop-exit-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/phone-invitation-reopen.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
@@ -438,39 +420,9 @@
     "class": "B"
   },
   {
-    "glob": "dev/maintenance/convert-chief-ledger.py",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Offline converter for the retired chief ledger; the old name is its input domain.",
-    "class": "A"
-  },
-  {
-    "glob": "dev/maintenance/test_chief_papers.py",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Offline converter for the retired chief ledger; the old name is its input domain.",
-    "class": "A"
-  },
-  {
-    "glob": "docs/data/storage/card-management.md",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
-    "glob": "docs/dev/checks/redundancy-audit.md",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Read-only audit report cites retired file names while documenting findings.",
-    "class": "A"
-  },
-  {
     "glob": "docs/logging/diagnostics/README.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Diagnostic event and field names recorded by older traces.",
-    "class": "B"
-  },
-  {
-    "glob": "docs/overview/engineering-contracts.md",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
     "class": "B"
   },
   {
@@ -648,12 +600,6 @@
     "class": "B"
   },
   {
-    "glob": "plugin/standard/chat/src/model/WorkspaceReplySummary.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",
-    "class": "A"
-  },
-  {
     "glob": "plugin/standard/settings/ui/desktop-phone-assistant.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
@@ -786,9 +732,15 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/data-directory-settings-contract.mjs",
+    "glob": "dev/checks/support/browser/desktop-settings-fixture.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
+    "class": "B"
+  },
+  {
+    "glob": "docs/overview/agent-company-handoff.svg",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "历史工单流程图，从原归档移出，图中保留当时的角色名。",
     "class": "B"
   }
 ]

@@ -45,11 +45,6 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
 
         private fun outputFolder(ticketFolder: File) = File(ticketFolder,"originals")
 
-        fun archiveOutput(ticketFolder: File, captured: File, revision: String, size: Long) =
-            archive(outputFolder(ticketFolder),captured,revision,size)
-
-        fun findOutput(ticketFolder: File, revision: String): File? =
-            objectPath(outputFolder(ticketFolder).toPath(),revision).takeIf { Files.isRegularFile(it,NOFOLLOW_LINKS) }?.toFile()
 
         fun href(project: String, ticket: String, id: String, sha256: String): String =
             "#task-original=" + encode(id) + "&project=" + encode(project) + "&ticket=" + encode(ticket) +
@@ -213,12 +208,6 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
     }
 
     fun verify(ref: Ref) { verify(path(ref),ref.sha256,ref.size) }
-
-    fun <T> inspectInput(ref: Ref, inspect: (File) -> T): T {
-        require(ref.kind == "input")
-        verify(ref)
-        return inspect(path(ref).toFile()).also { verify(ref) }
-    }
 
     fun copyInput(ref: Ref, destination: Path) {
         require(ref.kind == "input")

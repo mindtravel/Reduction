@@ -50,14 +50,8 @@ class WorkspaceSourcePages(
         fun handles(ref: String) = ref == ROOT || ref.startsWith("$ROOT/")
     }
 
-    fun rootReference(): JSONObject = JSONObject().put("tool","read").put("kind","directory").put("ref",ROOT)
-
-    /** Capture one explicitly named file, applying the same project and private-path checks as source paging. */
-    fun <T> inspectArtifact(relative: String, inspect: (File) -> T): T =
-        inspectFile(relative, true, Long.MAX_VALUE, inspect)
-
     fun <T> inspectSource(relative: String, limit: Long, inspect: (File) -> T): T =
-        inspectFile(relative, false, limit, inspect)
+        inspectFile(relative, limit, inspect)
 
     fun <T> inspectPdf(ref: String, inspect: (PdfSource) -> T): T {
         val (relative, expected) = sourceReference(ref)
@@ -75,16 +69,16 @@ class WorkspaceSourcePages(
         }
     }
 
-    fun snapshotPath(relative: String, artifact: Boolean): Path {
+    fun snapshotPath(relative: String): Path {
         val parts = relative.split('/')
-        if (parts.any { !safeName(it) && !(artifact && it.lowercase() in setOf("build", "dist")) }) {
+        if (parts.any { !safeName(it) }) {
             throw ToolProblem("permission", "原件必须是允许读取的工作区相对文件")
         }
         return parts.fold(base) { parent, part -> parent.resolve(part) }
     }
 
-    private fun <T> inspectFile(relative: String, artifact: Boolean, limit: Long, inspect: (File) -> T): T {
-        val candidate = snapshotPath(relative, artifact)
+    private fun <T> inspectFile(relative: String, limit: Long, inspect: (File) -> T): T {
+        val candidate = snapshotPath(relative)
         checkActive()
         val path = verified(candidate)
         val before = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
@@ -153,21 +147,6 @@ class WorkspaceSourcePages(
         if (actual != path || !inSourceRange(actual))
             throw ToolProblem("permission","项目源码引用不在授权目录中")
         return actual
-    }
-
-    fun originalOptions(ref: String, offset: Int): JSONObject {
-        val directory = page(ref, offset, directoryOnly = true)
-        val relative = directory.getString("path")
-        val items = directory.getJSONArray("entries").objects().map { entry ->
-            val name = entry.getString("name")
-            val isDirectory = entry.getString("kind") == "directory"
-            val target = if (isDirectory) entry.getString("ref") else
-                listOf(mount, relative, name).filter(String::isNotEmpty).joinToString("/")
-            JSONObject().put("name",name).put("ref",target).put("directory",isDirectory)
-        }
-        return JSONObject().put("items",JSONArray(items)).put("ref",directory.getString("ref")).put("path",relative).apply {
-            if (directory.has("nextOffset")) put("nextOffset",directory.getInt("nextOffset"))
-        }
     }
 
     fun page(ref: String, offset: Int, directoryOnly: Boolean = false): JSONObject {

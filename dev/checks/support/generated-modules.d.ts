@@ -22,7 +22,6 @@ declare module '*/features/cards/card-write.js';
 declare module '*/features/cards/card-reference-renderer.js';
 declare module '*/rendering/text.js';
 declare module '*/rendering/references.js';
-declare module '*/rendering/text-tables.js';
 declare module '*/rendering/external-links.js';
 declare module '*/message-menu.js';
 declare module '*/text-tables.js';

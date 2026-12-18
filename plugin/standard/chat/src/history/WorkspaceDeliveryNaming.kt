@@ -12,14 +12,12 @@ internal object WorkspaceDeliveryNaming {
     const val LEGACY_RESULT_PREFIX = "chief-result-"
     const val RECEIPTS_KEY = "workspaceDeliveryReceipts"
     const val LEGACY_RECEIPTS_KEY = "chiefDeliveryReceipts"
-    const val REPORT_HREF_PREFIX = "#workspace-report="
-    const val LEGACY_REPORT_HREF_PREFIX = "#chief-report="
+
 
     fun resultLineId(deliveryId: String) = RESULT_PREFIX + deliveryId
     fun legacyResultLineId(deliveryId: String) = LEGACY_RESULT_PREFIX + deliveryId
     fun isResultLine(id: String) = id.startsWith(RESULT_PREFIX) || id.startsWith(LEGACY_RESULT_PREFIX)
     fun matches(deliveryId: String, lineId: String) = lineId == resultLineId(deliveryId) || lineId == legacyResultLineId(deliveryId)
-    fun isReportHref(href: String) = href.startsWith(REPORT_HREF_PREFIX) || href.startsWith(LEGACY_REPORT_HREF_PREFIX)
 
     /** Reads both the current receipts key and the pre-rename key without dropping either set. */
     fun receipts(header: JSONObject): Set<String> {

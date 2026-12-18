@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.superagentruntime
 
+import com.mindtravel.reduction.runtime.api.storage.QueryTelemetry
+import com.mindtravel.reduction.runtime.api.storage.writeMetric
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase

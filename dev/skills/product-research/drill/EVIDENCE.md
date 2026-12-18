@@ -1,7 +1,5 @@
 # 公开眼镜接口最小演练：MentraOS / @mentra/miniapp
 
-中文 · [English](EVIDENCE.en.md)
-
 调研日期：2026-11-21。范围：公开文档、原始仓库、npm 包、README 产品图；不做真机测试；不发布。
 
 ## 依据

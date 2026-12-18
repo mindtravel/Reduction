@@ -1,4 +1,4 @@
-// Single owner of the slide HTML format: one parser for import detection, editing, viewing and the Kotlin delivery check.
+// Single owner of the slide HTML format: one parser for import detection, editing and viewing.
 const marker = '<script type="application/json" id="card-pages">';
 // Read the slide data only. Never evaluate a drawing function in the card host.
 export function parseSlideDeck(html) {
@@ -35,23 +35,3 @@ export function parseArtwork(html) {
   }};
 }
 export function parseSlideDocument(html) { const {slides, start, end} = parseSlideDeck(html); return {slides, start, end, ...parseArtwork(html)}; }
-export function validateSlideDeck(html) {
-  try {
-    const {slides, drawings} = parseSlideDocument(html);
-    if (!Array.isArray(drawings) || drawings.length !== slides.length) return false;
-    let editable = false;
-    for (let i = 0; i < slides.length; i++) {
-      const labels = slideLabels(slides[i].draw), svg = drawings[i];
-      if (!/^\s*<svg(?:\s|>)/i.test(svg) || !/<\/svg>\s*$/i.test(svg)) return false;
-      if (!/<(?:text|rect|path|image|circle|ellipse|polygon|polyline|line)(?:\s|>)/i.test(svg)) return false;
-      for (const match of svg.matchAll(/<text\b[^>]*\bdata-slot\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/gi)) {
-        const slot = match[1] ?? match[2];
-        if (!/^\d+$/.test(slot)) return false;
-        const label = labels[Number(slot)];
-        if (!label) return false;
-        if (label.text.trim() && label.text.length <= 1024) editable = true;
-      }
-    }
-    return editable;
-  } catch { return false; }
-}

@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {openPreview} from '../../../support/browser/playwright-fixture.mjs';
+import {focusText} from '../../../support/browser/card-editor-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 import {installPreviewCardWrites} from '../../../support/browser/card-write-fixture.mjs';
 import {installTaskPreviewFixture} from '../tasks/task-preview-fixture.mjs';
@@ -158,24 +159,6 @@ async function openCard(cardText = initial, {hook = null} = {}) {
   return {page, cdp};
 }
 
-async function focusText(page, needle, {offset = 0, selectLength = 0} = {}) {
-  await page.evaluate(({needle, offset, selectLength}) => {
-    const frame = document.querySelector('#cardLivePreview iframe');
-    const doc = frame.contentDocument;
-    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
-    let node;
-    while (walker.nextNode()) if (walker.currentNode.data.includes(needle)) { node = walker.currentNode; break; }
-    if (!node) throw Error('text not found: ' + needle);
-    const at = node.data.indexOf(needle) + offset;
-    doc.body.focus();
-    const range = doc.createRange();
-    range.setStart(node, at);
-    if (selectLength) range.setEnd(node, at + selectLength); else range.collapse(true);
-    const selection = doc.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-  }, {needle, offset, selectLength});
-}
 const state = page => page.evaluate(() => window.__state());
 const noteState = async (page, event, observed) => {
   const value = await page.evaluate(({event, observed}) => {

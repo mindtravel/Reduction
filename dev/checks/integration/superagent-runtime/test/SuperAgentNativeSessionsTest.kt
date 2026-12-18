@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.superagentruntime
 
+import com.mindtravel.reduction.runtime.api.storage.QueryTelemetry
+import com.mindtravel.reduction.runtime.api.storage.writeMetric
 import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
