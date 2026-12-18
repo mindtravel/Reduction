@@ -380,10 +380,6 @@
       "source": "plugin/standard/cards/ui/text-format.js"
     },
     {
-      "url": "js/features/chat/author.js",
-      "source": "plugin/standard/chat/ui/author.js"
-    },
-    {
       "url": "js/features/chat/chat.js",
       "source": "plugin/standard/chat/ui/chat.js"
     },

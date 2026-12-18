@@ -4,7 +4,7 @@ import {mkdir, readFile, readdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
-import {buildRoutes, deliveryPath, graph, loadRoutes, mermaid} from '../../routes.mjs';
+import {buildRoutes, graph, loadRoutes, mermaid} from '../../routes.mjs';
 import {withCardPage} from './browser-test.mjs';
 import {defineMachine} from '../../../../../../dev/checks/support/model/model.mjs';
 
@@ -22,6 +22,13 @@ function routingMachine(model, edges) {
     terminal:['read', ...[...model.formats.keys()].map(id => 'out_' + id), ...[...model.profiles.keys()].map(id => 'profile_' + id)],
     transitions:edges.map(([from,to]) => ({from, event:to, to})),
   });
+}
+
+function deliveryPath(model, kind, host, format) {
+  assert.ok(model.kinds.includes(kind), 'Unknown component ' + kind);
+  const route = model.formats.get(format);
+  if (!route?.hosts.includes(host)) throw Error('Unsupported export: ' + host + '/' + format);
+  return ['original','in_' + kind,...route.steps];
 }
 
 function verifyMatrix(model, machine, actual) {
