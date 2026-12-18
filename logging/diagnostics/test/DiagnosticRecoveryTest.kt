@@ -40,8 +40,8 @@ class DiagnosticRecoveryTest {
             queue.removeFirst().run()
             assertEquals("complete",next.status().getString("historyRecovery"))
             assertFalse(next.status().getBoolean("complete"))
-            val rows=next.readTrace("earlier")
-            val reasons=(0 until rows.length()).map(rows::getJSONObject).filter { it.optString("eventType")=="recovery.observed" }
+            assertTrue(recoveries(next,"earlier").all { it.getString("traceId")==next.startupTraceId })
+            val reasons=recoveries(next,"earlier")
                 .map { JSONObject(next.readEvidence(it.getJSONObject("dataRef")).toString(Charsets.UTF_8)).getString("reason") }
             assertEquals(setOf("recorder_interrupted","segment_damaged"),reasons.toSet())
             assertEquals(2,reasons.size)
@@ -81,13 +81,87 @@ class DiagnosticRecoveryTest {
         File(folder, "$owner.closed.json").delete()
         return owner
     }
-    private fun recoveryCount(recorder: DiagnosticLog, traceId: String): Int {
-        val rows = recorder.readTrace(traceId)
-        return (0 until rows.length()).count { rows.getJSONObject(it).getString("eventType") == "recovery.observed" }
+    /** Recovery facts about a trace, whether a legacy recorder appended them or a startup trace links to it. */
+    private fun recoveries(recorder: DiagnosticLog, traceId: String): List<JSONObject> {
+        val report = recorder.readTraceReport(traceId)
+        return listOf(report.getJSONArray("events"), report.getJSONArray("observations"))
+            .flatMap { rows -> (0 until rows.length()).map(rows::getJSONObject) }
+            .filter { it.getString("eventType") == "recovery.observed" }
     }
+    private fun recoveryCount(recorder: DiagnosticLog, traceId: String): Int = recoveries(recorder, traceId).size
     private fun started(context: DiagnosticContext) {
         assertNotNull(context.event("trace.started", JSONObject().put("profile", "device").put("profileVersion", 2)
             .put("conditions", JSONObject().put("uiSubscribed", false).put("remoteExpected", false)), "", null, null))
+    }
+
+    @Test fun restartsRecordReDisplayAndRecoveryInTheirOwnTraceAndLinkBack() {
+        val root = temporary.newFolder()
+        val refs = JSONObject().put("conversationId", "conversation-1").put("originMessageId", "turn")
+        fun segments() = File(root, "v2/traces/turn").list().orEmpty().sorted()
+        fun rendered(recorder: DiagnosticLog, page: String) = assertNotNull(recorder.observationContext("turn", "conversation.render", refs)
+            .event("conversation.rendered", JSONObject().put("messageId", "reply").put("contentDigest", "digest").put("pageInstanceId", page), "ok"))
+        // The turn's recorder exits abruptly before a result, so every later start can see the interruption.
+        interruptedRound(root) { recorder ->
+            val turn = recorder.context("turn", "conversation", refs)
+            assertNotNull(turn.event("trace.started", JSONObject().put("profile", "system").put("profileVersion", 2)
+                .put("conditions", JSONObject().put("uiSubscribed", false).put("remoteExpected", false))))
+        }
+        val finished = segments()
+        val bytes = finished.associateWith { File(root, "v2/traces/turn/$it").readBytes().toList() }
+        val startups = mutableListOf<String>()
+        repeat(3) { round ->
+            log(root).use { recorder ->
+                rendered(recorder, "page-$round")
+                startups += recorder.startupTraceId
+            }
+            assertEquals("A restart must not add segments to a finished trace", finished, segments())
+        }
+        for ((name, content) in bytes) assertEquals(content, File(root, "v2/traces/turn/$name").readBytes().toList())
+        log(root).use { recorder ->
+            assertEquals(startups.sorted(), recorder.observingTraces("turn"))
+            val report = recorder.readTraceReport("turn")
+            assertEquals(1, report.getJSONArray("events").length())
+            assertEquals(startups.sorted(), (0 until report.getJSONArray("observedBy").length()).map(report.getJSONArray("observedBy")::getString))
+            val observed = report.getJSONArray("observations").let { rows -> (0 until rows.length()).map(rows::getJSONObject) }
+            assertEquals(3, observed.count { it.getString("eventType") == "conversation.rendered" })
+            assertEquals("One recovery conclusion for one interruption, however often the app restarts",
+                1, observed.count { it.getString("eventType") == "recovery.observed" })
+            assertEquals(0, report.getJSONArray("observationIssues").length())
+            for (startup in startups) {
+                val verified = recorder.verifyTrace(startup)
+                assertTrue(verified.toString(), verified.getBoolean("complete"))
+            }
+            // The original trace keeps reporting the interruption, now found through the link.
+            assertTrue(recorder.verifyTrace("turn").getJSONArray("gaps").toString().contains("recorder_interrupted"))
+            // Actually continuing the turn is part of the turn and still goes to its own trace.
+            assertNotNull(recorder.context("turn", "conversation", refs).event("trace.coverage",
+                JSONObject().put("stage", "resume").put("status", "observed").put("reason", "continued")))
+            assertTrue(recorder.appendedByThisProcess("turn"))
+            assertEquals(finished.size + 1, segments().size)
+        }
+    }
+
+    @Test fun reDisplayAfterACleanExitKeepsTheTraceVerified() {
+        val root = temporary.newFolder()
+        val refs = JSONObject().put("conversationId", "conversation-1").put("originMessageId", "clean")
+        log(root).use { recorder ->
+            val turn = recorder.context("clean", "conversation", refs)
+            assertNotNull(turn.event("trace.started", JSONObject().put("profile", "system").put("profileVersion", 2)
+                .put("conditions", JSONObject().put("uiSubscribed", false).put("remoteExpected", false))))
+            completed(turn)
+        }
+        val before = log(root).use { it.verifyTrace("clean") }
+        assertTrue(before.toString(), before.getBoolean("complete"))
+        repeat(3) { round -> log(root).use { recorder ->
+            assertNotNull(recorder.observationContext("clean", "conversation.render", refs).event("conversation.rendered",
+                JSONObject().put("messageId", "reply").put("contentDigest", "digest").put("pageInstanceId", "page-$round"), "ok"))
+        } }
+        log(root).use { recorder ->
+            assertEquals(1, File(root, "v2/traces/clean").list()!!.size)
+            assertEquals(3, recorder.readTraceReport("clean").getJSONArray("observations").length())
+            val after = recorder.verifyTrace("clean")
+            assertTrue(after.toString(), after.getBoolean("complete"))
+        }
     }
 
     @Test fun repeatedReopenStopsReportingRecoveryOnlyRecordersAsInterrupted() {
@@ -128,14 +202,12 @@ class DiagnosticRecoveryTest {
                 JSONObject().put("stage", "recovery").put("status", "observed").put("reason", "mixed_business")))
         }
         interruptedRound(root) { recorder ->
-            val rows = recorder.readTrace(traceId)
-            val recoveries = (0 until rows.length()).map(rows::getJSONObject)
-                .filter { it.getString("eventType") == "recovery.observed" }
-            val previous = recoveries.map {
+            val previous = recoveries(recorder, traceId).map {
                 JSONObject(recorder.readEvidence(it.getJSONObject("dataRef")).toString(Charsets.UTF_8))
                     .getString("previousProcessInstanceId")
             }
-            assertEquals(listOf(seed, recoveryOnly), previous)
+            assertEquals(2, previous.size)
+            assertEquals(setOf(seed, recoveryOnly), previous.toSet())
         }
     }
 
@@ -179,8 +251,8 @@ class DiagnosticRecoveryTest {
             val report=recorder.readTraceReport("damaged")
             assertFalse(report.getBoolean("storageComplete"))
             val events=report.getJSONArray("events")
-            assertEquals(3,events.length())
-            assertTrue((0 until events.length()).any { events.getJSONObject(it).getString("eventType")=="recovery.observed" })
+            assertEquals(2,events.length())
+            assertEquals(1,recoveries(recorder,"damaged").size)
             assertTrue(report.getJSONArray("issues").toString().contains("segment_tail_incomplete"))
             assertArrayEquals(before,original.readBytes())
             assertEquals(2,File(root,"v2/traces/damaged").listFiles()!!.count { it.extension=="jsonl" })
@@ -316,10 +388,13 @@ class DiagnosticRecoveryTest {
         assertEquals(process.inputStream.bufferedReader().readText(),23,process.exitValue())
         log(root).use { recorder ->
             val events=recorder.readTrace("crashed")
-            assertTrue((0 until events.length()).any { events.getJSONObject(it).getString("eventType")=="recovery.observed" })
+            assertEquals(1,recoveries(recorder,"crashed").size)
             assertFalse((0 until events.length()).any { events.getJSONObject(it).getString("eventType")=="evidence.capture.finished" })
             val count=events.length()
-            log(root).use { second -> assertEquals(count,second.readTrace("crashed").length()) }
+            log(root).use { second ->
+                assertEquals(count,second.readTrace("crashed").length())
+                assertEquals(1,recoveries(second,"crashed").size)
+            }
         }
     }
 

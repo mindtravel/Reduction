@@ -217,7 +217,26 @@ class DiagnosticVerifier(private val log: DiagnosticLog) {
             if (row.type == "task.execution.returned" && (!row.data.optBoolean("localExecutionEnded") || row.data.optString("scope") != "local_task_owner")) gap("task_execution_unconfirmed", "A persisted business state does not prove that its local task owner returned", event)
             if (row.type == "trace.coverage" && row.data.optString("status") in setOf("missing", "not_observed", "not_instrumented")) gap(row.data.optString("status"), row.data.optString("reason"), event, row.data.optString("stage"))
             if (row.type == "trace.coverage" && row.data.optString("status") == "not_applicable") gap("coverage_override_refused", "Applicability is derived from the entry profile and actual events, not a later declaration", event)
+            // A startup trace records recovery of other traces; the gap belongs to the trace it observes.
+            if (row.type == "recovery.observed" && observedSubjects(event).none { it != traceId })
+                gap("recorder_interrupted", "A recorder interruption was observed; recovery does not recreate missing source output", event)
+        }
+        // Later startups record restart facts about this trace in their own traces and link back here.
+        val observed = mutableListOf<Row>()
+        mergeIssues(source.optJSONArray("observationIssues"))
+        val observations = source.optJSONArray("observations") ?: JSONArray()
+        for (i in 0 until observations.length()) {
+            val event = observations.optJSONObject(i) ?: continue
+            if (event.optString("traceId") == traceId || traceId !in observedSubjects(event)) {
+                gap("observation_link_mismatch", "Observation does not link to this trace from another trace", event); continue
+            }
+            val data = try { JSONObject(log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8)) } catch (error: Exception) {
+                gap("observation_unreadable", error.javaClass.simpleName + ": " + error.message.orEmpty(), event); continue
+            }
+            mergeIssues(event.optJSONArray("contractIssues"), event)
+            val row = Row(event, data)
             if (row.type == "recovery.observed") gap("recorder_interrupted", "A recorder interruption was observed; recovery does not recreate missing source output", event)
+            observed += row
         }
         for ((key, row) in opened) gap("unclosed_call", "No terminal result was observed for $key", row.event)
         for (key in wireExpected.keys) gap("wire_capture_unclosed", "Received wire frames have no closure: $key")
@@ -319,7 +338,7 @@ class DiagnosticVerifier(private val log: DiagnosticLog) {
         stage("voice", profile == "voice_chat" && !earlySubmissionClosed, linkedVoiceComplete || listOf("voice.capture.requested", "voice.capture.started", "voice.capture.stopped", "voice.capture.released", "voice.recording.persisted", "voice.transcription").all { name -> has(name) }, "Voice input requires acquisition, actual release, original recording and transcription, directly or through a verified local capture link")
         val taskDeliveryExpected = (taskStatuses.values.any { it == "done" } || awaitingOrchestrator) && conditions.optBoolean("notificationExpected", true)
         val displayedMessages = rows.filter { it.type in setOf("conversation.reply.persisted", "conversation.delivery.persisted") }
-        val renderedMessages = rows.filter { it.type == "conversation.rendered" }
+        val renderedMessages = (rows + observed).filter { it.type == "conversation.rendered" }
         val uiRequired = conditions.optBoolean("uiSubscribed") && !rejected
         val displayClaimsMatch = displayedMessages.isNotEmpty() && displayedMessages.all { persisted ->
             val hash = persisted.data.optString("displayedContentDigest")
@@ -554,6 +573,11 @@ class DiagnosticVerifier(private val log: DiagnosticLog) {
             .put("observedDiagnosticEdges", JSONArray((0 until records.length()).map { records.getJSONObject(it).getString("event") }.distinct()))
     }
 
+    private fun observedSubjects(event: JSONObject): List<String> {
+        val links = event.optJSONArray("links") ?: return emptyList()
+        return (0 until links.length()).mapNotNull { links.optJSONObject(it) }
+            .filter { it.optString("relation") == DiagnosticLog.OBSERVES }.map { it.optString("traceId") }
+    }
     private data class Row(val event: JSONObject, val data: JSONObject) {
         val type: String get() = event.optString("eventType")
         val refs: JSONObject get() = event.optJSONObject("businessRefs") ?: JSONObject()

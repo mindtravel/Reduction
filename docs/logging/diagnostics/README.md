@@ -60,6 +60,7 @@ stateDiagram-v2
 - 一次入口动作一个 trace；一次模型调用或工具尝试一个 span。重试新建 span 并关联原尝试。
 - 对话事件带 conversationId、originMessageId；模型带 requestId；工具带 executionCallId 并在存在模型调用时带 modelCallId；工单沿用 ticket、node、attempt、epoch；通知带 deliveryId 与原消息。
 - 跨进程和跨设备使用 links，不把远端记录伪装成本地父子调用。配对代次与认证来源参与关联校验。
+- 一件事结束后，它的 trace 不再追加。重启后的恢复核查、重新显示这类观察写进本次启动自己的 trace（`startup-<processInstanceId>`，profile=system），每条用 `links[{relation:"observes",traceId}]` 指向旧 trace。真正继续执行旧工单或旧对话轮次属于那件事本身，仍写回原 trace。
 - 原业务发生时间与补送观察时间分别保存。单调时间仅在同一记录器实例内比较。
 - 非终态事件不宣称成功；缺失信息标明原因，禁止用空身份或猜测值通过核验。
 
@@ -79,7 +80,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | 输入 | conversation.input.submitted / persisted / rejected；原始与显示正文、附件、会话和消息身份 | 接受须有持久化证据；拒绝须有原因 |
 | 提交校验 | conversation.submission.started / parsed / finished；原始附件请求证据、submissionAttemptId、解析结果与原因 | 解析前就记录实际请求；accepted/rejected/duplicate 各自是提交尝试的终态 |
-| 上下文续接 | conversation.resumed；前序 event/span/process 身份与 resumed_from link | 新进程或新上下文使用新 span，不伪造旧父子关系 |
+| 上下文续接 | conversation.resumed；前序 event/span/process 身份与 resumed_from link | 新进程或新上下文使用新 span，不伪造旧父子关系；只在本进程真的往该 trace 记下新工作前写一次，仅打开或重新显示不写 |
 | 会话异常 | chat.exception；实际异常原因链与发生 phase | 只观察模型准备或答复装配失败，不自行产生模型、工具或业务终态 |
 | 图片退回 | conversation.image.fallback；会话身份与退回原因 | 只记录图片消息改走纯文本的实际原因，不表示文本没有送达 |
 | 回复 | conversation.reply.persisted / failed；来源消息、回复身份、正文与保存结果 | 保存失败不能记作交付 |
@@ -96,8 +97,8 @@ stateDiagram-v2
 | 通知 | notification.received / acknowledged、conversation.delivery.persisted；投递身份、原消息、保存与确认 | acknowledged 只用于确认成功，false 另记失败或待重试 |
 | 通知期望与终止 | subscription.bound / published / closed、mirror.acknowledged / mirror.closed（均在 notification 前缀下） | 按本入口已发布集合逐项闭合；镜像与原接收端分别核验，终止必须有独立权威回执 |
 | 取消 | cancellation.requested / observed；目标调用、请求身份、实际停止或效果核对依据 | 请求取消不等于实际停止 |
-| 页面 | conversation.rendered；会话、消息、内容版本和页面实例 | 必须来自实际渲染后的确认，刷新通知不算 |
-| 恢复 | recovery.observed；旧进程、旧 span、发现时间、证据或坏段位置 | 只追加恢复观察，不补造原退出码 |
+| 页面 | conversation.rendered；会话、消息、内容版本和页面实例 | 必须来自实际渲染后的确认，刷新通知不算；本进程正在记录的轮次写原 trace，重启后重新显示写启动 trace 并 observes 原 trace |
+| 恢复 | recovery.observed；旧进程、旧 span、发现时间、证据或坏段位置 | 写在启动 trace 并 observes 旧 trace；同一结论只记一次；不补造原退出码 |
 | 采集 | evidence.capture.started / segment / interrupted / finished；采集身份、有序分段和摘要 | 递归核对分段；中断与存储失败分开报告 |
 | 采集与消息绑定 | capture.bound / audio.persisted / submitted / transcription；captureId、submissionId、音频原件、转写 | 原消息通过 voice_input link 读取同一本机采集追踪，不复制或猜补设备事实 |
 | 插件配置 | plugin.configuration.requested / saved / failed；插件身份、配置代次、动作、状态与业务回执 | 配置保存不表示插件实际就绪 |
@@ -204,7 +205,13 @@ mirror_replaced 使用独立的 notification.mirror.closed：只有真实新增�
 
 业务提交与诊断追加之间使用事务内待投递事实或可重建回执引用。稳定 eventId 支持至少一次投递与去重；同身份不同内容报冲突。诊断补送不能重新执行业务。丢失的输出和模型分片不能从成功回执补造。秘密必须在进入待投递记录前脱敏。
 
-重启先核对旧记录器是否已失效。发现坏尾行时保留旧段全部字节，报告偏移、长度和摘要，在新段追加 recovery.observed。不得截断或接在坏行之后拼写。旧记录器中断不证明外部工具已停止，必须另查执行身份或业务回执。核对中断按「来源记录器 + 轨迹」读取它实际写过的事件：同一来源在该轨迹里只写过 recovery.observed、段完整可读时，后续重开不再把这份恢复观察当成新的中断；真实业务事件、坏段或观察事实变化仍再次报告，不能仅因整条轨迹已有恢复记录就跳过。
+重启先核对旧记录器是否已失效。发现坏尾行时保留旧段全部字节，报告偏移、长度和摘要，在本次启动 trace 记 recovery.observed，并以 observes 链接指向坏段所在 trace；旧 trace 不新增段。不得截断或接在坏行之后拼写。旧记录器中断不证明外部工具已停止，必须另查执行身份或业务回执。核对中断按「来源记录器 + 轨迹」读取它实际写过的事件：同一来源在该轨迹里只写过 recovery.observed、段完整可读时，后续重开不再把这份恢复观察当成新的中断；真实业务事件、坏段或观察事实变化仍再次报告，不能仅因整条轨迹已有恢复记录就跳过。
+
+恢复结论的 eventId 由旧 trace、来源与观察内容决定。写入前先查旧 trace 本身（兼容旧版本写进去的记录）和所有 observes 它的启动 trace，已有同一结论就不再记；内容变化才记新结论。一个中断记录器全部核对完、且没有遇到暂时读不了的段后，记录器目录写 `<processInstanceId>.recovered` 标记，之后启动不再逐 trace 重扫它。启动 trace 本身只装观察，它的记录器中断不再产生恢复观察，避免每次重启都多出一条。
+
+Windows 上写入方持有段文件的字节区锁时，同进程的后台恢复线程读同一段会得到“另一个程序已锁定文件的一部分”。这类读不到（segment_unavailable）按暂时情况处理：本次跳过，不记成坏段、不写 recovered 标记，下次启动再查，不再让整个历史恢复失败。
+
+读取 `readTraceReport(traceId)`（桌面 `/diagnostics/trace`）除了该 trace 自身的 `events`，还带 `observedBy`（链接到它的启动 trace）、`observations`（这些 trace 中 observes 它的事件，按落盘时间排序）和 `observationIssues`。反向链接进派生引用索引，读取前与 `findTraces` 一样增量补齐。核验器把 observations 里的 recovery.observed 计为该 trace 的 recorder_interrupted 缺口，把其中的 conversation.rendered 计入页面确认；启动 trace 自己核验时不把这些观察算作自身缺口。旧版本已经写进原 trace 的恢复与重新显示记录原样可读，不迁移、不改写。
 
 磁盘满、权限拒绝、写入失败与不支持的格式必须可见；不得删除旧记录腾空间。非关键诊断错误不应把输入或录音卡死，也不得绕过业务必须持久化的意图与回执。
 
@@ -326,7 +333,7 @@ stateDiagram-v2
     Acknowledged --> Unregistered: RA10 页面隐藏或注销
 ```
 
-确认键由页面实例、会话、来源消息、消息身份和内容摘要组成；浏览器等待异步桥接结果，桌面通道走 fetch，手机端同步返回的布尔结果也按同一等待路径处理。宿主按页面、消息身份和内容摘要给 `conversation.rendered` 固定事件身份，重送只返回已落盘结果，不重复记事件，也不删除刷盘或历史。页面确认不等于用户已读，它只证明可见页面提交了这一消息版本的真实 DOM。
+确认键由页面实例、会话、来源消息、消息身份和内容摘要组成；浏览器等待异步桥接结果，桌面通道走 fetch，手机端同步返回的布尔结果也按同一等待路径处理。宿主按页面、消息身份和内容摘要给 `conversation.rendered` 固定事件身份，重送只返回已落盘结果，不重复记事件，也不删除刷盘或历史。本进程还没往原 trace 写过事实时（重启后重新显示旧消息），确认写进启动 trace 并 observes 原 trace。页面确认不等于用户已读，它只证明可见页面提交了这一消息版本的真实 DOM。
 
 ## 实际页面与播放观察
 
