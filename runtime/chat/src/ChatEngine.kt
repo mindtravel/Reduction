@@ -31,6 +31,9 @@ interface ChatEngine {
      */
     fun remember(lines: List<SaidLine>): Boolean = false
 
+    /** The engine keeps the conversation itself: send it only the new user line, not an assembled context. */
+    val keepsContext: Boolean get() = false
+
     fun run(
         request: ChatRequest,
         tools: ToolRegistry,

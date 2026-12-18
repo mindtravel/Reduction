@@ -115,7 +115,6 @@ internal class BenchmarkChain(
         history = history,
         cards = cards,
         prompts = PromptPack,
-        gateway = gateway,
         emitter = events,
         speech = speech,
         say = {},

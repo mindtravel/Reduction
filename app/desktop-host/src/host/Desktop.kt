@@ -612,7 +612,6 @@ class Desktop(
         history = historyRepository,
         cards = cards,
         prompts = com.mindtravel.reduction.plugin.skill.PromptPack,
-        gateway = routingGateway,
         emitter = page,
         speech = speech,
         say = { cue -> audio?.play(cues.sound(cue)) ?: pageSpeech.play(0, cues.sound(cue)) },

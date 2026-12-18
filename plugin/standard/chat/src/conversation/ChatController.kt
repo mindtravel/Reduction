@@ -92,6 +92,10 @@ class ChatController(
         runCatching { selectedEngine(settings, PairedModelRole.ASSISTANT)?.remember(lines) == true }
             .onFailure { Logs.add("Lines said elsewhere were not kept: " + it.javaClass.simpleName) }.getOrDefault(false)
 
+    /** Whether this turn's engine keeps the conversation itself and needs only the new line. */
+    internal fun engineKeepsContext(settings: AppSettings): Boolean =
+        selectedEngine(settings, PairedModelRole.ASSISTANT)?.keepsContext == true
+
     /** A turn went to the main line elsewhere: whoever waits for a reply here is released at once. */
     internal fun handedOff(id: String) {
         observer?.onReplyStarted(id)

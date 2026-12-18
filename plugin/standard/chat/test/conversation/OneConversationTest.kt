@@ -61,6 +61,7 @@ class OneConversationTest {
         init {
             val engine = object : ChatEngine {
                 override fun remember(lines: List<SaidLine>): Boolean { remembered += lines; return true }
+                override val keepsContext: Boolean get() = answersArrivals
                 override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
                     val text = request.messages.last { it.role == com.mindtravel.reduction.runtime.api.model.Role.USER }.content.orEmpty()
                     if ("派工" in text && LeaveForMainLine.NAME in tools) tools.executeWithOutcome(LeaveForMainLine.NAME, "{}")
@@ -146,6 +147,8 @@ class OneConversationTest {
         assertEquals("PE02", asked.content, received.content)
         await("PE03 one main-line request") { p.desktop.requests.size == 1 }
         assertEquals(asked.id.value, p.desktop.requests.single().origin?.messageId)
+        assertEquals("the main line gets only the words, no assembled context",
+            listOf(asked.content), p.desktop.requests.single().messages.map { it.content })
         await("PE05 the answer is in the library") { p.desktop.messages().any { it.role == "assistant" } }
 
         p.sync(); p.sync()

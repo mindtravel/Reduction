@@ -203,7 +203,6 @@ class ComputerUseProductPathTest {
             history = history,
             cards = cards,
             prompts = PromptPack,
-            gateway = gateway,
             emitter = TestEventSink(),
             speech = TestSpeechController(),
             say = { _: com.mindtravel.reduction.runtime.api.audio.Cue -> },

@@ -155,7 +155,6 @@ class ProductDefaultAssemblyTest {
             history = history,
             cards = cards,
             prompts = PromptPack,
-            gateway = gateway,
             emitter = events,
             speech = TestSpeechController(),
             say = { _: Cue -> },

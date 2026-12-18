@@ -17,14 +17,12 @@ import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
-import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.chat.SaidLine
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -47,7 +45,6 @@ class ConversationAssembly(
     private val history: HistoryRepository,
     cards: CardRepository,
     prompts: PromptCatalog,
-    private val gateway: ChatGateway,
     emitter: EventSink,
     speech: SpeechController,
     say: (Cue) -> Unit,
@@ -97,8 +94,7 @@ class ConversationAssembly(
             AssistantTurnCapabilities(extensions = extensions())
         }
 
-    /** Routes each turn to the engine of the harness open at that moment; falls back to the host session. */
-    private val fallbackChat = ChatSession(gateway)
+    /** Routes each turn to the engine of the harness open at that moment; without one there is nobody to answer. */
     val chat: ChatController = ChatController(
         settingsRepository = settings,
         chatEngine = object : ChatEngine {
@@ -107,8 +103,11 @@ class ConversationAssembly(
                 current?.conversation()?.queued(previous, origin, text, images, onNotJoined, onJoined) == true
             override fun holds(origin: DispatchOrigin): Boolean? = current?.conversation()?.holds(origin)
             override fun remember(lines: List<SaidLine>): Boolean = current?.conversation()?.remember(lines) == true
-            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) =
-                (current?.conversation() ?: fallbackChat).run(request, tools, callbacks)
+            override val keepsContext: Boolean get() = true
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                val engine = current?.conversation() ?: return callbacks.onFailed("任务 Harness 没有打开，电脑现在不能回答。")
+                engine.run(request, tools, callbacks)
+            }
         },
         capabilities = capabilities(),
         speech = speech,

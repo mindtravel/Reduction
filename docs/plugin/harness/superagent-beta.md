@@ -471,6 +471,7 @@ stateDiagram-v2
 - 手机先存库再决定：`Conversation.submit` 总是先保存。电脑在线（`pc.isConnected()`）时不再回答，只通知同步，并立即放开等回答的语音话轮（不念失败提示）；同步改为每 2.5 秒看一次，直到回答到来或 3 分钟。
 - 只念一次：手机重读后把新到的助手消息交给 `HeardOnce`（本机文件 `heard-replies.json`，只存编号和建档时间）。没念过就走原有的 `autoReadIfIdle` 念一次；建档前的旧消息一律不念。电脑不参与。
 - 大旁支：电脑连不上时手机用本机模型回答，回答编号以 `branch-` 开头；模型调用 `leave_for_computer` 时以 `branch-todo-` 开头。电脑收到后把这段问答写进主会话历史（`ChatEngine.remember`，会话收件箱的“只入历史”，每条一次，OB04）；`branch-todo-` 前面那句问话再按 PE03 交给主线（OB05）。不改消息格式，旧消息、旧对话照常读。
+- 电脑侧是薄入口：主会话自己保存历史（`ChatEngine.keepsContext`），对话只把这条消息的原话、附件清单和鼠标所指交给 Super-agent，不再拼系统提示、历史窗口和上下文预算。没有打开的任务 Harness 时直接报错，不再退回一个本机 `ChatSession`；只有手机离线的大旁支用 `ChatSession`。
 - 删除：手机向电脑取工具目录和调用工作区工具（`catalog`/`extension-call`/`call`）、借电脑模型的流（`api-start/read/close`、`PhoneDotStreams`、`PhoneModelRequestClaims`、`PairedApiModel`）、补收桥（`notifications`/`ack-notification`、手机端 `acceptWorkspaceNotification`、`workspaceDeliveryReceipt`、`synchronizeWorkspaceOriginal`）、手机向电脑提问（`register-question`/`chief-question-scope`、`PhoneWorkspaceQuestions`）、`TaskHarness.pending/acknowledge/bindAssistant`、`cardsThroughWorkspace`、`AssistantToolExposure`。连接检查改用新的 `check` 操作，只带回任务角色供设置页显示。
 
 测试：`plugin/standard/chat/test/conversation/OneConversationTest.kt` 用两份真实个人库和真实加密同步走完 PE01–PE08、OB01–OB05；`SyncedTurnsTest.kt` 覆盖判定和只念一次的边界。

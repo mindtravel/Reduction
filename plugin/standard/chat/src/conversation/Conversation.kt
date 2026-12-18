@@ -404,6 +404,9 @@ class Conversation(
                     check(history.dispatchOrigin(input.id,input.at) == origin) { "消息附件已变化，请重新发送" }
                     previous to (lines.take(index) + input)
                 }
+                // The main line keeps its own history: hand it the words, attachments and pointer, nothing assembled.
+                if (chat.engineKeepsContext(settings))
+                    return@send PreparedChat(InlineImageBudget.messages(listOf(ChatMessage(input.role, input.modelContent, images = input.images))))
                 val api = settings.assistantApi
                 val profile = ModelPlugins.profile(settings.assistantProfile)
                 val cachePriced = profile?.provider?.promptCache == true &&
