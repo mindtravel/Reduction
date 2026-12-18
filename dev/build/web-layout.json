@@ -892,58 +892,6 @@
       "source": "plugin/standard/ui/resources/vendor/marked.umd.js"
     },
     {
-      "url": "vendor/mediapipe-hands/LICENSE",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/LICENSE"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hand_landmark_full.tflite",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hand_landmark_full.tflite"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hand_landmark_lite.tflite",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hand_landmark_lite.tflite"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands.binarypb",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.binarypb"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_packed_assets.data",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_packed_assets.data"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_packed_assets_loader.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_packed_assets_loader.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.data",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_simd_wasm_bin.data"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_simd_wasm_bin.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.wasm",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_simd_wasm_bin.wasm"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_wasm_bin.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_wasm_bin.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands_solution_wasm_bin.wasm",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_wasm_bin.wasm"
-    },
-    {
-      "url": "vendor/mediapipe-hands/package.json",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/package.json"
-    },
-    {
       "url": "vendor/pdf-lib/LICENSE.md",
       "source": "plugin/standard/ui/resources/vendor/pdf-lib/LICENSE.md"
     },
