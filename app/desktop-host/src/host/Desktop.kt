@@ -339,6 +339,34 @@ class Desktop(
         return org.json.JSONObject().put("ok", found.endpoint != null).put("protocol", found.endpoint?.protocol.orEmpty())
             .put("label", found.label).put("message", found.message).toString()
     }
+    // The page names each role's saved choice and never sends a key; the host reads the saved key itself
+    // and answers with balances or plans only. Reads are kept briefly and only made when the page asks.
+    private fun modelAccounts(raw: String): String {
+        val request = org.json.JSONObject(raw)
+        val refresh = request.optBoolean("refresh")
+        val saved = settings.load().roleModels
+        val answer = org.json.JSONObject()
+        val roles = request.optJSONArray("roles") ?: org.json.JSONArray()
+        for (index in 0 until roles.length()) {
+            val row = roles.optJSONObject(index) ?: continue
+            val role = row.optString("role")
+            val profile = when (role) { "assistant" -> saved.assistant; "worker" -> saved.worker; else -> continue }
+            val subscription = row.optString("subscription")
+            val account = if (subscription.isNotEmpty()) {
+                com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins
+                    .firstOrNull { it.provider == subscription }
+                    ?.let { com.mindtravel.reduction.runtime.model.ModelAccounts.read(it, com.mindtravel.reduction.runtime.api.CancelSignal(), refresh) }
+            } else {
+                // Only the choice that is saved has a saved key; an unsaved choice shows nothing yet.
+                val plugin = row.optString("plugin")
+                val api = if (plugin.isNotEmpty() && plugin == profile.plugin) profile.api() else null
+                api?.let { com.mindtravel.reduction.runtime.model.ModelAccounts.read(modelPlugins,
+                    com.mindtravel.reduction.runtime.model.AccountTarget(plugin, it.baseUrl, it.key), refresh) }
+            }
+            if (account != null) answer.put(role, account.toJson())
+        }
+        return answer.toString()
+    }
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
         com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(
             ::audioBinding, voiceSettings::audioHandle, modelHttp)
@@ -969,6 +997,7 @@ class Desktop(
             dataUsage = ::dataUsage,
             cleanupDataNow = ::cleanupDataNow,
             detectModelEndpoint = ::detectModelEndpoint,
+            modelAccounts = ::modelAccounts,
             openExportsFolder = ::openExportsFolder,
             settingsGuideBlocked = { blocked -> settingsGuideBlocked.set(blocked) }
         )

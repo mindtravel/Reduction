@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.model.completions
 
 import com.mindtravel.reduction.plugin.model.support.CompletionsEndpointGateway
+import com.mindtravel.reduction.plugin.model.support.catalogAccount
 import com.mindtravel.reduction.plugin.model.support.ProbeHttp
 import com.mindtravel.reduction.plugin.model.support.listedProtocols
 import com.mindtravel.reduction.plugin.model.support.probeSpeak
@@ -8,10 +9,12 @@ import com.mindtravel.reduction.plugin.model.support.protocolName
 import com.mindtravel.reduction.plugin.model.support.validatedCompletionOptions
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
+import com.mindtravel.reduction.runtime.model.AccountTarget
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.EndpointAnswer
 import com.mindtravel.reduction.runtime.model.EndpointProbe
 import com.mindtravel.reduction.runtime.model.EndpointTarget
+import com.mindtravel.reduction.runtime.model.ModelAccount
 import com.mindtravel.reduction.runtime.model.ModelPlugin
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,6 +34,8 @@ class CompletionsPlugin : ModelPlugin {
         validatedCompletionOptions(provider, options)
     }
     override fun probe(adapter: String): EndpointProbe = CompletionsProbe
+    // A catalogue row may declare how its provider reports a balance; the read itself is shared data-driven code.
+    override fun account(target: AccountTarget): ModelAccount? = catalogAccount(target)
 }
 
 /** Recognises an address that answers Chat Completions requests carrying a bearer key. */

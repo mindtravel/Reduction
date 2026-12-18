@@ -347,6 +347,20 @@ class CodexModelSession(
         }
     }
 
+    /** Reads plan and usage in one short-lived process; no thread or turn is started. */
+    fun account(signal: CancelSignal): com.mindtravel.reduction.runtime.model.ModelAccount? {
+        lifetime.ensureActive()
+        signal.ensureActive()
+        val started = CodexServer.start(executable, signal, discoveryTimeoutMillis, model)
+        try {
+            val connection = CodexWire({ started.readLine() }, started::write)
+            if (connection.initialize().status != CodexSubscription.Status.Ready) return null
+            return connection.account()
+        } finally {
+            started.shutdown()
+        }
+    }
+
     /** Opt-in preflight: two separate processes must produce two distinct read-only threads, no turn submitted. */
     fun probeThread(signal: CancelSignal): String {
         lifetime.ensureActive()

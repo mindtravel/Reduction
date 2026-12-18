@@ -59,6 +59,7 @@ internal class DesktopBridge(
     private val dataUsage: () -> String = { "" },
     private val cleanupDataNow: () -> String = { "" },
     private val detectModelEndpoint: (String) -> String = { "" },
+    private val modelAccounts: (String) -> String = { "{}" },
     private val openExportsFolder: () -> Boolean = { false },
     private val settingsGuideBlocked: (Boolean) -> Unit = {}
 ) {
@@ -198,6 +199,7 @@ internal class DesktopBridge(
         "dataUsage" -> dataUsage()
         "cleanupDataNow" -> cleanupDataNow()
         "detectModelEndpoint" -> detectModelEndpoint(args.getString(0))
+        "modelAccounts" -> modelAccounts(args.getString(0))
         "openExportsFolder" -> openExportsFolder()
         "settingsGuideBlocked" -> { settingsGuideBlocked(args.getBoolean(0)); null }
         // Sound and microphone belong to this machine when it has them; the page asks before using its own.

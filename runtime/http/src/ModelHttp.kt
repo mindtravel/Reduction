@@ -35,6 +35,9 @@ class ModelHttp(
 
     private val httpClient by lazy { client ?: defaultClient() }
 
+    /** The address's host, to name a service that has no display name of its own. */
+    val host: String get() = runCatching { java.net.URI(baseUrl).host }.getOrNull().orEmpty()
+
     companion object {
         private const val JSON_CONTENT_TYPE = "application/json; charset=utf-8"
         private const val MAX_REDIRECTS = 5

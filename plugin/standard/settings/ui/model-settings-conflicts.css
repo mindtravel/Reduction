@@ -17,3 +17,6 @@
 .model-conflict-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 .model-conflict-dialog :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .model-conflict-dialog [hidden] { display:none !important; }
+/* Balance or plan of the saved choice, under the role's title so it shows while the role is folded. */
+.model-account { display:block; color:var(--muted); font-size:12px; font-weight:normal; line-height:1.5; overflow-wrap:anywhere; }
+.model-account[hidden] { display:none; }

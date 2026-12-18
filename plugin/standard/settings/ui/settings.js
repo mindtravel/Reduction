@@ -59,6 +59,7 @@ window.addEventListener('reduction-task-models',({detail})=>{
   taskConfig=detail;
   rolePanels.forEach(panel=>showRole(panel,true));
   renderSharedStatus();
+  refreshAccounts();
 });
 
 function formats(types) {
@@ -390,12 +391,67 @@ function captureRole(role) {
   draft[draft.plugin] = next;
 }
 
+// Balance or plan of each role's saved choice, as the host answered. The host holds the keys and keeps
+// answers briefly; the page asks when it opens and when the person refreshes, never on a timer.
+// Only the desktop bridge answers, so the phone shows no line.
+const canReadAccounts = () => typeof window.Android?.modelAccounts === 'function';
+let accounts = {}, accountsTurn = 0;
+function accountRequest(role) {
+  const task = taskModel(role);
+  if (task) return task.provider ? {role, subscription: task.provider} : null;
+  const plugin = roleModels?.[role]?.plugin;
+  // An unsaved choice has no saved key to ask with.
+  return plugin && openedSettings?.roleModels?.[role]?.plugin === plugin ? {role, plugin} : null;
+}
+const accountKey = request => request ? (request.subscription ? 's:' + request.subscription : 'p:' + request.plugin) : '';
+async function refreshAccounts(refresh = false) {
+  if (!canReadAccounts() || !roleModels) return;
+  const turn = ++accountsTurn, button = field('refreshModelAccounts');
+  const roles = rolePanels.map(panel => accountRequest(panel.dataset.modelRole)).filter(Boolean);
+  if (refresh) button.disabled = true;
+  let answer = {};
+  try {
+    const raw = await callBridgeAsync('modelAccounts', JSON.stringify({refresh, roles}));
+    answer = typeof raw === 'string' && raw ? JSON.parse(raw) : {};
+  } catch { answer = {}; }
+  if (turn !== accountsTurn) return;
+  accounts = Object.fromEntries(roles.filter(row => answer[row.role]).map(row => [row.role, {key: accountKey(row), value: answer[row.role]}]));
+  button.disabled = false;
+  rolePanels.forEach(accountLine);
+}
+function accountClock(seconds, now) {
+  const at = new Date(seconds * 1000), pad = value => String(value).padStart(2, '0');
+  const time = pad(at.getHours()) + ':' + pad(at.getMinutes());
+  return at.toDateString() === now.toDateString() ? time : (at.getMonth() + 1) + '月' + at.getDate() + '日 ' + time;
+}
+export function accountText(account, now = new Date()) {
+  if (!account) return '';
+  const symbols = {CNY: '¥', USD: '$'};
+  const money = ({amount, currency}) => symbols[currency] ? symbols[currency] + amount : [amount, currency].filter(Boolean).join(' ');
+  const parts = [];
+  if (account.balances?.length) parts.push('余额 ' + account.balances.map(money).join(' / ') + (account.exhausted ? '，已不足' : ''));
+  const windows = (account.windows || []).map(window => (window.label ? window.label + '额度' : '额度') + '已用 ' + window.usedPercent + '%' +
+    (window.resetsAt ? '，' + accountClock(window.resetsAt, now) + ' 恢复' : '')).join('；');
+  const plan = [account.plan, windows].filter(Boolean).join(' · ');
+  if (plan) parts.push(plan);
+  return parts.join(' · ');
+}
+function accountLine(panel) {
+  const role = panel.dataset.modelRole, line = panel.querySelector('[data-model-account]');
+  const kept = accounts[role], text = kept && kept.key === accountKey(accountRequest(role)) ? accountText(kept.value) : '';
+  if (line.textContent !== text) line.textContent = text;
+  line.hidden = !text;
+  field('refreshModelAccounts').hidden = !rolePanels.some(item => !item.querySelector('[data-model-account]').hidden);
+}
+field('refreshModelAccounts').addEventListener('click', () => refreshAccounts(true));
+
 function roleStatus(panel) {
   const role = panel.dataset.modelRole;
   const draft = roleModels[role];
   const config = draft[draft.plugin];
   const status = panel.querySelector('.plugin-status');
   const task=taskModel(role);
+  accountLine(panel);
   status.toggleAttribute('data-harness-model',!!task);
   if(task||taskConfig===null||waitingForModels()){
     status.translate=!task;
@@ -822,6 +878,7 @@ function populateSettings(actual) {
   refreshAppInfo();
   savedForm = settingsFormSnapshot();
   markSettings('Ready');renderSharedStatus();
+  refreshAccounts();
 }
 export function openSettings() {
   if(formState==='Saving'||conflicts.busy)return;

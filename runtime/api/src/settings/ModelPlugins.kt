@@ -28,7 +28,19 @@ object ModelPlugins {
         val reasoningContent: Boolean = false,
         /** Whether the provider prices a prompt cache, so a growing context can be cheaper than a reboot. */
         val promptCache: Boolean = false,
+        /** The provider as the person knows it; empty falls back to the address's host. */
+        val name: String = "",
+        /** Where this provider tells an account its balance, when it does. */
+        val balance: BalanceQuery? = null,
     )
+
+    /**
+     * A balance read declared as data: one GET to [url] with the role's own key, and the answer's
+     * field names. [list] names an array of balances, or is empty when the answer is one balance.
+     * [available] names a boolean that is false when the account can no longer pay for requests.
+     */
+    data class BalanceQuery(val url: String, val amount: String, val currency: String = "",
+                            val list: String = "", val available: String = "")
     data class Profile(val id: String, val provider: Provider, val model: String?)
 
     private data class Catalog(val providers: List<Provider>, val profiles: Map<String, Profile>)
@@ -74,6 +86,16 @@ object ModelPlugins {
                 thinking = entry.optBoolean("thinking", false),
                 reasoningContent = entry.optBoolean("reasoningContent", false),
                 promptCache = entry.optBoolean("promptCache", false),
+                name = entry.optString("name"),
+                balance = entry.optJSONObject("balance")?.let { query ->
+                    BalanceQuery(query.getString("url"), query.getString("amount"), query.optString("currency"),
+                        query.optString("list"), query.optString("available")).also {
+                        // The key travels with this read, so it may only go to the provider's own https address.
+                        val uri = java.net.URI(it.url)
+                        require(uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null &&
+                            officialBaseUrls.any { base -> java.net.URI(base).host == uri.host }) { "模型插件的余额地址无效：$id" }
+                    }
+                },
             )
             check(providers.put(id, provider) == null) { "模型插件 ID 重复：$id" }
             val selections = entry.getJSONArray("profiles")

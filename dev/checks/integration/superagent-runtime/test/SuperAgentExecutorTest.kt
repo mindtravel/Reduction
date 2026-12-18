@@ -82,6 +82,9 @@ class SuperAgentExecutorTest {
             "incomplete worker model stream" to (ModelFailure(ModelFailureKind.INCOMPLETE, "模型响应未完整结束") to true),
             "wrapped incomplete worker model stream" to (IllegalStateException("模型请求失败", ModelFailure(ModelFailureKind.INCOMPLETE, "模型响应未完整结束")) to true),
             "truncated invalid output is not a transport failure" to (ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型输出不合法") to false),
+            "used-up plan reported over a 429" to (ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "额度已用完",
+                com.mindtravel.reduction.runtime.api.QuotaExhaustedException("fixture", com.mindtravel.reduction.runtime.api.QuotaExhaustedException.Kind.USAGE,
+                    cause = com.mindtravel.reduction.runtime.api.HttpStatusException(429, "rate limit"))) to false),
         )
         val observed = cases.mapValues { (_, value) -> transientFailure(value.first) }
         assertEquals("Production exception types must follow the pinned transport retry contract",
