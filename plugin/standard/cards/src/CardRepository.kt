@@ -293,15 +293,79 @@ class CardRepository(
     private val pendingChanges = ThreadLocal<MutableSet<String>>()
     private val activeSource = ThreadLocal<CardChangeSource?>()
 
+    private val activeOrigin = ThreadLocal<WriteOrigin?>()
+
     fun activeChangeSource(): CardChangeSource? = activeSource.get()
+    fun activeWriteOrigin(): WriteOrigin? = activeOrigin.get()
+
+    /**
+     * Where a write comes from: [from] is the message or task id stamped on new blocks; [userAsked]
+     * means the user asked for this change in their own words; [batchKey] collects it into one undo.
+     */
+    data class WriteOrigin(val from: String? = null, val userAsked: Boolean = false, val batchKey: String? = null)
 
     /** Scopes every card write inside [work] to one attribution until it returns. */
-    fun <T> withChangeSource(source: CardChangeSource?, work: () -> T): T {
+    fun <T> withChangeSource(source: CardChangeSource?, origin: WriteOrigin? = null, work: () -> T): T {
         val previous = activeSource.get()
+        val previousOrigin = activeOrigin.get()
         if (source != null) activeSource.set(source)
+        if (origin != null) activeOrigin.set(origin)
         try { return work() } finally {
             if (previous == null) activeSource.remove() else activeSource.set(previous)
+            if (previousOrigin == null) activeOrigin.remove() else activeOrigin.set(previousOrigin)
         }
+    }
+
+    private fun stampKey(id: String) = "card-stamps:" + id
+
+    private fun blockHash(markup: String) = BlobHash.of(markup.toByteArray(Charsets.UTF_8)).value.take(16)
+
+    private fun PersonalTransaction.stamps(id: CardId): JSONObject =
+        meta(stampKey(id.value))?.let { runCatching { JSONObject(it).getJSONObject("blocks") }.getOrNull() } ?: JSONObject()
+
+    /**
+     * The one write check and stamp every card change passes. An assistant or organizer may not
+     * change or remove a block the user wrote unless the user asked in their own words; a block
+     * without a stamp counts as the user's. New blocks are stamped with who, when and from where.
+     */
+    private fun PersonalTransaction.stampWrite(before: Card?, after: Card) {
+        val source = activeSource.get() ?: CardChangeSource.self()
+        val origin = activeOrigin.get() ?: WriteOrigin()
+        val old = before?.let { CardComponents.blockMarkup(it.document).map(::blockHash) }.orEmpty()
+        val next = CardComponents.blockMarkup(after.document).map(::blockHash)
+        val stamps = stamps(after.id)
+        if (source.kind in AGENT_KINDS && !origin.userAsked) {
+            val remaining = next.groupingBy { it }.eachCount().toMutableMap()
+            old.forEachIndexed { index, hash ->
+                val left = remaining[hash] ?: 0
+                if (left > 0) { remaining[hash] = left - 1; return@forEachIndexed }
+                val by = stamps.optJSONObject(hash)?.optString("by")
+                if (by !in AGENT_KINDS) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("protected",
+                    "第 ${index + 1} 块是用户写的，只有用户亲口要求才能改；请把建议写进回复，由用户决定")
+            }
+        }
+        val kept = old.toSet()
+        val now = System.currentTimeMillis()
+        val result = JSONObject()
+        for (hash in next) {
+            if (result.has(hash)) continue
+            val stamp = if (hash in kept) stamps.optJSONObject(hash) else JSONObject().put("by", source.kind)
+                .put("at", now).apply { source.label?.let { put("label", it) }; origin.from?.let { put("from", it) } }
+            if (stamp != null) result.put(hash, stamp)
+        }
+        setMeta(stampKey(after.id.value), if (result.length() == 0) null
+            else JSONObject().put("revision", after.lifecycleRevision()).put("blocks", result).toString())
+        origin.batchKey?.let { recordBatchEntry(it, source, before, after) }
+    }
+
+    /** Each block's stamp in directory order, null where the user wrote it; hidden from the card text. */
+    private fun PersonalTransaction.blockStamps(row: Card): JSONArray {
+        val stamps = stamps(row.id)
+        return JSONArray(CardComponents.blockMarkup(row.document).map { stamps.optJSONObject(blockHash(it)) ?: JSONObject.NULL })
+    }
+
+    fun blockStamps(cardId: String): JSONArray = store.transaction {
+        runCatching { CardId(cardId) }.getOrNull()?.let { card(it) }?.let { blockStamps(it) } ?: JSONArray()
     }
 
     private fun sourceKey(id: String) = "card-change-source:" + id
@@ -391,6 +455,29 @@ class CardRepository(
         notifyChanges(listOf(id.value))
         return true
     }
+    /** Writes [document] over the version read as [revision]; a change made since then is a version conflict. */
+    fun writeRead(cardId: String, revision: String, document: String): String {
+        val source = activeSource.get() ?: CardChangeSource.self()
+        val status = store.transaction {
+            val current = runCatching { CardId(cardId) }.getOrNull()?.let { card(it) } ?: return@transaction "not_found"
+            if (isProgramCard(current.id.value) || isProgramCard(current.path))
+                throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("permission", "程序卡只读")
+            if (current.lifecycleRevision() != revision) return@transaction "version_conflict"
+            WorkflowPromptCards.requireEditable(current.path, WorkflowPromptCards.Writer.AGENT)
+            putWithMedia(current.copy(document = CardDocument.from(document),
+                updatedAt = maxOf(System.currentTimeMillis(), Math.addExact(current.updatedAt, 1L))))
+            rememberSource(listOf(cardId), source)
+            "saved"
+        }
+        if (status == "saved") notifyChanges(listOf(cardId))
+        return status
+    }
+
+    override fun quickEditTool(messageId: String, pointer: String?): com.mindtravel.reduction.runtime.loading.tool.ChatTool =
+        QuickEdit(this, messageId, pointer?.let { runCatching { JSONObject(it) }.getOrNull() })
+
+    override fun messageUndo(messageId: String): CardLinks.Undo? = QuickEdit.undo(this, messageId)
+
     private fun editorCardScope(library: LibraryId): String {
         val generation = CardWriteGeneration.read(cache.absoluteFile.parentFile)
         return BlobHash.of(JSONArray(listOf(generation, library.value)).toString().toByteArray(Charsets.UTF_8)).value
@@ -412,6 +499,7 @@ class CardRepository(
         val revision = row.lifecycleRevision()
         JSONObject().put("cardId", id.value).put("path", row.path).put("revision", revision)
             .put("scope", editorCardScope(libraryId)).put("content", CardDocument.from(row.document))
+            .put("stamps", blockStamps(row))
             .apply { sourceForInTransaction(id.value, revision)?.let { put("source", it) } }.toString()
     }
 
@@ -449,6 +537,10 @@ class CardRepository(
     override fun availableUndos(undos: List<CardLinks.Undo>): List<CardLinks.Undo> = runCatching {
         store.transaction {
             undos.filter { undo ->
+                CardLinks.batchOf(undo)?.let { batch ->
+                    return@filter cardBatch(runCatching { CardBatchId(batch) }.getOrNull() ?: return@filter false)
+                        ?.entries?.any { !it.undone && batchUndoProblem(it, card(it.cardId)) == null } == true
+                }
                 val id = runCatching { java.net.URLDecoder.decode(undo.href.removePrefix("#card="), "UTF-8") }.getOrDefault("")
                 id.isNotEmpty() && isUndoAvailable(id, undo.beforeRevision)
             }
@@ -537,12 +629,16 @@ class CardRepository(
      * changed the card in between, undo goes back only to that later version and never past it.
      */
     fun recordBatchChange(key: String, source: CardChangeSource, before: Card?, after: Card?) {
+        store.transaction { recordBatchEntry(key, source, before, after) }
+    }
+
+    private fun PersonalTransaction.recordBatchEntry(key: String, source: CardChangeSource, before: Card?, after: Card?) {
         val card = after ?: before ?: return
         val afterRevision = after?.lifecycleRevision().orEmpty()
         val beforeRevision = before?.lifecycleRevision().orEmpty()
         if (beforeRevision == afterRevision || isProgramCard(card.id.value) || isProgramCard(card.path)) return
         val id = CardBatchId(cardBatchId(key))
-        store.transaction {
+        run {
             val existing = cardBatch(id)
             if (existing == null) cardBatches().sortedByDescending { it.at }.drop(MAX_BATCHES - 1).forEach { deleteCardBatch(it.id) }
             val entries = existing?.entries.orEmpty().toMutableList()
@@ -1052,7 +1148,10 @@ class CardRepository(
             setMeta("card-draft-attachment:" + key, null)
         }
         val document = normalizeCardLinks(row.document)
-        put(row.copy(document=document, attachments=attachments))
+        val before = card(row.id)
+        val next = row.copy(document=document, attachments=attachments)
+        put(next)
+        stampWrite(before, card(row.id) ?: next)
     }
     override fun mediaIn(body: String): List<String> = mediaReferences(body, MEDIA_REF)
     override fun saveMedia(bytes: ByteArray, extension: String): String? {
@@ -1121,6 +1220,10 @@ class CardRepository(
     override fun heldMediaType(name: String): String? = previewAttachment(name.removePrefix("file/"))?.mediaType
     companion object {
         const val TASK_LEDGER_ID = "/task-ledger"
+        /** Writers that are not the user; their blocks are not protected from one another. */
+        private val AGENT_KINDS = setOf(CardChangeSource.ASSISTANT, CardChangeSource.ORGANIZER)
+        /** One conversation message's card changes form one batch. */
+        fun messageBatchKey(messageId: String) = "message:$messageId"
         /** Older batches are dropped when a new one starts. */
         const val MAX_BATCHES = 100
         /** One task's card changes form one batch. */

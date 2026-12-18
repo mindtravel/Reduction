@@ -30,6 +30,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolGroup
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
+import com.mindtravel.reduction.runtime.loading.tool.ConversationCardAccess
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
 import com.mindtravel.reduction.runtime.api.model.ToolCall
@@ -109,6 +110,15 @@ internal class WorkspaceToolBindings(
         val child=subagents?.binding(info.id)
         val childService=if(main) null else subagents
         val managedJobs = shellJobs
+        // The main session's small card edit, for the user message it is answering.
+        val quickEditCards = (cardLibrary as? ConversationCardAccess)?.takeIf { main }
+        val quickEditSpec = quickEditCards?.quickEditTool("", null)?.spec
+        fun quickEdit(): ChatTool {
+            val trigger = runtime.store.read.recentTriggers(limit = 50).firstOrNull { it.source == AssistantIngress.SOURCE }
+            val messageId = trigger?.meta?.get("originMessageId") as? String ?: throw ToolProblem("unavailable", "没有正在回答的消息")
+            val pointer = originalStore.transaction { message(MessageId(messageId))?.pointerContext }
+            return checkNotNull(quickEditCards?.quickEditTool(messageId, pointer))
+        }
         fun freshTicket(): Ticket? {
             cancel.ensureActive()
             runtime.lifetime.ensureActive()
@@ -142,7 +152,8 @@ internal class WorkspaceToolBindings(
         val harnessGroup = if (main) ToolGroup(
             TicketGrant.HARNESS_MAIN, CapabilityProvider.HARNESS, CapabilityRisk.READ,
             OrchestrationTools.roleToolNames(worker = false)
-                .filter { it in MAIN_SESSION_TOOLS }.toSet() + "submit_reply"
+                .filter { it in MAIN_SESSION_TOOLS }.toSet() + "submit_reply" +
+                listOfNotNull(quickEditSpec?.name)
         ) else ToolGroup(
             "harness.worker.mutate", CapabilityProvider.HARNESS, CapabilityRisk.MUTATE,
             (if (child == null) OrchestrationTools.roleToolNames(worker = true)
@@ -248,7 +259,9 @@ internal class WorkspaceToolBindings(
                         it.id == workspaceTicket && liveTicket(it) && latestAssignment(it)?.id == assignment
                     } == true
                 },
-                task = initial?.let { ToolTask(it.id, it.title) },
+                task = initial?.let { ToolTask(it.id, it.title, userAsked = it.origin.triggerIds.any { trigger ->
+                    runtime.store.triggers.get(trigger)?.let { t -> t.source == AssistantIngress.SOURCE && t.human } == true
+                }) },
                 openSettings = if (main) openSettings else null
             ))) }
         }
@@ -296,6 +309,7 @@ internal class WorkspaceToolBindings(
         }
         val allExtraSpecs: List<ToolSpec> =
             (if (managedJobs==null) emptyList() else WorkspaceToolPolicy.JOB_TOOLS).plus(if (childService==null) emptyList() else WorkspaceToolPolicy.CHILD_TOOLS)
+                .plus(listOfNotNull(quickEditSpec))
         val allExtraNames: Set<String> = allExtraSpecs.mapTo(linkedSetOf()) { it.name }
         fun extraSpecs(): List<ToolSpec> {
             if (allExtraSpecs.isEmpty()) return emptyList()
@@ -488,6 +502,11 @@ internal class WorkspaceToolBindings(
                     return { (when {
                         blocked!=null -> HarnessToolResult(failureText(call, blocked),false,"permission")
                         WorkspaceToolPolicy.JOB_TOOLS.any { it.name==call.name } -> checkNotNull(managedJobs).executeTool(call, info.id, assignment, cancel)
+                        call.name==quickEditSpec?.name -> try {
+                            HarnessToolResult(quickEdit().executeWithOutcome(call.arguments).text, true)
+                        } catch (problem: ToolProblem) {
+                            HarnessToolResult(ToolFailures.textFor(problem, call.name, failureSchema(call.name)), false, problem.code)
+                        }
                         else -> checkNotNull(childService).executeTool(intent, info, child?.root ?: info.id, assignment, cancel, { harnessAllows("subagent") }, ::assignmentActive)
                     }).also { record(intent,it) } }
                 }

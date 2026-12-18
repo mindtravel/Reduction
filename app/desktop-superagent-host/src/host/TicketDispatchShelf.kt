@@ -191,7 +191,7 @@ internal class TicketDispatchShelf(
             val item = properties.getJSONObject("decisions").getJSONObject("items")
             item.getJSONObject("properties").remove("worktree_name")
             item.getJSONObject("properties").put("workspaces", JSONObject().put("type", "array")
-                .put("description", "accept：这个任务涉及的工作区名，第一个是主工作区；省略或空数组表示与文件夹无关。")
+                .put("description", "accept：这个任务涉及的工作区名，从本轮列出的工作区里选，第一个是主工作区；省略或空数组表示与文件夹无关。")
                 .put("items", JSONObject().put("type", "string")))
             item.getJSONObject("properties").put("deliverables", JSONObject().put("type", "array")
                 .put("description", "accept：可选，声明这次要交的成品种类：paper 是中英逐页对照卡，slides 是卡内可播放编辑的演示。省略时不额外要求格式。")

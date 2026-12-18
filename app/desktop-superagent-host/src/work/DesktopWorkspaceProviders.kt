@@ -94,7 +94,8 @@ fun workspaceToolFactory(
         fileScope = policy::requireFile) }
     val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check, PromptPack,
         replyKey = { context.binding.replyKey() }, taskTitle = { context.binding.task?.title },
-        batchKey = { context.binding.task?.id?.let { CardRepository.taskBatchKey(it) } })
+        batchKey = { context.binding.task?.id?.let { CardRepository.taskBatchKey(it) } },
+        userAsked = { context.binding.task?.userAsked == true })
     val originals = TaskOriginals(objects, state)
     val selection = binding.materials.snapshot()
     val record = binding.workRecord

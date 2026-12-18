@@ -54,26 +54,29 @@ export function renderReplyCardLinks(container, cards, undos = [], onUndo = null
     styleCardLink(link); row.append(link);
   }
   for (const undo of Array.isArray(undos) ? undos : []) {
-    if (!undo || typeof undo.href !== 'string' || !undo.href.startsWith('#card=') ||
-        typeof undo.beforeRevision !== 'string' || !undo.beforeRevision) continue;
-    const id = decodedCardId(undo.href);
-    if (!validCardId(id)) continue;
+    if (!undo || typeof undo.href !== 'string' || typeof undo.beforeRevision !== 'string' || !undo.beforeRevision) continue;
+    // One message's quick edits are undone together: the entry names that batch, not a card.
+    const batchId = undo.href.startsWith('#card-batch=') ? undo.href.slice('#card-batch='.length) : '';
+    if (batchId ? batchId !== undo.beforeRevision : !undo.href.startsWith('#card=')) continue;
+    const id = batchId ? '' : decodedCardId(undo.href);
+    if (!batchId && !validCardId(id)) continue;
     const control = document.createElement('button');
     control.type = 'button'; control.className = 'reply-card-undo'; control.contentEditable = 'false';
-    control.dataset.cardId = id; control.dataset.revision = undo.beforeRevision;
+    if (batchId) control.dataset.batchId = batchId;
+    else { control.dataset.cardId = id; control.dataset.revision = undo.beforeRevision; }
     const title = typeof undo.title === 'string' && undo.title.trim() ? undo.title : id;
-    control.textContent = '撤销';
-    control.title = '撤销对「' + title + '」的改动';
+    control.textContent = batchId ? '已改 · 撤销' : '撤销';
+    control.title = batchId ? '撤销这条消息改动的全部卡片' : '撤销对「' + title + '」的改动';
     control.setAttribute('aria-label', control.title);
     control.style.cssText = 'font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:0.22em;text-decoration-color:color-mix(in srgb,currentColor 38%,transparent);';
     if (typeof onUndo === 'function') {
       control.onclick = async () => {
         control.disabled = true;
         let result;
-        try { result = await onUndo({...undo, cardId: id}); } catch { result = {status: 'unavailable'}; }
-        if (result?.status === 'saved') {
+        try { result = await onUndo(batchId ? {...undo, batchId} : {...undo, cardId: id}); } catch { result = {status: 'unavailable'}; }
+        if (['saved', 'undone', 'partial'].includes(result?.status)) {
           control.textContent = '已撤销';
-        } else if (result?.status === 'version_conflict' || result?.status === 'not_found') {
+        } else if (['version_conflict', 'not_found', 'skipped'].includes(result?.status)) {
           control.remove();
           if (!row.children.length) row.remove();
         } else {

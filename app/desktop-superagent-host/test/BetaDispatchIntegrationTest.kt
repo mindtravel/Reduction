@@ -1514,7 +1514,7 @@ class BetaDispatchIntegrationTest {
             h.await("worker tools") { h.gateway.workerTools.isNotEmpty() }
             assertEquals(
                 setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
-                    "search_cards", "read_card", "submit_reply", "read", "workspace_summary", "open_settings"),
+                    "search_cards", "read_card", "submit_reply", "read", "workspace_summary", "open_settings", "quick_edit"),
                 h.gateway.masterTools.first().toSet())
             assertEquals(
                 setOf(
@@ -1622,7 +1622,7 @@ class BetaDispatchIntegrationTest {
 
 
             assertEquals(setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
-                "search_cards", "read_card", "submit_reply", "read", "workspace_summary", "open_settings"),
+                "search_cards", "read_card", "submit_reply", "read", "workspace_summary", "open_settings", "quick_edit"),
                 h.gateway.masterTools.single().toSet())
             assertEquals(betaMasterPrompt(), h.gateway.masterSystemPrompts.first())
             assertFalse("the orchestrator must not receive the worker delivery rule",

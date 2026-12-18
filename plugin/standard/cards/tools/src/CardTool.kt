@@ -203,7 +203,9 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         val active = cards.activeChangeSource()
         val source = if (parsed == IMPORT || parsed == IMPORT_MARKDOWN) CardChangeSource.import()
             else active ?: CardChangeSource.assistant()
-        return cards.withChangeSource(source) { executeAction(argumentsJson, commit, delivery) }
+        // Without a task's origin this tool answers the user's own request in the conversation.
+        val origin = cards.activeWriteOrigin() ?: CardRepository.WriteOrigin(userAsked = true)
+        return cards.withChangeSource(source, origin) { executeAction(argumentsJson, commit, delivery) }
     }
 
     private fun executeAction(argumentsJson: String, commit: CardCommit?, delivery: ((String,CardSnapshot?) -> Unit)?): String {

@@ -51,7 +51,9 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                             private val replyKey: () -> String = { "" },
                             private val taskTitle: () -> String? = { null },
                             /** Card changes made under one key, such as one task, form one undoable batch. */
-                            private val batchKey: () -> String? = { null }) {
+                            private val batchKey: () -> String? = { null },
+                            /** The task came from the user's own message; otherwise the user's blocks are protected. */
+                            private val userAsked: () -> Boolean = { false }) {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
@@ -147,7 +149,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                         }
                         val source = if (action == CardAction.IMPORT || action == CardAction.IMPORT_MARKDOWN) CardChangeSource.import()
                             else CardChangeSource.assistant(taskTitle())
-                        val output = cards.withChangeSource(source) { tool.execute(args.put("card",reference).toString(),commit,delivery) }
+                        val output = cards.withChangeSource(source, CardRepository.WriteOrigin(from = batchKey(), userAsked = userAsked())) { tool.execute(args.put("card",reference).toString(),commit,delivery) }
                         val after = target.id?.let(::cardById) ?: cards.resolve(reference)?.let { cardById(it.id.value) }
                         track(source, prior, after)
                         val edited = if (action != CardAction.UNDO && action.effect == CardEffect.EDIT)
@@ -269,7 +271,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
 
     fun execute(request: ManagedCardRequest, operationId: String, checkActive: () -> Unit = {}): ToolExecution {
         val changeSource = CardChangeSource.assistant(taskTitle())
-        return cards.withChangeSource(changeSource) {
+        return cards.withChangeSource(changeSource, CardRepository.WriteOrigin(from = batchKey(), userAsked = userAsked())) {
         var firstCommit = false
         val (receipt, source) = try {
             cards.cardTransaction {

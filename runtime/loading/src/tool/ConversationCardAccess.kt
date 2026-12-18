@@ -24,4 +24,10 @@ interface ConversationCardAccess {
 
     /** The reply's available undo entries, folded to at most one per card. */
     fun availableUndos(undos: List<CardLinks.Undo>): List<CardLinks.Undo> = emptyList()
+
+    /** The small card-change tool for the user's message [messageId]; [pointer] is its pointer context JSON. */
+    fun quickEditTool(messageId: String, pointer: String?): ChatTool? = null
+
+    /** The "已改 · 撤销" entry when [messageId] changed cards, or null. */
+    fun messageUndo(messageId: String): CardLinks.Undo? = null
 }

@@ -37,6 +37,16 @@ export function undoCardChange(cardId, revision, content) {
   }
 }
 
+/** Undoes every card change of one batch, such as one message's quick edits. */
+export function undoCardBatch(batchId) {
+  try {
+    const raw = callBridge('undoCard', JSON.stringify({batchId}));
+    return raw ? JSON.parse(raw) : {status:'unavailable'};
+  } catch {
+    return {status:'unavailable'};
+  }
+}
+
 const revisionPattern = /^[0-9a-f]{64}$/;
 const snapshots = new Map();
 
