@@ -338,3 +338,19 @@ private class ManagementApiFixture(private val directory:File,private val name:S
     }
     private fun <T> unavailable():CompletionStage<T> = CompletableFuture.failedFuture(IllegalStateException("Capability is not installed in API fixture"))
 }
+
+/** Full structural comparison: object member order is irrelevant; arrays, missing members and explicit null are not. */
+internal fun managementDifference(expected:Any?,actual:Any?,path:String="$"):String? {
+    if(expected is Map<*,*> && actual is Map<*,*>) {
+        if(expected.keys!=actual.keys)return path+": keys expected "+expected.keys+" but were "+actual.keys
+        for(key in expected.keys) managementDifference(expected[key],actual[key],path+"."+key)?.let{return it}
+        return null
+    }
+    if(expected is List<*> && actual is List<*>) {
+        if(expected.size!=actual.size)return path+": size expected "+expected.size+" but was "+actual.size
+        for(i in expected.indices) managementDifference(expected[i],actual[i],path+"["+i+"]")?.let{return it}
+        return null
+    }
+    if(expected is Number && actual is Number && expected.toDouble()==actual.toDouble())return null
+    return if(expected==actual)null else path+": expected "+expected+" but was "+actual
+}

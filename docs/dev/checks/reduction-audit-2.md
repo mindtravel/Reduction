@@ -156,7 +156,7 @@
 | 其他（`tests/`、Go 测试） | ~1,790 | |
 | **合计** | **约 132,374** | 与 brief 的 132,385 基本一致 |
 
-夹具单独看：`policy-conformance.json` 79,397 行、`upstream-conformance.json` 35,226 行、`management-reference.json` 5,603 行，合计约 **120k 行**，都由生成脚本产出（`policy-conformance.mjs`、`management-reference.mjs`）。这些不是“测试逻辑”，但按行数算，是总量最大的单一来源。（后续：前两份及 `policy-conformance.mjs` 已随上游一致性基准删除，`management-reference.json` 仍在。）
+夹具单独看：`policy-conformance.json` 79,397 行、`upstream-conformance.json` 35,226 行、`management-reference.json` 5,603 行，合计约 **120k 行**，都由生成脚本产出（`policy-conformance.mjs`、`management-reference.mjs`）。这些不是“测试逻辑”，但按行数算，是总量最大的单一来源。（后续：三份夹具及其生成器都已随上游一致性基准删除。）
 
 ### 3.2 五类可疑测试
 

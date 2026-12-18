@@ -8,7 +8,6 @@ kotlin {
     jvmToolchain(17)
     sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 }
-sourceSets.test { resources.setSrcDirs(listOf("resources")) }
 
 dependencies {
     testImplementation(project(":data"))
