@@ -145,27 +145,10 @@ val verifyWorkspaceNetwork by tasks.registering(Exec::class) {
 // taken from the build cache restores none of them, so a gate on a fresh copy of the source would
 // find the receipts missing. These tests therefore always run where their receipts are needed.
 val receiptTestProjects = setOf(":app:desktop-host", ":app:desktop-superagent-host", ":platform:android",
-    ":plugin:tool:workspace", ":plugin:standard:cards:format", ":dev:checks:integration:superagent-runtime")
+    ":plugin:standard:cards:format", ":dev:checks:integration:superagent-runtime")
 allprojects {
     if (path in receiptTestProjects) tasks.withType<Test>().configureEach {
         outputs.cacheIf("later checks read receipt files this test run writes") { false }
-    }
-}
-val verifyHarnessReceipts by tasks.registering {
-    group = "verification"
-    description = "Verify dispatch, card delivery, task card links and correction state machines from test receipts."
-    dependsOn(":app:desktop-superagent-host:test", ":plugin:standard:cards:format:test",
-        ":dev:checks:integration:superagent-runtime:test")
-    doLast {
-        for (args in listOf(
-            listOf("dev/checks/app/desktop-superagent-host/card-delivery.mjs"),
-            listOf("dev/checks/app/desktop-superagent-host/task-card-links.mjs"),
-            listOf("dev/checks/app/desktop-superagent-host/ticket-changes.mjs"),
-            listOf("dev/checks/plugin/harness/superagent/request-correction.mjs")
-        )) project.exec {
-            workingDir(projectDir)
-            commandLine(listOf("node") + args.map { if (it.startsWith("dev/")) file(it).absolutePath else it })
-        }
     }
 }
 tasks.register("verifyRelease") {
@@ -176,10 +159,6 @@ tasks.register("verifyRelease") {
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
     dependsOn(":plugin:model:codex:verifyModalities", ":plugin:model:codex:verifyCodexSession")
-    // The receipt checks (verifyHarnessReceipts, verifyMcpTraces, verifySlideAi, verifyCodex*,
-    // verifyLocalAgent*, verifyPhoneTraces) re-read files the tests leave behind and repeat what
-    // those tests already assert. They failed releases without a product fault, so they are no
-    // longer part of the gate; each can still be run by name.
     dependsOn(":app:desktop-host:verifySelectedDesktop",
         "verifyToolMedia", "verifyMcpContract", "verifyWorkspaceNetwork")
     dependsOn("verifyTestLayout", "verifyPluginBoundaries", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
@@ -291,11 +270,6 @@ gradle.buildFinished {
     })
 }
 
-tasks.register("compileCiInputs") {
-    group = "build"
-    description = "Compile the release distribution and Android release candidate consumed by the CI compile/freeze producer."
-    dependsOn(":platform:android:assembleRelease", ":platform:windows:installDist")
-}
 
 tasks.register("compileCiDebugInputs") {
     group = "build"

@@ -280,7 +280,7 @@ stateDiagram-v2
 
 HC02 从模型实际收到的后续请求、工具调用 ID 和效果记录取证，至少执行 40 个批次，并覆盖跨材料页和超过 24 个前置步骤的包式 Harness。HC03 对同一有效引用读取超过旧公式允许的次数，并核对页正文、偏移及引用拒绝。HC04 使用连续与交替失败，核对 orchestrator 实际收到的调用 ID 与失败回执、结构化继续或调整决定，以及决定后的真实工具效果。HC09/HC10 核对账本中的明确决定与暂停/停止状态，之后不得出现工具效果；Shell 的“停止”以助手退出、作业对象无存活进程为准，不能只凭发出取消信号记为已停止。HC05 捕获 orchestrator 的真实提交与完成结果；HC06 在超过旧限制后取消，并观察没有后续工具效果。HC07 保留重试规则并证明已执行工具不被重放；HC08 注入超大批次和重复调用 ID，所有工具均不得执行。另破坏实际观测序列中的完成结果，状态机必须拒绝该负对照。
 
-HC11 从实际缺文件的节点输出进入监督，orchestrator 的调整指导触发后续尝试并产生原要求的文件；已完成节点和已有副作用保持。端到端回归入口为 [工作区连续执行](../../../dev/checks/platform/windows/workspace-paged-continuation.cjs)，使用隔离模型 HTTP 服务和真实桌面工单库。
+HC11 从实际缺文件的节点输出进入监督，orchestrator 的调整指导触发后续尝试并产生原要求的文件；已完成节点和已有副作用保持。
 
 HC06 的撤权场景在第 40 个真实工具回执后保持一条无新事件的模型 HTTP 响应，再删除实际工作区绑定。设置保存后的 syncBindings 立即对仍由本次 signal/epoch 持有且已失去原 root 的执行请求取消；HTTP 必须关闭，不能等下一段模型输出。仅模型配置或 writable 标志变化不等于解绑。stopped/effectKnown 仍由执行者清理并归还后写入，通知方不伪造停止回执。
 
@@ -305,4 +305,4 @@ stateDiagram-v2
 
 每页最多 30 条，`total` 为该列表当前总数，`nextOffset` 表示还有下一页；页面读取的是调用时的账本。`directory` 的每行给出待办和待答数量。查询不增加文件、回答、任务写入权限，正式提示词保持原文。
 
-验收从真实工具注册表和隔离 SQLite 账本读取回执（手机的 `catalog`/`extension-call` 已删除），比较读取前后持久化记录，覆盖 WR01–WR06。运行 `:platform:windows:runAssistantWorkspaceReadContract` 后，用 `node dev/checks/platform/windows/assistant-workspace-read.mjs <回执.json>` 核对图与实测轨迹；反例必须能定位到对应 WR 边。
+验收从真实工具注册表和隔离 SQLite 账本读取回执（手机的 `catalog`/`extension-call` 已删除），比较读取前后持久化记录，覆盖 WR01–WR06。由 `:platform:windows:runAssistantWorkspaceReadContract` 运行。

@@ -69,4 +69,4 @@ stateDiagram-v2
 
 浏览器检查读取实际提交参数和失败后保留的附件；聊天测试重开个人库，核对原始字节、稳定身份与真实模型请求。工单测试核对实际冻结文件、Shell 输入路径、摘要和重试工单身份，同时覆盖缺原件、伪造引用及撤权。手机测试核对同步先于委派、取消不派单以及控制请求不含文件内容。测试边编号与上图一致，错误状态或缺少回执必须使状态机验证失败。
 
-`node --test dev/checks/plugin/standard/ui/chat-attachments.test.mjs` 在浏览器中检查原始文件读取、排队、100 MiB 合计边界、预览及拒收重试。已构建的桌面分发运行 `node dev/checks/platform/windows/markdown-drop-host.cjs`，通过真实宿主拒收、保存及重启后的原件下载产生 AF01–AF03 观察，交由 [保存状态适配器](../../../../dev/checks/plugin/standard/ui/attachment-save.mjs) 校验；改坏原件摘要或删除成功回执的负对照必须失败。
+`node --test dev/checks/plugin/standard/ui/chat-attachments.test.mjs` 在浏览器中检查原始文件读取、排队、100 MiB 合计边界、预览及拒收重试。

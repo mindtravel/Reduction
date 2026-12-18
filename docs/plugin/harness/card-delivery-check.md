@@ -31,7 +31,6 @@ CEK01–05 用隔离桌面宿主提交任务，检查真实派单回执、执行
 bash gradlew :app:desktop-superagent-host:test --tests '*CardDeliveryRegressionTest'
 bash gradlew :plugin:standard:cards:format:test --tests '*CardDeliveryEvidenceTest'
 node --test plugin/standard/cards/format/test/js/card-format.test.mjs
-node dev/checks/app/desktop-superagent-host/card-delivery.mjs
 ```
 
 ## 待用户定稿

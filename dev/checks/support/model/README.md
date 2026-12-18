@@ -4,8 +4,6 @@
 
 ## 项目中怎样用
 
-在已构建桌面分发、已安装浏览器测试依赖的工作树，从仓库根目录运行 `node dev/checks/integration/chat-and-harness.mjs`，可连续核验桌面和浏览器流程。Android 更新使用独立的模拟器测试入口。
-
 | 流程 | 图上的操作与观察点 | 在仓库根目录运行 |
 | --- | --- | --- |
 | [对话输入框](../../../../docs/plugin/standard/chat/chat-composer.md) | E 系列。浏览器执行输入、翻历史、刷新和发送，回读正文、草稿和宿主记录 | `node dev/checks/plugin/standard/ui/chat-composer-contract.mjs` |
@@ -21,7 +19,6 @@
 | [页面显示确认](../../../../docs/logging/diagnostics/README.md#页面显示确认) | RA01–RA10。登记先于确认、异步确认、按页面和消息版本去重、失败重试、失效页面迟到结果忽略 | `node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>` |
 | [手写板圈画批注](../../../../docs/platform/windows/pen-annotation.md) | INK 系列从原生画层核对落笔、录音和确认。PEN 系列从隔离宿主核对转写、补字、去重和图文答复 | [运行 Windows 模拟](../../../../docs/platform/windows/pen-annotation.md#运行模拟) |
 | [Assistant 工具轮次](../../../../docs/plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) | H 系列。点名卡和未授权卡分别走成功与拒绝，比较真实工具事件、模型接收到的第二轮请求和重开后的答复 | `node --test dev/checks/integration/application/agent-contract-regression.test.mjs` |
-| [工单生命周期](../../../../docs/overview/agent-workflow.md) | W 系列。观察桌面宿主领取、暂停、恢复、交付和停止工单后的账本状态 | `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` |
 | [任务结果播报时机](../../../../docs/plugin/harness/agent-company/superagent-conversation-delivery.md#任务结果播报时机) | CX08–CX13。真实语音控制器在空闲、播放、录音、取消和清空历史时合成与播放任务结果的次数和顺序 | `./gradlew :plugin:standard:voice:test` |
 | [录音的所有权与期限](../../../../docs/app/desktop.md#录音的所有权与期限) | CAP01–CAP14。真实录音协调器在让路成功、超时强制结束、强制结束失败、预留和租约期限、释放失败与强制收回以及结束前定用途下的设备状态 | `./gradlew :dev:checks:integration:desktop-windows:test` |
 | [Android 应用更新](../../../../docs/platform/android/update.md) | U 系列与 UT 系列。核对从已配对电脑读清单、续传、摘要校验、安装时机及草稿保存 | `./gradlew :platform:android:verifyUpdateContracts` |

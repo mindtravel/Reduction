@@ -208,4 +208,4 @@ stateDiagram-v2
   Failed --> [*]
 ```
 
-验收从测试网关记录实际命令、探测次数、切换后的异常和界面错误事件。先运行 `./gradlew :platform:android:testReleaseUnitTest --tests '*UpdateConnectionTest*'`，再运行 `node dev/checks/platform/android/update-connection.mjs`。
+验收从测试网关记录实际命令、探测次数、切换后的异常和界面错误事件。运行 `./gradlew :platform:android:testReleaseUnitTest --tests '*UpdateConnectionTest*'`。

@@ -31,14 +31,3 @@ npm run preview --prefix dev/checks
 
 脚本同时检查前端 JS 运行时错误与各场景断言。它不是 Android 真机测试，只用于快速看 UI、Markdown/数学渲染和交互状态。
 
-## 390 CSS 像素下检查当前任务页
-
-任务页通过宿主任务接口读取已授权工作区目录、任务列表和所选任务详情。从仓库根目录运行这条定向浏览器回归：
-
-```bash
-node dev/checks/plugin/standard/ui/phone-workspaces-contract.mjs
-```
-
-夹具使用 390 × 844 视口，核对打开任务、读取已完成任务、返回列表、筛选、切换工作区授权、断线和重试。检查请求中的工作区及授权范围，拒绝授权变化前的迟到回执，错误时不得残留旧任务内容。夹具只使用合成回执，不执行用户任务。
-
-主入口 `npm run preview --prefix dev/checks` 还检查当前任务状态刷新、详情回读，以及在任务页和卡片页之间切换时保留聊天草稿。需要检查真实持久化时，使用上面的隔离宿主旅程。旧卡片页进度面板的 Console 样例（`.run-open-card` 与直接注入 `onAgentActivity`）已不能打开当前任务页。

@@ -363,8 +363,6 @@ node dev/checks/logging/diagnostics/diagnostics.mjs --phone-claims <桌面执行
 node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>
 node dev/checks/plugin/standard/ui/chat-composer-contract.mjs <隔离回执目录>
 node dev/build/activity-view/check.mjs
-node dev/checks/platform/windows/conversation-diagnostics.cjs
-node dev/checks/platform/windows/conversation-diagnostics.cjs --real
 npm --prefix dev/docs-site test
 ```
 

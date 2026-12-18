@@ -31,14 +31,3 @@ Run from the repository root. The shared browser fixture uses Edge on Windows an
 
 The script also checks for frontend JS runtime errors and each scenario’s assertions. It is not an Android real-device test; it is only for quickly viewing the UI, Markdown/math rendering, and interaction states.
 
-## Check the current task page at 390 CSS pixels
-
-The task page reads the authorized workspace directory, task list and selected task record through the host task interface. Run this focused browser regression from the repository root:
-
-```bash
-node dev/checks/plugin/standard/ui/phone-workspaces-contract.mjs
-```
-
-The fixture uses a 390 × 844 viewport and checks opening tasks, reading a completed task, returning to the list, filtering, changing workspace authorization, disconnecting and retrying. It verifies the requested workspace and scope, rejects stale replies after an authorization change, and requires errors to leave no stale task content. It uses synthetic receipts and does not execute user work.
-
-The main `npm run preview --prefix dev/checks` entry also checks task status refresh, detail readback and preservation of the chat draft across the current task and card pages. Use the host journey above for persistence against an isolated real library. The retired Cards progress-panel console fixture (`.run-open-card` and direct `onAgentActivity` injection) no longer opens the current task page.

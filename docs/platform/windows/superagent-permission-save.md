@@ -51,8 +51,6 @@ Root 先串行构建当前 :platform:windows:installDist 和 :platform:windows:t
 REDUCTION_TEST_JAVA=/path/to/jdk17/bin/java \
 REDUCTION_TEST_LIBRARY=/path/to/frozen/lib \
 node dev/checks/platform/windows/superagent-permission-save.cjs /path/to/new-evidence
-
-node dev/checks/platform/windows/verify-superagent-permission-save.mjs /path/to/new-evidence/observed.json /path/to/report.json
 ~~~
 
 观测文件包含 HTTP 请求/回执、只读 Core 快照、独立设置读回、实际模型工具调用、宿主进程身份与退出时间、文件计数、候选和测试源码摘要。失败仍保留完整 profile 和日志。清理只写本轮 release 标记并关闭本轮 MainKt/观察器，不修改已有应用资料。

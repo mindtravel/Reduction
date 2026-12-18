@@ -40,7 +40,7 @@ stateDiagram-v2
 
 可单独打开[状态图](../archive/overview/agent-company-states.svg)或[交接时序图](../archive/overview/agent-company-handoff.svg)。
 
-运行 `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` 可按边号复现。测试使用本地模型夹具和已构建的桌面宿主，在隔离工作区交办、重启、恢复和停止工单。它从 SQLite 按提交顺序读取每个事件的状态，并核对重新领取的执行代数、节点尝试次数和最终交付。[工单测试](../../dev/checks/platform/windows/workspace-dag.cjs) · [账本与图的对照](../../dev/checks/platform/windows/ticket-lifecycle.mjs)
+原先按边号复现本图的 `workspace-dag.cjs` 只由已删除的 GitHub CI 调用，已随之删除；本图目前没有自动化验收。
 
 ### 工单状态 × 事件
 
@@ -154,6 +154,6 @@ Assistant 的委派入口见 [AssistantTools](../../plugin/harness/superagent/ru
 
 同一条用户消息产生两条订阅。Reduction 工作区核对项目设计，个人工作区负责调研并制卡。第一次交付后，助手选择了 Reduction 的专项回复，把它交给个人工作区继续修订。两张工单分别保留自己的状态；接收方的资料记录含源工作区、源工单和汇报 SHA-256，哈希前八位为 `7a34c233`。上一份报告里使用的旧称呼已改为当前界面与协议中的 Assistant、orchestrator 和 worker。
 
-实际出现过一次错配。第 04 张卡讲状态图恢复，首次入账的回执却指向研究时用过的一张旧卡。修正后重新核对已保存的快照，首轮六项的目标卡名与回执卡名全部相符。Windows 隔离测试另覆盖两项交付中的零项、一项、重启续做和两项完成，并核对了交付后用户再次修改卡片时的历史版本。回执回归记录保存在归档中 · [桌面对话测试](../../dev/checks/platform/windows/desktop-assistant-smoke.mjs)
+实际出现过一次错配。第 04 张卡讲状态图恢复，首次入账的回执却指向研究时用过的一张旧卡。修正后重新核对已保存的快照，首轮六项的目标卡名与回执卡名全部相符。Windows 隔离测试另覆盖两项交付中的零项、一项、重启续做和两项完成，并核对了交付后用户再次修改卡片时的历史版本。回执回归记录保存在归档中
 
 下载论文与阅读内页有不同的证据。下载记录保存 arXiv 版次与 PDF 哈希；读取非空正文还会保存带 `#page=` 的来源。原文核读及接续反馈两轮合计向 worker 返回九篇固定版本论文的 50 个不同页面。例如，MetaGPT 的实验设置与 SoftwareDev 结果分别见固定版的第 7、8 页。页码回执说明该页文本送到了模型，作者的实验是否支持卡片结论仍要逐项核对原文。[原页读取](../../plugin/tool/search/src/research/WorkspaceResearchTools.kt)

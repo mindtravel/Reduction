@@ -247,7 +247,7 @@ stateDiagram-v2
 
 第 2 步做编辑，规则是二分：**直接写在网页标记里的内容可以编辑；程序运行时生成的内容不可编辑**。这一步没有为编辑写任何代码。
 
-已知的边界：框内点指向同文件夹其他文件的相对链接没有反应（这一步只打开单个文件）；`<link rel="dns-prefetch">` 这类只做域名解析的提示不受内容策略约束，宿主另带 `X-DNS-Prefetch-Control: off`，没有逐个浏览器验证。检查入口：先 `./gradlew :platform:wsl:installDist`，再 `node dev/checks/platform/windows/storage-isolation.cjs --source-html`（Linux 上用 `REDUCTION_TEST_LIBRARY` 指向 `platform/wsl/build/install/reduction/lib`）。
+已知的边界：框内点指向同文件夹其他文件的相对链接没有反应（这一步只打开单个文件）；`<link rel="dns-prefetch">` 这类只做域名解析的提示不受内容策略约束，宿主另带 `X-DNS-Prefetch-Control: off`，没有逐个浏览器验证。
 
 ## 卡片正文和版本
 

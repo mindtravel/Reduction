@@ -56,7 +56,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/integration/desktop-windows/test/integration/workflow/SuperAgentDesktopEntryTest.kt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `dev/checks/integration/desktop-windows/test/integration/workflow/WorkerRoleContract.kt` | A | Historical session/endpoint retained for already-registered clients; no current launcher is renamed. |
 | `dev/checks/integration/desktop-windows/test/integration/workflow/WorkflowPromptCardContract.kt` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
-| `dev/checks/integration/desktop-windows/test/pairing/PhoneControlGrantContract.kt` | B | paired-phone operation name. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/assistant-dialogue.txt` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/assistant-legacy.txt` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/consult.txt` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
@@ -68,43 +67,21 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/work.txt` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/skills/alphaxiv-research/SKILL.md` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/tools.json` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
-| `dev/checks/integration/pairing/order-materials.mjs` | B | served web-bundle filename/selector kept for installed clients. |
-| `dev/checks/integration/pairing/phone-dot.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/integration/task-management/README.md` | A | Sealed historical test name recorded as evidence; renaming it would falsify the record. |
 | `dev/checks/integration/workspace-tool-wire.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/integration/workspace-tool-wire.test.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/standard/ui/divider-contract.mjs` | B | Desktop phone assistant status endpoint in the UI fixture. |
 | `dev/checks/platform/windows/camera-debug.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/card-cli.cjs` | B | HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures. |
-| `dev/checks/platform/windows/card-delivery-links.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/card-organization-approval.cjs` | B | HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients. |
-| `dev/checks/platform/windows/card-organizer-ui.cjs` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/platform/windows/card-read-references.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/card-role-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; stored URL fragment; wire actor/route value mirrored by fixtures. |
-| `dev/checks/platform/windows/conversation-diagnostics.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; stored URL fragment; stored result id prefix. |
-| `dev/checks/platform/windows/desktop-assistant-smoke.mjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/directory-overrides.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/pen-annotation-host.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/performance/desktop-requests.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/phone-invitation-host.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/question-card-answer.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/saved-api-ui.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/source-documents-ui.mjs` | B | HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients; wire actor/route value mirrored by fixtures. |
-| `dev/checks/platform/windows/storage-isolation.cjs` | B | HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures. |
-| `dev/checks/platform/windows/superagent-desktop-entry.mjs` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/platform/windows/superagent-permission-save.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/synced-providers.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/task-result-delivery.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; stored URL fragment; served web-bundle filename/selector kept for installed clients. |
-| `dev/checks/platform/windows/ticket-lifecycle.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/tool-plugins-ui.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/verify-superagent-permission-save.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/windows-microphones-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/windows-settings-upgrade.ps1` | B | wire actor/route value mirrored by fixtures. |
-| `dev/checks/platform/windows/windows-workspace-upgrade.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/workspace-dag.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; stored result id prefix; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-delivery-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; wire actor/route value mirrored by fixtures. |
-| `dev/checks/platform/windows/workspace-dot-budget.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/workspace-paged-continuation.cjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-permissions-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument. |
 | `dev/checks/plugin/harness/agent-company/management.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/harness/superagent/README.md` | A | Migration note naming the retired components it replaces. |
@@ -120,13 +97,11 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/plugin/standard/ui/control-contract.mjs` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/plugin/standard/ui/design-regression.mjs` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/plugin/standard/ui/phone-invitation-reopen.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/plugin/standard/ui/phone-workspaces-contract.mjs` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/plugin/standard/ui/plugin-pages-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/plugin/standard/ui/refactor-check.mjs` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/plugin/standard/ui/run.js` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/plugin/standard/ui/superagent-management-contract.mjs` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/plugin/standard/ui/superagent-management-fixture.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/plugin/standard/ui/workspace-originals-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/support/desktop/saved-api-fixture.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/support/pairing/sync-fixture-forward.py` | B | HTTP path shared with deployed desktop/phone clients. |
@@ -141,7 +116,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `docs/overview/engineering-contracts.md` | B | wire or stored name exercised by fixtures. |
 | `docs/overview/mermaid.min.js` | A | Vendored third-party bundle; the English word staff refers to parser threads, not a role. |
 | `docs/platform/windows/superagent-permission-save.md` | B | HTTP path shared with deployed desktop/phone clients. |
-| `docs/plugin/harness/agent-company/superagent-conversation-delivery.md` | B | stored result id prefix. |
 | `docs/plugin/standard/settings/plugin-pages.md` | B | HTTP path shared with deployed desktop/phone clients. |
 | `docs/plugin/standard/settings/shared-model-settings.md` | A | Documents the retired settings migration key and how it is read. |
 | `docs/plugin/standard/tasks/question-inbox.md` | B | served web-bundle filename/selector kept for installed clients. |
@@ -164,7 +138,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `plugin/skill/prompts/workflow/work.txt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `plugin/skill/src/common/PromptPack.kt` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
 | `plugin/skill/src/jvm/PromptSources.kt` | B | prompt lookup key. |
-| `plugin/skill/test/kotlin/harness/prompts/PromptPackTest.kt` | B | wire or stored name exercised by fixtures. |
 | `plugin/skill/test/kotlin/harness/prompts/PromptSourcesConfigureTest.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
 | `plugin/standard/cards/ui/card-reading.js` | B | stored event name shared with the task plugin. |
 | `plugin/standard/cards/ui/cards.js` | B | stored URL fragment. |

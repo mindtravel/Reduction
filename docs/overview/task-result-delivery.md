@@ -61,6 +61,4 @@ stateDiagram-v2
 
 ## 验收入口
 
-`node dev/checks/platform/windows/task-result-delivery.cjs` 使用隔离宿主和真实浏览器，观察 D01–D06 的原对话链接、重启后持久化、全文末页与撤权拒绝。
-
-桌面测试类 `TaskResultDeliveryContract` 核对实际文件、冻结字节和报告账本。将其标准输出传给 `node dev/checks/platform/windows/task-result-artifacts.mjs`，按 A01–A05 检查观测轨迹及缺失证据反例。共享会话测试 `ConversationHistoryTest.deliveryPersistsItsFullReportLinkAcrossSummaryAndRestart` 另验证摘要、通知重放和对话重开保留同一链接。
+桌面测试类 `TaskResultDeliveryContract` 核对实际文件、冻结字节和报告账本。共享会话测试 `ConversationHistoryTest.deliveryPersistsItsFullReportLinkAcrossSummaryAndRestart` 另验证摘要、通知重放和对话重开保留同一链接。

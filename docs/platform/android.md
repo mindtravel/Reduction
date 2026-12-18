@@ -93,7 +93,7 @@ stateDiagram-v2
 - 手机连接页分别显示 SSH 连接、个人库配对和同步进度。
 - 首次同步先核对目录，再传输缺少的原件；目录、正文和原件一起提交后才显示“个人库已同步”。
 
-无真机验收运行 `npm run test:pairing --prefix dev/checks`。入口按顺序检查扫码与配对状态机、授权、个人库同步、删除和断线重连，使用隔离目录、动态端口和替身设备，不启动 Android 真机或模拟器。需要真机或模拟器的脚本会在汇总中明确标注跳过。报告写入 `dev/checks/build/pairing-acceptance/latest/summary.md`，失败时命令以非零状态退出。
+无真机验收运行 `./gradlew :crossDeviceCheck`：电脑和手机在 JVM 里配对、同步、断线恢复，不启动 Android 真机或模拟器。
 
 ## 更新
 

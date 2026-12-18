@@ -27,7 +27,7 @@
 | 由根任务打包或装载 | `:platform:windows`、`:platform:wsl`、`:plugin:harness:superagent:panel` | 生产模块；前两者通过 `META-INF/services` 和 `build.gradle.kts:309` 的 `installDist` 装载，panel 由 `build.gradle.kts:368` 的 bundle 任务打包 |
 | 生产库 | `runtime/*`、`data`、`logging/*`、`plugin/**` 下其余模块 | 均能从三个生产根或根任务到达 |
 | 仅测试 | `dev/checks/integration/*`、`dev/checks/data` 下的 instrumentation 源码、`tests/**/*.mjs` | 测试资产 |
-| 非 Gradle 模块 | `services/account`（Go 服务）、`plugin/skin`（皮肤资源）、`platform/apple/README.md`（预留） | 不是死模块；`services/account` 由 `.github/workflows/verify-release.yml` 和发布脚本使用，`plugin/skin` 由 `dev/build/build-skins.mjs` 读取 |
+| 非 Gradle 模块 | `services/account`（Go 服务）、`plugin/skin`（皮肤资源）、`platform/apple/README.md`（预留） | 不是死模块；`services/account` 是单独部署的中转服务（见 `docs/data/sync/paired-relay.md`），`plugin/skin` 由 `dev/build/build-skins.mjs` 读取 |
 | 上游原型/归档 | `archive/**` | 不参与构建；是否移出仓库等用户决定 |
 | 线索中的 `plugin/harness/opencode` | 当前 worktree 不存在该目录，也无被跟踪文件 | 这条线索在本 worktree 无法复核 |
 

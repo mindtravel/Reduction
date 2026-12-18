@@ -103,13 +103,6 @@ Assistant 定向编译/运行回执：`D:/Reduction-review/2026-11-30/superagent
 
 原型 Policy 的可复跑入口为 [policy-conformance.mjs](policy-conformance.mjs)。指定 `SUPERAGENT_POLICY_REFERENCE_ROOT` 为仓库外的固定源码与 Zod 4.4.3 目录，用 Node 24 的 `--experimental-transform-types` 执行。22 个实际源码文件和 718 个 Zod 包文件在加载前后校验；默认只核对 golden。只有显式 `SUPERAGENT_UPDATE_GOLDEN=1` 才重新生成，缺少或改变引用直接失败。[固定摘要](policy-reference-lock.json)
 
-会话和 Assistant 入站图使用真实 SQLite 与宿主回读生成轨迹：
-
-```text
-node dev/checks/plugin/harness/superagent/verify-session-traces.mjs <回执目录> <输出.json>
-node dev/checks/plugin/harness/superagent/verify-assistant-traces.mjs <回执目录> <输出.json>
-```
-
 [运行层设计](../../../../../docs/plugin/harness/agent-company/superagent-runtime.md)说明队列、提交和会话已读；[Assistant 来源接口](../../../../../docs/plugin/harness/agent-company/superagent-assistant.md)说明原消息身份及授权边界。配置保存时读取有序 JSON 原文，快照、当前指针和块修订在同一事务提交，避免重启后 policyVersion 漂移。
 
 AssistantIngress 测试调用真实 Engine/Store，可信宿主仍为隔离的消息库与授权替身。真实 Desktop/Phone 的入口替换、工作区 Runtime、模型和工具会话装配、回原对话/语音、日志与最终 UI 旅程仍未完成。这里的 188 项也不代表新增运行层已在 Android 真机或模拟器实跑；前述 55 项只证明当时的核心和数据库范围。

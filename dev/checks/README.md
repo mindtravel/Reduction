@@ -41,7 +41,6 @@ Node 依赖只在 `dev/checks` 安装；运行 owner 目录下的脚本时会使
 | 范围 | 入口 |
 | --- | --- |
 | Android、桌面、共享模块及 CARD 主要合同 | 根 Gradle 任务 `verifyRelease`，见 [构建配置](../../build.gradle.kts) |
-| 全部 CI 验收阶段 | [verify-release.yml](../../.github/workflows/verify-release.yml)，还包括浏览器交互、设备、文档、打包和发布工具检查 |
 | 文档构建、链接、锚点与浏览器渲染 | `npm test --prefix dev/docs-site` |
 | 通用状态机自身的回归 | `node --test dev/checks/support/model/model.test.mjs dev/checks/support/model/documented-machine.test.mjs` |
 | 单一模块 | 同名 owner 目录中的脚本；具体验收参数沿用对应工程文档 |
@@ -50,7 +49,7 @@ Node 依赖只在 `dev/checks` 安装；运行 owner 目录下的脚本时会使
 
 ## 稳定定位仓库
 
-脚本通过 [repository.cjs](support/repository.cjs) 从自身文件向上定位仓库。定位依据是同时存在的 `settings.gradle.kts` 和 `dev/release/version.properties`（旧封存源码兼容根目录 `version.properties`），因此解包后的冻结源码无需 `.git`，也无需从仓库根目录启动。
+脚本通过 [repository.cjs](support/repository.cjs) 从自身文件向上定位仓库。定位依据是同时存在的 `settings.gradle.kts` 和 `dev/release/stages.json`，因此解包后的冻结源码无需 `.git`，也无需从仓库根目录启动。
 
 ```js
 import {repositoryRoot} from '../../support/repository.cjs';

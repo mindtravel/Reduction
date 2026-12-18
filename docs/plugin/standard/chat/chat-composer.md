@@ -181,7 +181,6 @@ stateDiagram-v2
 | E01–E06、E12 | 输入、逐项编辑、上下切换、回到新草稿和刷新后的文字 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) |
 | E07–E09 | 两个发送入口均只追加一条，旧记录的 ID、正文和顺序保持原样，发送后回空 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) · [立即显示与忙时发送](../../../../dev/checks/plugin/standard/ui/chat-send-immediate.mjs) · [真实桌面宿主](../../../../dev/checks/platform/windows/chat-roundtrip-ui.mjs) |
 | E10、E11 | 宿主拒绝时保留当前草稿，再次发送可以成功 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) |
-| 方向键边界与输入法 | 换行、软换行、选区和输入法确认键的实际行为 | [键盘用例](../../../../dev/checks/plugin/standard/ui/history-arrows.mjs) |
 
 实现中，`ComposerDrafts.edit` 对应 E01、E12，`move` 对应 E02–E06，`take` 在发送时固定本次文字、所选历史副本和编辑代次并清空当前稿，`restore` 仅在代次未变时恢复原稿。`sendFromInput` 根据宿主回执进入 E07/E08 或 E10/E11，键盘和发送按钮共用这个入口。[草稿与逐项编辑](../../../../plugin/standard/chat/ui/composer-drafts.js) · [输入事件与发送入口](../../../../plugin/standard/ui/resources/js/app.js) · [宿主提交](../../../../plugin/standard/chat/ui/chat.js)
 

@@ -63,8 +63,6 @@ kotlin {
     jvmToolchain(17)
 }
 
-val codexSubscriptionTrace = layout.buildDirectory.file("codex-subscription.json")
-val codexRolesTrace = layout.buildDirectory.file("codex-roles.json")
 tasks.test {
     dependsOn(":plugin:standard:cards:format:prepareCardBrowserDependencies")
     inputs.files(rootProject.file("dev/checks/app/desktop-superagent-host/card-concurrent-edit.mjs"),
@@ -72,27 +70,12 @@ tasks.test {
         rootProject.file("docs/plugin/standard/cards/card-page-mode.md"),
         rootProject.file("dev/checks/support/browser/playwright-fixture.mjs"),
         rootProject.file("dev/checks/support/browser/preview-server.mjs"))
-    environment("REDUCTION_CODEX_TRACE", codexSubscriptionTrace.get().asFile.absolutePath)
-    environment("REDUCTION_CODEX_ROLE_TRACE", codexRolesTrace.get().asFile.absolutePath)
-    doFirst { codexSubscriptionTrace.get().asFile.delete(); codexRolesTrace.get().asFile.delete() }
-}
-val verifyCodexChoice by tasks.registering(Exec::class) {
-    group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
-    commandLine("node", rootProject.file("dev/checks/app/desktop-superagent-host/codex-choice.mjs"))
-}
-val verifyCodexSubscription by tasks.registering(Exec::class) {
-    group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
-    commandLine("node", rootProject.file("dev/checks/app/desktop-superagent-host/codex-subscription.mjs"), codexSubscriptionTrace.get().asFile.absolutePath)
-}
-val verifyCodexRoles by tasks.registering(Exec::class) {
-    group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
-    commandLine("node", rootProject.file("dev/checks/app/desktop-superagent-host/codex-roles.mjs"), codexRolesTrace.get().asFile.absolutePath)
 }
 val verifyToolPreparation by tasks.registering(Exec::class) {
     group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
     commandLine("node", rootProject.file("dev/checks/app/desktop-superagent-host/tool-preparation.mjs"))
 }
-tasks.named("check") { dependsOn(verifyCodexChoice, verifyCodexSubscription, verifyCodexRoles, verifyToolPreparation) }
+tasks.named("check") { dependsOn(verifyToolPreparation) }
 
 tasks.processResources {
     filePermissions { unix("rw-r--r--") }

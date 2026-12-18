@@ -60,7 +60,7 @@
 
 ### C03 / P2：组件自测已接入 CI
 
-原 model-testing 作业只运行部分组件自测。统一入口发现 support 根目录及 model、performance、desktop 中的 .test.mjs 和 .test.cjs。npm 命令和 CI 共用入口，浏览器用例由安装浏览器依赖的 UI 流水线负责。 [组件入口](../integration/test-components.test.mjs) · [CI 工作流](../../../.github/workflows/verify-release.yml)
+原 model-testing 作业只运行部分组件自测。统一入口发现 support 根目录及 model、performance、desktop 中的 .test.mjs 和 .test.cjs。浏览器用例由安装浏览器依赖的 UI 流水线负责。 [组件入口](../integration/test-components.test.mjs)
 
 ## 工程规范与数据结构建议
 

@@ -70,14 +70,3 @@ stateDiagram-v2
 
 判定“已送图文”要核对模型接收的一条用户消息中的真实 PNG 字节和文字。判定“已收到本轮批注”要核对与草稿关联的答复和会话记录。重复确认不得产生第二次转写或用户消息。
 
-## 运行模拟
-
-从源码构建 `:platform:windows:installDist` 后，在 Windows 的仓库根目录运行：
-
-```powershell
-$env:REDUCTION_TEST_ANNOTATION_PNG = Join-Path $env:TEMP ("circled-" + [guid]::NewGuid() + ".png")
-node --test dev/checks/platform/windows/pen-annotation-native.mjs
-if ($LASTEXITCODE -eq 0) { node --test dev/checks/platform/windows/pen-annotation-host.mjs }
-```
-
-原生用例在私有 Windows 桌面上生成包含 7 和 3 的假画面，通过正式画层圈住 7，核对裁剪、笔迹及圈旁答复。第二个用例把上一步的 PNG 送进隔离的 Reduction 宿主，使用回环语音和 GPT 服务检查请求内容、调用次数、转写凭据及所选模型。宿主重启后，用例按原消息 ID 下载图片原件，核对字节和回复，再发普通消息检查 Skill 的作用范围。[原生模拟](../../../dev/checks/platform/windows/pen-annotation-native.mjs) · [宿主联合模拟](../../../dev/checks/platform/windows/pen-annotation-host.mjs)

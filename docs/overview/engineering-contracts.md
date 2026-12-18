@@ -4,7 +4,7 @@
 
 ## 发布与安装
 
-- 内部迭代版、内测版和正式版共用同一份源码归档。已跟踪与未跟踪文件、固定语音模型输入都按同一规则封存。
+- 内部迭代版和内测版共用同一份源码归档。已跟踪与未跟踪文件、固定语音模型输入都按同一规则封存。
 - 发布前从读者使用的公网 HTTPS 路径完整读取安装包和补丁，核对长度与 SHA-256；双端发布还读取桌面元数据并核对摘要。
 - 两个发布者共用状态目录或产物目录时，只有一个能进入构建和上传。未完成的发布保留原事务身份，恢复者必须匹配项目目录和更新通道。
 - Windows 安装只校验并复制包内字节，不在用户机器编译。安装、快捷方式和安装记录共用恢复事务；激活失败时恢复原库、原启动器和原快捷方式。
@@ -92,7 +92,7 @@ CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) �
 
 执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。`AgentEventJournalTest`
 
-同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/workspace-dag.cjs)
+同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。
 
 SQLite 是任务账本的唯一权威，提交成功即分配任务编号。运行时不读取旧 JSON 账本、不自动写镜像或重试镜像；诊断快照仅显式导出。回放查询同一 SQLite 仓库。发现旧 JSON 且当前数据库缺失时拒绝新建空账本，保留原件供独立转换。检查提交结果、重启读回、过期实例拒写及中断事务回滚。[RunLedgerStorageTest](../../dev/checks/integration/desktop-windows/test/integration/RunLedgerStorageTest.kt)
 
@@ -101,8 +101,6 @@ SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离�
 ## 工作区 GPT-Dot 请求
 
 后台编排、节点执行和汇总使用同一工作区传输入口。选用 GPT-Dot 时，流式请求的整次截止时间为 10 分钟，包含代理恢复和流式传输时间。桌面对话和手机流式转发使用 180 秒，手机非流式查询使用 45 秒。取消工作区任务时关闭正在执行的 HTTP 请求，网络操作按现有上限各自重试。取消与重试沿用当前工作区执行器的实现。[桌面入口](../../app/desktop-host/src/host/Desktop.kt)
-
-运行 `node dev/checks/platform/windows/storage-isolation.cjs --workspace-dot-budget`，使用隔离桌面实例和本机 SSE 夹具。在第 185 秒收到执行回执后，检查结果持久化且模型没有重试，再发起另一项合成任务并验证取消后连接关闭。[工作区回归](../../dev/checks/platform/windows/workspace-dot-budget.cjs)
 
 ## orchestrator 交付已有卡片
 
@@ -152,7 +150,7 @@ Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）
 
 ## 聊天附件原件
 
-文件先随聊天保存原件，委派 orchestrator 时自动交给对应任务。PDF 占一个附件位置，不预选页、不转换成 JPEG；Agent 使用已有 Bash 按需读取只读原件，派生文件写入任务工作目录。每条消息最多 4 份、原始字节合计最多 100 MiB。模型接收文件清单，文件正文不自动拼入提示词；小图片仍支持原有视觉输入。宿主接受后清空附件，拒绝时保留重试。手机必须先同步对应消息原件，电脑核验归属、摘要及当前授权后才能派单。[附件保存与委派状态图](../plugin/standard/chat/attachments.md) · [浏览器拖放回归](../../dev/checks/platform/windows/markdown-drop-ui.cjs) · [真实宿主收发回归](../../dev/checks/platform/windows/markdown-drop-host.cjs)
+文件先随聊天保存原件，委派 orchestrator 时自动交给对应任务。PDF 占一个附件位置，不预选页、不转换成 JPEG；Agent 使用已有 Bash 按需读取只读原件，派生文件写入任务工作目录。每条消息最多 4 份、原始字节合计最多 100 MiB。模型接收文件清单，文件正文不自动拼入提示词；小图片仍支持原有视觉输入。宿主接受后清空附件，拒绝时保留重试。手机必须先同步对应消息原件，电脑核验归属、摘要及当前授权后才能派单。[附件保存与委派状态图](../plugin/standard/chat/attachments.md)
 
 ## 公开仓库资料的来源
 
@@ -161,8 +159,6 @@ Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）
 具备公开 GitHub 查询和目标卡编辑、交付权限的工作区可用 `card.do.githubActivity` 填写仓库名。宿主读完 Issue 和 PR 的所有页后，在同一张卡中更新带摘要的自动区。续刷使用原卡 ID，自动区内检测到手改时保留整卡；区外备注原样保留。个人库绑定遵循工作区授权。[卡片回归](../../dev/checks/integration/desktop-windows/test/integrations/GitHubFeedbackCardContract.kt)
 
 ## 安装切换的证据
-
-在 Windows 上运行 `node dev/checks/platform/windows/workspace-dag.cjs --windows-upgrade` 可验证在途工单跨版本恢复。将 `REDUCTION_TEST_PREVIOUS_PACKAGE` 和 `REDUCTION_TEST_NEXT_PACKAGE` 分别指向含 `install-package.ps1` 的两个解包目录。初始测试宿主使用 `REDUCTION_TEST_JAVA`、`REDUCTION_TEST_LIBRARY` 或已构建的桌面分发目录；可用 `REDUCTION_TEST_POWERSHELL` 指定运行安装器的 PowerShell。测试在第二个节点运行时切换安装包，再续跑同一工单，核对第一个节点的文件摘要和两个节点的执行次数。临时 Git 工作树中的未合并提交及未提交文件也须能原样读回。[跨版本工单回归](../../dev/checks/platform/windows/windows-workspace-upgrade.cjs)
 
 Windows 构建端编译原生壳，并将 EXE、DLL、资源与后端一起封存。安装只校验和复制包内字节，不在用户机器编译、不把现有文件摘要重新登记为可信值。唯一安装入口为 install-package.ps1，程序、快捷方式和 installation.json 共用恢复事务；安装和启动共用互斥锁。原生壳使用稳定 installationId 与显式资料目录。首次安装提供桌面入口和自启选择，升级保留关闭或删除自启入口的决定。
 
