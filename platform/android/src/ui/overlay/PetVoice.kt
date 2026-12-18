@@ -49,8 +49,10 @@ internal fun deliverPetResult(result: NativeEvent.AsrResult, destination: HoldIn
                               tidy: (String) -> Unit,
                               fail: (String) -> Unit) {
     when {
+        // 附图不以识别出文字为前提：没识别到文字时只发截图。
+        destination == HoldIntent.SCREEN ->
+            capture(if (result.ok && result.text.isNotBlank()) result else NativeEvent.AsrResult(result.id, true, ""))
         !result.ok || result.text.isBlank() -> fail(result.text.ifBlank { "没有识别到内容" })
-        destination == HoldIntent.SCREEN -> capture(result)
         destination == HoldIntent.TIDY -> tidy(result.text)
         else -> if (!send(result)) fail("发送失败")
     }

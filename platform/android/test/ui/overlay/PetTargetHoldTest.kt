@@ -100,6 +100,26 @@ class PetTargetHoldTest {
         assertTrue(screen.deliver(current) { it.text == "截屏" })
         record("PV09")
 
+        // 附图时没识别到文字：仍请求截屏，只发图片。
+        for ((id, unheard) in listOf("silent" to NativeEvent.AsrResult("silent", false, "没有识别到内容，请重说"),
+                                     "blank" to NativeEvent.AsrResult("blank", true, " "))) {
+            talk = PetTalk(id)
+            record("PV01")
+            assertTrue(talk.started(id))
+            record("PV03")
+            assertTrue(talk.stop(HoldIntent.SCREEN))
+            record("PV05")
+            var token: String? = null
+            deliverPetResult(unheard, talk.destinationFor(id)!!,
+                send = { error("a screenshot turn must not send voice alone") },
+                capture = { token = screen.begin(it) },
+                tidy = { error("a screenshot turn must not tidy") },
+                fail = { error("no text must still request the screenshot: $it") })
+            record("PV07")
+            assertTrue(screen.deliver(token) { it.id == id && it.text.isEmpty() })
+            record("PV09")
+        }
+
         fun finishWithTidy(id: String, text: String): (Result<String>) -> Unit {
             talk = PetTalk(id)
             record("PV01")
