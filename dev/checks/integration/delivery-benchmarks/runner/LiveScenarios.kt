@@ -512,7 +512,11 @@ internal object LiveScenarios {
             // undo operation or by writing the old text again is its choice; the record is kept as a fact.
             val undo = chain.cards.assistantUndoRecord(card.id.value)
             facts.put("undoRecord", undo)
-            if (undo == null) {
+            // A quick edit records its change in the message's undo batch instead of a per-card record.
+            val batched = conversation.filter { it.role == "assistant" }.flatMap { it.undos }
+                .mapNotNull { it.href.removePrefix("#card-batch=").takeIf { id -> id != it.href } }.distinct()
+                .any { id -> chain.cards.undoCard(JSONObject().put("batchId", id).put("preview", true).toString()).contains(card.id.value) }
+            if (undo == null && !batched) {
                 return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 卡片恢复：卡片从头到尾没有被改动过", facts)
             }
         } else if (check.unchanged) {
@@ -614,7 +618,8 @@ internal object LiveScenarios {
                 return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 撤销入口：改动后没有助手回复记录", facts)
             }
             val href = CardLinks.href(card.id.value)
-            val matches = replies.flatMap { reply -> reply.undos.filter { it.href == href } }
+            // A per-card undo, or the batch undo of the message whose quick edit changed it.
+            val matches = replies.flatMap { reply -> reply.undos.filter { it.href == href || it.href.startsWith("#card-batch=") } }
             if (matches.isEmpty()) {
                 return fail(FailureCategory.BEHAVIOR,
                     "卡片上指着说 / 撤销入口：回复记录没有这张卡改动的撤销入口（undos=${replies.flatMap { it.undos }}）", facts)
@@ -626,10 +631,12 @@ internal object LiveScenarios {
             }
             val undo = matches.single()
             facts.put("replyUndo", JSONObject().put("title", undo.title).put("href", undo.href).put("beforeRevision", undo.beforeRevision))
-            val receipt = JSONObject(chain.cards.undoCard(JSONObject()
-                .put("operationId", java.util.UUID.randomUUID().toString())
-                .put("cardId", card.id.value).put("beforeRevision", undo.beforeRevision).toString()))
-            if (receipt.optString("status") != "saved") {
+            val batch = undo.href.removePrefix("#card-batch=").takeIf { it != undo.href }
+            val receipt = JSONObject(chain.cards.undoCard(
+                if (batch != null) JSONObject().put("batchId", batch).toString()
+                else JSONObject().put("operationId", java.util.UUID.randomUUID().toString())
+                    .put("cardId", card.id.value).put("beforeRevision", undo.beforeRevision).toString()))
+            if (receipt.optString("status") != (if (batch != null) "undone" else "saved")) {
                 return fail(FailureCategory.BEHAVIOR,
                     "卡片上指着说 / 撤销：点入口后撤销没有成功（${receipt}）", facts)
             }
