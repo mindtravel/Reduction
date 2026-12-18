@@ -1,6 +1,6 @@
 # 经 Orca 的编程助手当执行者
 
-你用什么编程助手都可以接到 Reduction：只要它能在 [Orca](https://github.com/stablyai/orca) 里以对话方式运行，执行者的模型选择里就会出现「经 Orca 的 Codex」「经 Orca 的 DeepSeek Harness · DeepSeek-V4-Pro (DeepSeek Account)」这样的选项，选中即用。设置里不多一个下拉框，也不多一个要填的字段：只写助手名的选项让 Orca 和助手自己定模型，带模型的选项指定 Orca 列出的那个模型。
+你用什么编程助手都可以接到 Reduction：只要它能在 [Orca](https://github.com/stablyai/orca) 里以对话方式运行，执行者的模型选择里就会出现「经 Orca 的 Codex」「经 Orca 的 DeepSeek Harness · DeepSeek-V4-Pro (DeepSeek Account)」这样的选项，选中即用。同一份选项也是工单的执行者：设置里的执行者是全局默认，文件夹可以设自己的默认执行者，用户点名时工单用点名的那个，工单一旦定了执行者就不再变（见 [superagent-beta.md](superagent-beta.md#谁来做执行者是工单的属性)）。只写助手名的选项让 Orca 和助手自己定模型，带模型的选项指定 Orca 列出的那个模型；工单和文件夹记的执行者编号是 `orca/<选项>`，比如 `orca/codex`、`orca/dsh:<模型编号>`。
 
 插件在 `plugin/model/orca`，经 PluginHost 清单注册为 `SubscriptionModelPlugin`。通用层和宿主只看契约，不出现 Orca 标识；`verifyPluginBoundaries` 的 BM15 会拒绝这类引用（按单词匹配，`orchestratorCalls` 之类不算）。
 
@@ -43,7 +43,7 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 ## 运行
 
 1. 发出任务：首轮把工单消息（不含 Reduction 的系统提示和工具说明）交给助手；同一工单的后续消息用 `orca agent send` 发到同一个对话。
-   - 交接：新开的对话（切换了执行者，或之前的对话因失败、重启而关闭）首轮把工单里之前的助手回复也带上，标成 `[Earlier reply]`，开头一句提示助手先看工作区里已有的改动。只带最近 4 条、每条最多 1500 字，更早的只写一句省略了几条；空回复（只有工具调用的那种）不带。同一个对话的后续消息不再带，它自己有记录。
+   - 交接：新开的对话（用户给工单换了人，或之前的对话因失败、重启而关闭）首轮把工单里之前的助手回复也带上，标成 `[Earlier reply]`，开头一句提示助手先看工作区里已有的改动。只带最近 4 条、每条最多 1500 字，更早的只写一句省略了几条；空回复（只有工具调用的那种）不带。同一个对话的后续消息不再带，它自己有记录。这个格式在通用层 `runtime/model` 的 `TaskHandover`，自己保存对话、不读工单历史的程序都用它。
 2. 等结果：Reduction 在执行者自己的线程里每 2 秒 `orca agent read` 一次。助手的每条消息、每个工具步骤（开始、完成、失败）记为诊断事件 `model.delegate_progress`；启动、登记工作区、重试分别记 `model.delegate_started`、`model.delegate_workspace`、`model.delegate_retry`。
 3. 取结果：对话状态变为 `done` 时，本轮最后一条助手消息就是执行者这一轮的回复。状态是 `blocked`/`waiting` 时不算结果：这一轮以失败结束，原因写明「停下来等人处理」并附上助手最后说的话。
 4. 超时：沿用 Codex 插件的语义，连续 120 秒看不到任何变化才判失败；工具步骤仍在运行时不计入静默。
@@ -65,23 +65,21 @@ Codex 订阅插件是「模型」：Codex 只做推理，每个工具调用都�
 
 ## 电脑上的所有会话
 
-Reduction 派出去的会话和用户自己在 Orca 里开的会话放在同一份列表里，用同一套操作。Orca 是会话的唯一记录：Reduction 不存会话表，也不把会话内容抄进个人库或诊断，每次都向 Orca 现查。
+任务栏只看会话，不操作会话。Orca 是会话的唯一记录：Reduction 不存会话表，也不把会话内容抄进个人库或诊断，每次都向 Orca 现查。要让工单的会话停下、补一句话或换人，都在工单上做（停止、追加、换人，见 [superagent-beta.md](superagent-beta.md#谁来做执行者是工单的属性)）。
 
 ```
-任务栏（全部任务）──┐                    ┌─ OrcaSessions ─ orca agent list/read/send/launch
-主会话 agent_sessions ┴─ AgentSessionDirectory ┤
-                         （编号 = 程序/会话）  └─ 其他实现 SubscriptionModelPlugin.sessions 的程序
-工单 ── model-continuation（只存 Orca 会话编号）─ sessionOf ─→ 列表里标出「任务：…」
+任务栏（全部任务）── AgentSessionDirectory ─┬─ OrcaSessions ─ orca agent list/read
+                     （编号 = 程序/会话）    └─ 其他实现 SubscriptionModelPlugin.sessions 的程序
+工单 ── model-continuation（只存 Orca 会话编号）─ sessionOf ─→ 这个会话并进工单显示
 ```
 
-- 契约：`SubscriptionModelPlugin.sessions` 返回 `AgentSessions`（列出、可交接的助手、读、发送、停止、交接、`sessionOf`），默认没有。`runtime/model` 的 `AgentSessionDirectory` 把所有程序的会话合成一份列表，编号写成 `<提供方>/<程序里的编号>`，操作按前缀交给对应程序；通用层不认识 Orca。
-- 每个会话带自己能做的操作（`actions`）：对话方式的会话可以 read/send/stop/hand_off；已向 Orca 报到的终端助手只能 read/hand_off（Orca 拒绝给终端发消息）；还没报到的终端助手没有会话编号，只列出，编号是 `pane:<窗格>`。
-- 停止：Orca 没有停止命令，`stop` 用 `agent send --now` 让正在进行的一轮立即结束，会话留在 Orca 里。
-- 交接：`hand_off` 读原会话最近 100 条里的消息，按「新会话首轮」的同一套交接格式（最近 4 条回复、每条 1500 字）在原会话所在的工作区启动另一个助手（可写成 `dsh:<模型编号>` 指定模型），返回新会话编号；原会话不动。
-- 工单只记 Orca 会话编号：`OrcaSession` 把会话编号作为模型续接信息（`exportContinuation`），执行器本来就按工单保存续接信息。任务栏据此在会话上标出所属任务；Reduction 重启后同一工单接着用同一个对话，只发上次回复之后的新消息；对话在 Orca 里已被关掉时改为新开对话并交接。
-- 任务栏：桌面「任务」栏的全部任务视图在工单下面列出「编程助手会话」，每 4 秒随工单一起刷新；可以查看最近内容、发一句话、停止、选一个助手转交。手机暂不显示（`taskView` 对手机只允许 list/read）。
-- 主会话：主会话的 harness 工具组多一个 `agent_sessions`（action = list/read/send/stop/hand_off），和任务栏走同一个 `AgentSessionDirectory.perform`。
-- 看不到的会话：Orca 只列出它自己窗格里的助手。在 Windows 终端、VS Code 等 Orca 之外直接运行的 codex/dsh/opencode 不在列表里；Orca 的「会话历史搜索」（`orca search`，默认关闭，只能在 Orca 设置里打开）能搜到它们的记录，但不能读、发消息或停止，本插件暂不接入。WSL 里以终端方式启动的 OpenCode 没有会话编号，只列出。
+- 契约：`SubscriptionModelPlugin.sessions` 返回 `AgentSessions`，只有列出、读、`sessionOf` 三个方法，没有任何写操作。`runtime/model` 的 `AgentSessionDirectory` 把所有程序的会话合成一份列表，编号写成 `<提供方>/<程序里的编号>`，读按前缀交给对应程序；通用层不认识 Orca。
+- 列出的会话都能读：已向 Orca 报到的对话和终端助手。还没报到的终端助手没有会话编号，读不了，不列出。
+- 工单只记 Orca 会话编号：`OrcaSession` 把会话编号作为模型续接信息（`exportContinuation`），执行器本来就按工单保存续接信息。Reduction 重启后同一工单接着用同一个对话，只发上次回复之后的新消息；对话在 Orca 里已被关掉时改为新开对话并交接。
+- 任务栏：桌面「任务」栏的全部任务视图里，属于工单的会话并进工单本身：工单上显示执行者、会话状态和最近一句输出，可以「查看会话」读最近内容。用户自己在 Orca 里开的会话列在「其他编程助手会话」下，只显示状态和最近输出，可以查看，不能发消息、停止或转交。手机暂不显示（`taskView` 对手机只允许 list/read）。
+- 没有「在 Orca 里打开」：Orca 1.4.313 的命令行和链接都不能定位到某个对话。`terminal switch` 只认终端标签，`worktree activate` 不能打开 Reduction 登记的 `folder` 类工作区，`orca open` 只打开窗口。
+- 主会话没有会话工具：它只读和派单。
+- 看不到的会话：Orca 只列出它自己窗格里的助手。在 Windows 终端、VS Code 等 Orca 之外直接运行的 codex/dsh/opencode 不在列表里；Orca 的「会话历史搜索」（`orca search`，默认关闭，只能在 Orca 设置里打开）能搜到它们的记录，本插件暂不接入。WSL 里以终端方式启动的 OpenCode 没有会话编号，不列出。
 
 ## 不受沙箱约束
 
@@ -104,7 +102,7 @@ Reduction 派出去的会话和用户自己在 Orca 里开的会话放在同一�
 
 ## 验证
 
-`./gradlew :plugin:model:orca:test` 用假的命令行（`test/fixtures/orca_cli.py`）覆盖（`OrcaSessionsTest` 另覆盖：列出用户自己开的对话和终端、各自的操作、读/发送/停止、终端拒收消息、交接到另一个助手和指定模型、目录按提供方编号与路由、Orca 未运行时报不可用、续接信息只存会话编号并在重启后接着用同一对话、对话已关闭时改为交接）：列出可用的助手（有键已登录、有键未登录、没有键、只有 Orca 可选账号）、按模型列出选项和缓存、模型和档位的校验与启动参数、新对话首轮的交接与后续消息不重复、原地登记并启动、结果提取、工具步骤进度、结果未知时先核实再按操作编号重试、后续消息发到同一对话、取消、Orca 未运行、助手未登录、静默超时、等人处理与无回复时的失败、会话带 `runsWholeTask` 标记，以及 Windows 参数转义。测试不连接真实 Orca。
+`./gradlew :plugin:model:orca:test` 用假的命令行（`test/fixtures/orca_cli.py`）覆盖（`OrcaSessionsTest` 另覆盖：列出用户自己开的对话和终端（未报到的不列）、只读不写（不发消息、不启动，契约里没有写方法）、目录按提供方编号与读的路由、Orca 未运行时报不可用、续接信息只存会话编号并在重启后接着用同一对话、对话已关闭时改为交接）：列出可用的助手（有键已登录、有键未登录、没有键、只有 Orca 可选账号）、按模型列出选项和缓存、模型和档位的校验与启动参数、新对话首轮的交接与后续消息不重复、原地登记并启动、结果提取、工具步骤进度、结果未知时先核实再按操作编号重试、后续消息发到同一对话、取消、Orca 未运行、助手未登录、静默超时、等人处理与无回复时的失败、会话带 `runsWholeTask` 标记，以及 Windows 参数转义。测试不连接真实 Orca。
 
 结果交回由 `:dev:checks:integration:superagent-runtime:test`（`SuperAgentExecutorTest`、`SuperAgentNativeSessionsTest` 的 wholeTask 用例）和 `:app:desktop-superagent-host:test`（`BetaDispatchIntegrationTest` 的 wholeTask 用例：整单程序的回复结束工单并到达对话；失败按 `failed` 汇报并带原因、不会变成 `waiting`）覆盖。
 

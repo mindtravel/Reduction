@@ -234,7 +234,7 @@ class OrcaPluginTest {
     @Test fun handoverKeepsTheLastFewRepliesShort() {
         val replies = (1..6).flatMap { listOf(ChatMessage(Role.ASSISTANT, "第${it}次回复" + "长".repeat(if (it == 6) 3_000 else 0)),
             ChatMessage(Role.USER, "第${it}次追问")) }
-        val text = OrcaSession.handover(listOf(system, ticket) + replies)
+        val text = com.mindtravel.reduction.runtime.model.TaskHandover.text(listOf(system, ticket) + replies)
         assertTrue(text.contains("[Earlier reply] (2 older replies left out)"))
         assertFalse(text.contains("第1次回复"))
         assertFalse(text.contains("第2次回复"))
@@ -243,7 +243,7 @@ class OrcaPluginTest {
         assertFalse(text.contains("长".repeat(1_600)))
         assertFalse(text.contains("worker instructions"))
         // Without earlier replies the first turn is the plain messages, as before.
-        assertEquals(ticket.content, OrcaSession.handover(listOf(system, ticket)))
+        assertEquals(ticket.content, com.mindtravel.reduction.runtime.model.TaskHandover.text(listOf(system, ticket)))
     }
 
     @Test fun unknownLaunchThatStartedIsAdoptedWithoutRetry() {

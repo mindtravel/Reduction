@@ -10,6 +10,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import com.mindtravel.reduction.runtime.platform.executionFile
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.parseExecutor
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
@@ -183,6 +184,7 @@ internal class DesktopSuperAgent(
     /** Accept fields staged by the route call before the engine creates the ticket and starts its worker. */
     private val pendingWorkspaces = ConcurrentHashMap<String, List<String>>()
     private val pendingDeliverables = ConcurrentHashMap<String, List<String>>()
+    private val pendingExecutors = ConcurrentHashMap<String, String>()
     /** Tickets created after this build started get a fresh allow-list; older ones keep the old gate. */
     private val grantsInstalledAt = java.time.Instant.now()
     private val workspaceAccessLock = Any()
@@ -358,7 +360,6 @@ internal class DesktopSuperAgent(
         host = DesktopSuperAgentWorkspaceHost(
             binding = binding,
             openSettings = tools.openSettings,
-            agentSessions = agentSessions,
             summaryCards = CardRepositorySummaryCards(cards),
             authority = WorkspaceHostAuthority(
                 settings = ::settings,
@@ -413,6 +414,13 @@ internal class DesktopSuperAgent(
                             if (staged != null) ticketWorkspaces.write(id, staged)
                             val stagedDeliverables = trigger?.let(pendingDeliverables::remove)
                             if (stagedDeliverables != null) runtime?.store?.saveTicketDeliverables(id, stagedDeliverables)
+                            // Who does it is fixed now: the executor the request named, else the default
+                            // of its primary workspace (recorded just above), else the settings' one.
+                            val ticket = runtime?.store?.tickets?.get(id)
+                            val named = trigger?.let(pendingExecutors::remove)?.let(::parseExecutor)
+                            if (runtime != null && ticket != null) {
+                                if (named != null) runtime.store.saveTicketExecutor(id, named) else host.executorOf(runtime, ticket)
+                            }
                         }
                     }
                     tools.tasksChanged()
@@ -463,7 +471,7 @@ internal class DesktopSuperAgent(
                 wrap = { runtime, info, offered ->
                     val master = betaHarnessTools(info, offered)
                     if (info.role == SessionRole.orchestrator)
-                        TicketDispatchShelf(master, cards, ::authorizedWorkspaces,
+                        TicketDispatchShelf(master, cards, ::authorizedWorkspaces, { host.executors().map { it.id } },
                             stored = { id, field -> if (field == "workspaces") ticketWorkspaces.read(id)
                                 else runtime.store.ticketDeliverables(id).takeIf { it.isNotEmpty() } },
                             save = { id, field, value ->
@@ -471,8 +479,11 @@ internal class DesktopSuperAgent(
                                 else runtime.store.saveTicketDeliverables(id, value)
                             },
                             stage = { trigger, field, value ->
-                                if (field == "workspaces") pendingWorkspaces[trigger] = value
-                                else pendingDeliverables[trigger] = value
+                                when (field) {
+                                    "workspaces" -> pendingWorkspaces[trigger] = value
+                                    "executor" -> pendingExecutors[trigger] = value.single()
+                                    else -> pendingDeliverables[trigger] = value
+                                }
                             },
                             change = { id, change, value -> runtime.changeTicket(id, change, value).toCompletableFuture().join() })
                     else master
@@ -858,6 +869,7 @@ internal class DesktopSuperAgent(
                 .put("workspaceId",it.workspace.id).put("workspaceBinding",it.authorizationId) })
             .put("roles",status?.optJSONObject("roles"))
             .put("roleSettings",status?.optJSONObject("settings"))
+            .put("executors",JSONArray(context?.host?.executors().orEmpty().map { JSONObject().put("id",it.id).put("label",it.label) }))
     }
 
     override fun conversation(): ChatEngine? {
@@ -941,15 +953,35 @@ internal class DesktopSuperAgent(
         }
     }
     /**
-     * The coding-assistant sessions in the task panel: one list for the ones tickets use and the
-     * person's own, and the same operations the main session has. A phone may only look.
+     * The task panel's coding-assistant sessions, only to look at, with the executors a ticket can be
+     * handed to; and the person's hand-over of a ticket to another executor. A phone may only look.
      */
-    override fun taskView(action: String, args: JSONObject, paired: Boolean): Any? {
-        if (action != "agent-sessions") return null
-        val operation = args.optString("action")
-        require(!paired || operation == "list" || operation == "read") { "请在电脑上操作编程助手会话" }
-        return agentSessions.perform(args, com.mindtravel.reduction.runtime.api.CancelSignal()).also { if (operation != "list" && operation != "read") tools.tasksChanged() }
+    override fun taskView(action: String, args: JSONObject, paired: Boolean): Any? = when (action) {
+        "agent-sessions" -> {
+            val signal = com.mindtravel.reduction.runtime.api.CancelSignal()
+            when (args.optString("action")) {
+                "list" -> agentSessions.list(signal).put("executors", JSONArray(betaHost()?.executors().orEmpty().map {
+                    JSONObject().put("id", it.id).put("label", it.label) }))
+                "read" -> agentSessions.read(args.optString("id").ifBlank { throw IllegalArgumentException("请指定会话编号") },
+                    args.optInt("limit", 20), signal)
+                else -> throw IllegalArgumentException("编程助手会话只能列出或查看")
+            }
+        }
+        "reassign" -> {
+            require(!paired) { "请在电脑上给任务换人" }
+            val registered = binding(args.getString("project"))
+            val runtime = open(registered.workspace).join()
+            checkBinding(registered)
+            val choice = contexts.getValue(runtime).host.executors().firstOrNull { it.id == args.getString("executor") }
+                ?: throw IllegalArgumentException("这个执行者现在不可用")
+            runtime.reassign(args.getString("id"), choice.executor).join()
+            tools.tasksChanged()
+            JSONObject().put("ok", true).put("ticket", args.getString("id")).put("executor", choice.id)
+        }
+        else -> null
     }
+
+    private fun betaHost() = contexts.values.firstOrNull { it.ready && it.binding.project == beta.id }?.host
 
     override fun change(project: String, id: String, action: String, expectedScope: String?,
                authority: WorkspaceAuthorization?): JSONObject {

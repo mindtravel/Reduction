@@ -90,36 +90,35 @@ try {
     assert.equal(await link.getAttribute('href'),'#card='+encodeURIComponent('id/一'));
     await render('returned',{ended:ready.ended});
     assert.equal(await link.count(),0);
-    // Coding-assistant sessions sit in the same task list: a ticket's own and the person's, one set of actions.
+    // A ticket shows its executor and its own session in place; the person's own sessions are only shown.
     const sessions=await page.evaluate(async()=>{
       const {renderSuperAgentWorkspace}=await import('/superagent-workspace.js');
       const target=document.querySelector('#fixture');
-      const calls=[];
-      const session=async args=>{calls.push(args);return args.action==='read'?
-        {entries:[{kind:'message',role:'assistant',text:'改好了'},{kind:'tool',name:'shell',state:'completed'}]}:{session:'p/s9'};};
-      renderSuperAgentWorkspace(target,{tickets:[{title:'修测试',ticket_id:'t',state:'working',worker:{agentSession:'p/s1'}}],
-        agentSessions:{agents:{p:['a','b']},unavailable:[],sessions:[
-          {id:'p/s1',agent:'a',state:'working',folder:'C:/w',title:'修测试',latest:'正在改',updatedAt:1,actions:['read','send','stop','hand_off']},
-          {id:'p/pane:7',agent:'b',state:'working',title:'自己开的终端',actions:[]}]}},{session,fail:error=>{throw error;}});
-      const rows=[...target.querySelectorAll('[data-agent-session]')];
-      const first=rows[0];
-      const press=text=>[...first.querySelectorAll('button')].find(b=>b.textContent===text).click();
-      press('查看');await new Promise(r=>setTimeout(r,0));
-      const read=first.querySelector('.agent-session-read')?.textContent || '';
-      press('转交');await new Promise(r=>setTimeout(r,0));
-      return {count:rows.length,owner:first.textContent.includes('任务：修测试'),read,calls,
-        buttons:[...first.querySelectorAll('button')].map(b=>b.textContent),
-        options:[...first.querySelectorAll('option')].map(o=>o.value),
-        bare:rows[1].querySelectorAll('button,textarea,select').length};
+      const calls=[],handed=[];
+      const session=async args=>{calls.push(args);return {entries:[{kind:'message',role:'assistant',text:'改好了'},{kind:'tool',name:'shell',state:'completed'}]};};
+      const reassign=async(id,executor)=>{handed.push([id,executor]);};
+      renderSuperAgentWorkspace(target,{tickets:[{title:'修测试',ticket_id:'t',state:'working',worker:{agentSession:'p/s1',executor:'p/a'}}],
+        agentSessions:{unavailable:[],executors:[{id:'p/a',label:'助手 A'},{id:'p/b',label:'助手 B'}],sessions:[
+          {id:'p/s1',agent:'a',state:'working',folder:'C:/w',title:'修测试',latest:'正在改',updatedAt:1},
+          {id:'p/s2',agent:'b',state:'done',folder:'C:/w',title:'自己开的对话',latest:'好了',updatedAt:2}]}},{session,reassign,fail:error=>{throw error;}});
+      const ticket=target.querySelector('[data-native-ticket]');
+      const press=(row,text)=>[...row.querySelectorAll('button')].find(b=>b.textContent===text).click();
+      press(ticket,'查看会话');await new Promise(r=>setTimeout(r,0));
+      const read=ticket.querySelector('.agent-session-read')?.textContent || '';
+      press(ticket,'换人');await new Promise(r=>setTimeout(r,0));
+      const others=[...target.querySelectorAll('[data-agent-session]')];
+      return {text:ticket.textContent,read,calls,handed,options:[...ticket.querySelectorAll('option')].map(o=>o.value),
+        others:others.map(row=>row.dataset.agentSession),
+        otherControls:others.map(row=>[...row.querySelectorAll('button,textarea,select')].map(b=>b.textContent))};
     });
-    assert.equal(sessions.count,2);
-    assert(sessions.owner,'a ticket\'s session should name its task');
+    assert.match(sessions.text,/执行者：助手 A/);
+    assert.match(sessions.text,/进行中 · 正在改/);
     assert.match(sessions.read,/助手：改好了.*shell/);
-    assert.deepEqual(sessions.options,['b']);
-    assert.deepEqual(sessions.calls.map(c=>c.action),['read','hand_off']);
-    assert.equal(sessions.calls[1].agent,'b');
-    assert(sessions.buttons.includes('停止') && sessions.buttons.includes('发送'));
-    assert.equal(sessions.bare,0,'an unreported session offers no actions');
+    assert.deepEqual(sessions.options,['p/b'],'a ticket is handed only to another executor');
+    assert.deepEqual(sessions.handed,[['t','p/b']]);
+    assert.deepEqual(sessions.calls.map(c=>c.action),['read']);
+    assert.deepEqual(sessions.others,['p/s2'],'the ticket\'s own session is not listed again');
+    assert.deepEqual(sessions.otherControls,[['查看会话']],'the person\'s own sessions can only be looked at');
     console.log(width,machine.verifyCoverage([trace,second]));
     await page.close();
   }

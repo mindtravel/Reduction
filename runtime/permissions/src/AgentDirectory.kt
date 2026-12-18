@@ -9,11 +9,14 @@ data class AgentDirectory(
     val access: WorkspacePermission,
     val protectGit: Boolean = true,
     val projectId: String = "",
+    /** The executor this workspace's tickets get when the request names none; empty uses the settings' one. */
+    val executor: String = "",
 ) {
     val writable: Boolean get() = access.writable
 
     fun toJson(): JSONObject = JSONObject().put("path", path).put("access", access.wire).put("protectGit", protectGit).apply {
         if (projectId.isNotEmpty()) put("projectId", projectId)
+        if (executor.isNotEmpty()) put("executor", executor)
     }
 
     companion object {

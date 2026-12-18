@@ -86,7 +86,8 @@ data class AppSettings(
                 require(path.isNotBlank()) { "目录不能为空" }
                 AgentDirectory(path, WorkspacePermission.fromWire(entry.requiredText("access")),
                     protectGit = if (entry.has("protectGit")) entry.requiredFlag("protectGit") else true,
-                    projectId = if (entry.has("projectId")) entry.requiredText("projectId") else "")
+                    projectId = if (entry.has("projectId")) entry.requiredText("projectId") else "",
+                    executor = if (entry.has("executor")) entry.requiredText("executor") else "")
             }
             return AppSettings(
                 apiKey = json.requiredText("apiKey"),

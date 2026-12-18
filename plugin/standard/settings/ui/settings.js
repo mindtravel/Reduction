@@ -57,11 +57,22 @@ function taskOption(select,role) {
 window.addEventListener('reduction-task-models',({detail})=>{
   if(!roleModels||formState==='Saving'||ui.els.settingsSheet.classList.contains('hidden'))return;
   taskConfig=detail;
+  document.querySelectorAll('.directory-executor').forEach(fillExecutorChoice);
   rolePanels.forEach(panel=>showRole(panel,true));
   renderSharedStatus();
   refreshAccounts();
 });
 
+/** A folder's default executor: the settings' one, or one of the executors a task can be given. */
+function fillExecutorChoice(select) {
+  const chosen = select.value || select.dataset.saved || '';
+  select.replaceChildren(new Option('默认执行者：按设置', ''));
+  const choices = taskConfig?.executors || [];
+  for (const {id, label} of choices) select.append(new Option('默认执行者：' + label, id));
+  if (chosen && !choices.some(choice => choice.id === chosen)) select.append(new Option('默认执行者：' + chosen + '（现在不可用）', chosen));
+  select.value = chosen;
+  select.hidden = !choices.length && !chosen;
+}
 function formats(types) {
   const names={text:'文字',image:'图片',audio:'音频'};
   return types?.map(type=>names[type]||type).join('、')||'待确认';
@@ -678,7 +689,7 @@ function workspaceName(path, current) {
   return name;
 }
 
-function addDirectory({ path = '', access = 'read', protectGit = true, projectId = '' } = {}, workspace = false) {
+function addDirectory({ path = '', access = 'read', protectGit = true, projectId = '', executor = '' } = {}, workspace = false) {
   const row = document.createElement('div');
   row.className = 'agent-directory';
   const input = desktopFolders ? document.createElement('button') : createTextField({ label: '目录路径', autocomplete: 'off' });
@@ -760,7 +771,13 @@ function addDirectory({ path = '', access = 'read', protectGit = true, projectId
   project.value = projectId;
 
   project.className = 'directory-project';
-  if (desktopFolders) row.append(input, project, accessOptions, remove, fullNote, isolationNote, gitProtect);
+  // Who does this folder's tasks when a request names no one; the same list a task can be handed to.
+  const executorChoice = document.createElement('select');
+  executorChoice.className = 'directory-executor';
+  executorChoice.setAttribute('aria-label', '默认执行者');
+  executorChoice.dataset.saved = executor;
+  fillExecutorChoice(executorChoice);
+  if (desktopFolders) row.append(input, project, accessOptions, executorChoice, remove, fullNote, isolationNote, gitProtect);
   else row.append(input, accessOptions, project, remove, fullNote, isolationNote, gitProtect);
   directoryList.append(row);
   return input;
@@ -847,7 +864,8 @@ function directoriesFromForm() {
     projects.add(projectId);
     const access = row.querySelector('.directory-access-options input:checked')?.value || 'read';
     const protectGit = row.querySelector('.directory-git-protect input').checked;
-    entries.push({path: savedPath, access, protectGit, projectId});
+    const executor = row.querySelector('.directory-executor')?.value || '';
+    entries.push(executor ? {path: savedPath, access, protectGit, projectId, executor} : {path: savedPath, access, protectGit, projectId});
   }
   return entries;
 }

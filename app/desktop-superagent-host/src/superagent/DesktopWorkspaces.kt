@@ -269,6 +269,7 @@ class DesktopWorkspaces(
             val owner=com.mindtravel.reduction.runtime.api.model.ModelBinding(saved.optString("provider"),saved.optString("model"),saved.optString("configuration"))
             agentSessionOf(com.mindtravel.reduction.runtime.api.model.ModelContinuation(owner,saved.optString("payload")))
         }?.let { worker.put("agentSession",it) }
+        runtime.store.ticketExecutor(ticket.id)?.let { worker.put("executor",executorId(it)) }
         worker
     }
     private fun viewState(ticket:Ticket,worker:JSONObject):String {

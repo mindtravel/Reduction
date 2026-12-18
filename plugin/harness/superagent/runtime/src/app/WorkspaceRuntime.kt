@@ -33,6 +33,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.Works
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceExecutor
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceExecutorHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketChange
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SettingsPolicy
@@ -290,6 +292,30 @@ class WorkspaceRuntime private constructor(
         }
         Unit
     }
+    /**
+     * The person hands a live ticket to another executor. A running turn stops, so its session ends
+     * there; the ticket's next turn runs on [executor] and opens with a ticket change naming who did
+     * the work before. Every executor gets the same handover: that change after the ticket's history,
+     * which a program that keeps its own conversation receives in the shared handover form (TaskHandover).
+     */
+    fun reassign(ticketId:String, executor:RoleModel):CompletableFuture<Unit> {
+        val sessionId=workerSessionId(ticketId)
+        return command {
+            val previous=store.atomic {
+                val ticket=requireNotNull(store.tickets.get(ticketId)) { "任务不存在" }
+                check(liveTicket(ticket)) { "任务已结束" }
+                val before=store.ticketExecutor(ticketId)
+                require(before!=executor) { "这个任务已经由它在做" }
+                store.saveTicketExecutor(ticketId,executor)
+                before
+            }
+            if(sessions.exists(sessionId))sessions.cancel(sessionId,true)
+            previous
+        }.thenCompose { previous -> sessions.whenIdle(sessionId).thenCompose {
+            changeTicket(ticketId,"executor",JSONObject().put("to",JSONObject(executor.toValue()))
+                .put("from",previous?.let { JSONObject(it.toValue()) } ?: JSONObject.NULL).put("note",HANDED_OVER))
+        } }
+    }
     fun relay(value:WorkerRelay) { effects.enqueue(EffectKind.relay,value.id,JSONObject()
         .put("text",value.text).also{payload->if(value.ready&&value.ticketId!=null)payload.put("ticketId",value.ticketId)}) }
     fun notify(value:RuntimeNotice) { effects.enqueue(EffectKind.notice,value.name,JSONObject().put("value",value.value).put("summary",value.summary)) }
@@ -457,6 +483,8 @@ class WorkspaceRuntime private constructor(
         return result
     }
     companion object {
+        private const val HANDED_OVER = "The person handed this ticket to you from the executor named in from. " +
+            "What came before is that executor's work; check the workspace for what it changed, then continue the assignment."
         private val NON_DECLINES = setOf("startedTicket", "acceptedBefore", "routed", "stopNotExplicit",
             "stopUnknown", "policyChanged")
         fun open(config:WorkspaceRuntimeConfig,host:WorkspaceRuntimeHost):WorkspaceRuntime {

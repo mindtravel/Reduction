@@ -2,7 +2,7 @@ package com.mindtravel.reduction.plugin.model.orca
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.*
-import com.mindtravel.reduction.runtime.model.AgentSessionAction
+import com.mindtravel.reduction.runtime.model.AgentSessions
 import com.mindtravel.reduction.runtime.model.AgentSessionDirectory
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,69 +36,45 @@ class OrcaSessionsTest {
 
     private fun sessions(fixture: OrcaFixture) = requireNotNull(fixture.plugin().sessions)
 
-    @Test fun listsThePersonsOwnSessionsWithWhatEachAllows() {
+    @Test fun listsThePersonsOwnSessionsThatCanBeRead() {
         fixture().use { fixture ->
             val listed = sessions(fixture).list(signal).associateBy { it.id }
             val chat = listed.getValue("mine-1")
             assertEquals("dsh", chat.agent)
             assertEquals(fixture.workspace.path, chat.folder)
             assertEquals("改了 wordcount.py 第 2 行。", chat.latest)
-            assertEquals(AgentSessionAction.entries.toSet(), chat.actions)
-            assertEquals(setOf(AgentSessionAction.READ, AgentSessionAction.HAND_OFF), listed.getValue("term-1").actions)
-            // A terminal that never reported is listed by its pane, and nothing can be done to it from here.
-            assertEquals(emptySet<AgentSessionAction>(), listed.getValue("pane:pane-7").actions)
-            assertEquals("", listed.getValue("pane:pane-7").folder)
+            assertEquals("codex", listed.getValue("term-1").agent)
+            // A terminal that never reported has no session id and cannot be read: it is left out.
+            assertEquals(setOf("mine-1", "term-1"), listed.keys)
         }
     }
 
-    @Test fun readsSendsAndStopsAChatButNotATerminal() {
+    @Test fun sessionsAreOnlyLookedAt() {
         fixture().use { fixture ->
             val orca = sessions(fixture)
             val read = orca.read("mine-1", 20, signal)
             assertEquals(listOf("message", "tool", "message"), read.map { it.kind })
             assertEquals("shell", read[1].text)
-            orca.send("mine-1", "再跑一次测试", signal)
-            assertEquals(listOf("agent", "send", "--id", "orca_session_id:mine-1", "--text", "再跑一次测试"),
-                fixture.calls("agent send").single().dropLast(1))
-            orca.stop("mine-1", signal)
-            assertTrue("--now" in fixture.calls("agent send").last())
-            assertThrows(OrcaError::class.java) { orca.send("term-1", "你好", signal) }
             assertThrows(IllegalArgumentException::class.java) { orca.read("pane:pane-7", 20, signal) }
+            orca.list(signal)
+            // Looking never writes to Orca: no message, no launch.
+            assertTrue(fixture.calls("agent send").isEmpty())
+            assertTrue(fixture.calls("agent launch").isEmpty())
+            // The contract has no way to write to a session at all.
+            assertEquals(setOf("list", "read", "sessionOf"), AgentSessions::class.java.declaredMethods.map { it.name }.toSet())
         }
     }
 
-    @Test fun handsASessionToAnotherAssistantInTheSameWorkspace() {
-        fixture().use { fixture ->
-            val id = sessions(fixture).handOff("mine-1", "codex", signal)
-            val launch = fixture.calls("agent launch").single()
-            assertEquals("codex", launch[launch.indexOf("--agent") + 1])
-            assertEquals("chat", launch[launch.indexOf("--surface") + 1])
-            assertEquals("id:repo-1::" + fixture.workspace.path, launch[launch.indexOf("--worktree") + 1])
-            val prompt = launch[launch.indexOf("--prompt") + 1]
-            assertTrue(prompt.startsWith("This work was handed to you from a dsh session"))
-            assertTrue(prompt.contains("把 wordcount 修好"))
-            assertTrue(prompt.contains("[Earlier reply]\n改了 wordcount.py 第 2 行。"))
-            assertTrue(fixture.state().getJSONObject("sessions").has(id))
-            // A chosen model goes with the launch.
-            sessions(fixture).handOff("mine-1", "dsh:${OrcaFixture.PRO}", signal)
-            val second = fixture.calls("agent launch").last()
-            assertEquals(OrcaFixture.PRO, second[second.indexOf("--model") + 1])
-        }
-    }
-
-    @Test fun theDirectoryNamesSessionsByProgramAndRoutesOperations() {
+    @Test fun theDirectoryNamesSessionsByProgramAndRoutesReads() {
         fixture().use { fixture ->
             val directory = AgentSessionDirectory.of(listOf(fixture.plugin()))
             val listed = directory.list(signal)
-            assertEquals("[\"codex\",\"claude\",\"dsh\"]", listed.getJSONObject("agents").getJSONArray("orca").toString())
             val rows = listed.getJSONArray("sessions")
             val ids = (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }
-            assertEquals(listOf("orca/mine-1", "orca/term-1", "orca/pane:pane-7"), ids)
-            val read = directory.perform(JSONObject().put("action", "read").put("id", "orca/mine-1"), signal)
+            assertEquals(listOf("orca/mine-1", "orca/term-1"), ids)
+            val read = directory.read("orca/mine-1", 20, signal)
             assertEquals(3, read.getJSONArray("entries").length())
-            val handed = directory.perform(JSONObject().put("action", "hand_off").put("id", "orca/mine-1").put("agent", "codex"), signal)
-            assertTrue(handed.getString("session").startsWith("orca/sess-"))
-            assertThrows(IllegalArgumentException::class.java) { directory.perform(JSONObject().put("action", "read").put("id", "other/x"), signal) }
+            assertThrows(IllegalArgumentException::class.java) { directory.read("other/x", 20, signal) }
             val binding = ModelBinding("orca", "codex", "cli")
             assertEquals("orca/sess-9", directory.sessionOf(ModelContinuation(binding, "sess-9")))
             assertNull(directory.sessionOf(ModelContinuation(ModelBinding("codex", "gpt", "x"), "sess-9")))

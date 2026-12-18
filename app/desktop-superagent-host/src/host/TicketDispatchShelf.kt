@@ -14,13 +14,16 @@ import org.json.JSONObject
  * Adds the host-owned accept fields to the master's dispatch tools. The engine schema is
  * frozen, so the shelf declares the fields, takes them off the call before the engine sees it,
  * and stores accepted values in host sidecars. A bad value refuses that one decision before
- * any ticket exists.
+ * any ticket exists. The executor is one of them: named only when the person said who should do
+ * the work, and fixed with the ticket when it is created.
  */
 internal class TicketDispatchShelf(
     private val wrapped: HarnessTools,
     private val cardLibrary: WorkspaceCardLibrary,
     /** The person's workspace names and writable flags, read fresh on every call. */
     private val authorized: () -> List<Pair<String, Boolean>>,
+    /** The executors a ticket can be given, by id, read fresh on every call. */
+    private val executors: () -> List<String>,
     private val stored: (String, String) -> List<String>?,
     private val save: (String, String, List<String>) -> Unit,
     /** Records an accept's lists by trigger before the engine creates and starts the ticket. */
@@ -62,10 +65,12 @@ internal class TicketDispatchShelf(
             if (accept) {
                 val workspaces = runCatching { names(decision.opt("workspaces"), "workspaces") }
                 val deliverables = runCatching { names(decision.opt("deliverables"), "deliverables") }
+                val executor = (decision.opt("executor") as? String)?.takeIf(String::isNotBlank)
                 val problem = workspaces.exceptionOrNull()?.let { it.message ?: "工作区列表无效" }
                     ?: deliverables.exceptionOrNull()?.let { it.message ?: "成品种类列表无效" }
                     ?: validate(workspaces.getOrDefault(emptyList()))
                     ?: deliverableProblem(deliverables.getOrDefault(emptyList()))
+                    ?: executor?.takeIf { it !in executors() }?.let { "没有这个执行者：$it" }
                 if (problem != null) {
                     refused[trigger] = refusal(trigger, problem)
                     continue
@@ -74,6 +79,7 @@ internal class TicketDispatchShelf(
                 requestedDeliverables[trigger] = deliverables.getOrDefault(emptyList())
                 stage(trigger, "workspaces", requested.getValue(trigger))
                 stage(trigger, "deliverables", requestedDeliverables.getValue(trigger))
+                if (executor != null) stage(trigger, "executor", listOf(executor))
             }
             delegated.put(engineDecision(decision))
         }
@@ -160,6 +166,7 @@ internal class TicketDispatchShelf(
     private fun engineDecision(item: JSONObject): JSONObject {
         item.remove("workspaces")
         item.remove("deliverables")
+        item.remove("executor")
         if (item.optString("kind") == "accept") item.put("worktree_name", "ticket")
         return item
     }
@@ -189,6 +196,10 @@ internal class TicketDispatchShelf(
             item.getJSONObject("properties").put("deliverables", JSONObject().put("type", "array")
                 .put("description", "accept：可选，声明这次要交的成品种类：paper 是中英逐页对照卡，slides 是卡内可播放编辑的演示。省略时不额外要求格式。")
                 .put("items", JSONObject().put("type", "string").put("enum", JSONArray(cardLibrary.deliverableKinds))))
+            val choices = executors()
+            if (choices.isNotEmpty()) item.getJSONObject("properties").put("executor", JSONObject().put("type", "string")
+                .put("description", "accept：用户点名谁来做时填 executor，否则不填。")
+                .put("enum", JSONArray(choices)))
         } else {
             properties.put("add_workspaces", JSONObject().put("type", "array")
                 .put("description", "给这个进行中的任务补上的工作区名，下一条命令生效。")

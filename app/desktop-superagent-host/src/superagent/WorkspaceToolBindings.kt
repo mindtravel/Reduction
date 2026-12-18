@@ -8,7 +8,6 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolRe
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.workspaceToolArtifacts
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
-import com.mindtravel.reduction.runtime.model.AgentSessionDirectory
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import com.mindtravel.reduction.runtime.api.workflow.TicketWorkspaceLayout
 import com.mindtravel.reduction.runtime.tool.ToolFactory
@@ -97,8 +96,6 @@ internal class WorkspaceToolBindings(
     },
     private val releaseTask: (CancelSignal) -> Unit = {},
     private val openSettings: (String) -> Boolean = { false },
-    /** Every coding-assistant session on this computer; the main session lists and steers them with one tool. */
-    private val agentSessions: AgentSessionDirectory? = null,
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -112,7 +109,6 @@ internal class WorkspaceToolBindings(
         val child=subagents?.binding(info.id)
         val childService=if(main) null else subagents
         val managedJobs = shellJobs
-        val sessions = agentSessions?.takeIf { main && !it.isEmpty }
         fun freshTicket(): Ticket? {
             cancel.ensureActive()
             runtime.lifetime.ensureActive()
@@ -146,8 +142,7 @@ internal class WorkspaceToolBindings(
         val harnessGroup = if (main) ToolGroup(
             TicketGrant.HARNESS_MAIN, CapabilityProvider.HARNESS, CapabilityRisk.READ,
             OrchestrationTools.roleToolNames(worker = false)
-                .filter { it in MAIN_SESSION_TOOLS }.toSet() + "submit_reply" +
-                (if (sessions == null) emptySet() else setOf(AgentSessionDirectory.TOOL.name))
+                .filter { it in MAIN_SESSION_TOOLS }.toSet() + "submit_reply"
         ) else ToolGroup(
             "harness.worker.mutate", CapabilityProvider.HARNESS, CapabilityRisk.MUTATE,
             (if (child == null) OrchestrationTools.roleToolNames(worker = true)
@@ -301,7 +296,6 @@ internal class WorkspaceToolBindings(
         }
         val allExtraSpecs: List<ToolSpec> =
             (if (managedJobs==null) emptyList() else WorkspaceToolPolicy.JOB_TOOLS).plus(if (childService==null) emptyList() else WorkspaceToolPolicy.CHILD_TOOLS)
-                .plus(if (sessions==null) emptyList() else listOf(AgentSessionDirectory.TOOL))
         val allExtraNames: Set<String> = allExtraSpecs.mapTo(linkedSetOf()) { it.name }
         fun extraSpecs(): List<ToolSpec> {
             if (allExtraSpecs.isEmpty()) return emptyList()
@@ -494,13 +488,6 @@ internal class WorkspaceToolBindings(
                     return { (when {
                         blocked!=null -> HarnessToolResult(failureText(call, blocked),false,"permission")
                         WorkspaceToolPolicy.JOB_TOOLS.any { it.name==call.name } -> checkNotNull(managedJobs).executeTool(call, info.id, assignment, cancel)
-                        call.name==AgentSessionDirectory.TOOL.name -> try {
-                            HarnessToolResult(checkNotNull(sessions).perform(JSONObject(call.arguments), cancel).toString(), true)
-                        } catch (failure: IllegalArgumentException) { throw failure }
-                        catch (failure: java.util.concurrent.CancellationException) { throw failure }
-                        catch (failure: Exception) {
-                            HarnessToolResult(failureText(call, AgentSessionDirectory.reason(failure)), false, "agent_session_failed")
-                        }
                         else -> checkNotNull(childService).executeTool(intent, info, child?.root ?: info.id, assignment, cancel, { harnessAllows("subagent") }, ::assignmentActive)
                     }).also { record(intent,it) } }
                 }

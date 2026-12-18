@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.model.orca
 import com.mindtravel.reduction.plugin.model.support.BoundModelSession
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.*
+import com.mindtravel.reduction.runtime.model.TaskHandover
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -16,7 +17,7 @@ import java.util.concurrent.TimeUnit
  * last message as the turn's answer.
  *
  * A chat opened on a ticket that already has replies (another executor worked on it, or an earlier chat
- * ended) hands those replies over in its first turn, so the assistant knows what was done.
+ * ended) hands those replies over in its first turn, in [TaskHandover]'s form, so the assistant knows what was done.
  *
  * The chat's Orca session id is the session's continuation: the ticket keeps it, so the task panel
  * can tell which listed session is this ticket's, and a restarted Reduction goes on in the same chat.
@@ -66,7 +67,7 @@ internal class OrcaSession(
         }
         if (fresh.isEmpty()) throw ModelFailure(ModelFailureKind.INVALID_INPUT, "没有要交给 Orca 助手的新消息")
         // Only a new chat's first turn carries earlier replies; an open chat already has its own.
-        val text = if (sessionId == null) handover(input.messages) else render(fresh)
+        val text = if (sessionId == null) TaskHandover.text(input.messages) else TaskHandover.render(fresh)
         val signal = input.cancellation
         val orca = cli()
         try {
@@ -76,7 +77,7 @@ internal class OrcaSession(
                     if (!resumed || gone.unknown) throw gone
                     sessionId = null; null
                 }
-            } ?: launch(orca, if (resumed) handover(input.messages) else text, input)
+            } ?: launch(orca, if (resumed) TaskHandover.text(input.messages) else text, input)
             val answer = await(orca, sent, input)
             handed = prints
             resumed = false
@@ -253,42 +254,10 @@ internal class OrcaSession(
         private const val PREAMBLE = "Reduction handed you this task. Work directly in the current workspace folder. " +
             "When you are done, reply with a short summary of what you changed and anything a person still has to decide.\n\n"
         private const val FOLLOW_UP = "New message from Reduction about the same task:\n\n"
-        private const val EARLIER = "[Earlier reply]"
-        private const val HANDOVER = "Earlier sessions already worked on this task. Their replies are marked $EARLIER; " +
-            "check the workspace for what they changed before you continue.\n\n"
-        // Earlier replies are a summary for the next assistant, not the whole record.
-        private const val EARLIER_KEPT = 4
-        private const val EARLIER_CHARS = 1_500
         private const val HALT = "The task was cancelled in Reduction. End this turn now and make no further changes."
 
         private fun fingerprint(message: ChatMessage) = message.role.name + "\u0000" + message.content.orEmpty() +
             "\u0000" + message.toolCallId.orEmpty()
-
-        /**
-         * A new chat's first turn: the person-side messages as [render] gives them, with the last few
-         * earlier replies, shortened, in their places. Without earlier replies it is [render].
-         */
-        internal fun handover(messages: List<ChatMessage>): String {
-            val kept = messages.filter { it.role != Role.SYSTEM && (it.role != Role.ASSISTANT || !it.content.isNullOrBlank()) }
-            val replies = kept.count { it.role == Role.ASSISTANT }
-            if (replies == 0) return render(kept)
-            var skipped = replies - EARLIER_KEPT
-            val parts = mutableListOf<String>()
-            if (skipped > 0) parts += "$EARLIER ($skipped older replies left out)"
-            for (message in kept) {
-                if (message.role != Role.ASSISTANT) { parts += render(listOf(message)); continue }
-                if (skipped-- > 0) continue
-                val text = message.content.orEmpty().trim()
-                parts += EARLIER + "\n" + if (text.length <= EARLIER_CHARS) text else text.take(EARLIER_CHARS) + "…"
-            }
-            return HANDOVER + parts.joinToString("\n\n")
-        }
-
-        private fun render(messages: List<ChatMessage>): String = messages.joinToString("\n\n") { message ->
-            val text = message.content.orEmpty()
-            val pictures = if (message.images.isEmpty()) "" else "\n(${message.images.size} picture(s) were not passed on)"
-            if (message.role == Role.TOOL) "Tool result:\n$text$pictures" else text + pictures
-        }
 
         private fun normalize(text: String) = text.replace("\r\n", "\n").trim()
 

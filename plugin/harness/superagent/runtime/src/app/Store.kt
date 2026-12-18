@@ -28,6 +28,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.time.Instant
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
 
 data class DroppedAt(val at: String, val reason: String)
 data class Receipt(val message: OutboundMessage, val status: String, val dropped: DroppedAt? = null) : CoreRecord {
@@ -105,6 +106,11 @@ class Store(private val connection: SqliteDatabase) :
             (0 until array.length()).mapNotNull { array.opt(it) as? String }
         }.orEmpty()
     fun saveTicketDeliverables(ticketId: String, kinds: List<String>) = set("ticket-deliverables:$ticketId", kinds)
+    /** Who does a ticket: fixed when first decided and changed only when the person hands it over. */
+    fun ticketExecutor(ticketId: String): RoleModel? = (get("ticket-executor:$ticketId") as? JSONObject)?.let {
+        RoleModel(it.getString("provider"), it.getString("model"), it.optString("reasoningEffort").ifEmpty { null })
+    }
+    fun saveTicketExecutor(ticketId: String, executor: RoleModel) = set("ticket-executor:$ticketId", executor.toValue())
     fun set(key: String, value: Any?) = sql { db -> db.execute(
         "INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         key, jsonText(value)) }

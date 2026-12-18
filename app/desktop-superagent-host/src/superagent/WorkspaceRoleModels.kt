@@ -22,6 +22,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRol
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -37,6 +38,10 @@ class WorkspaceRoleModels(
     secrets: ModelSecrets = ModelSecrets(),
     /** The folder a worker's ticket works in; only programs that run whole tasks need it. */
     private val workDirectory: (WorkspaceRuntime, SessionInfo) -> File? = { _, _ -> null },
+    /** The ticket a worker session belongs to; null for the main session. */
+    private val ticketOf: (WorkspaceRuntime, SessionInfo) -> Ticket? = { _, _ -> null },
+    /** The executor id the ticket's primary workspace names as its default, if any. */
+    private val workspaceDefault: (Ticket) -> String? = { null },
 ) {
     constructor(
         roles: () -> RoleModels, selector: RoleModelSelector, gateway: ChatGateway,
@@ -55,6 +60,43 @@ class WorkspaceRoleModels(
         return resolve(role,override)
     }
 
+    /** A worker runs on its ticket's executor; every other session on its role's model. */
+    private fun selected(runtime: WorkspaceRuntime, info: SessionInfo): RoleModelProfile =
+        (if (info.role == SessionRole.worker) ticketOf(runtime, info) else null)
+            ?.let { resolve(SessionRole.worker, executorOf(runtime, it)) } ?: selected(runtime, info.role)
+
+    /**
+     * Who does the ticket. The first time it is asked, the ticket's own choice is fixed: its primary
+     * workspace's default, else the executor the settings name now. From then on only the person's
+     * hand-over changes it, never a later settings edit.
+     */
+    fun executorOf(runtime: WorkspaceRuntime, ticket: Ticket): RoleModel = runtime.store.atomic {
+        runtime.store.ticketExecutor(ticket.id) ?: (workspaceDefault(ticket)?.let(::parseExecutor) ?: currentExecutor(runtime))
+            .also { runtime.store.saveTicketExecutor(ticket.id, it) }
+    }
+
+    /** The executor the settings name now: the workspace block's choice, else the worker model. */
+    private fun currentExecutor(runtime: WorkspaceRuntime): RoleModel =
+        runtime.store.settings().executor.model ?: configuredRole(SessionRole.worker).let { RoleModel(it.plugin, it.model()) }
+
+    /**
+     * The executors a ticket can be given: every worker model that is ready here. The settings, the
+     * task panel and the main session's dispatch tool all offer this one list.
+     */
+    fun executors(): List<ExecutorChoice> {
+        val labels = HashMap<String, String>()
+        for (local in localModels.catalogs) local.choices().let { choices ->
+            for (i in 0 until choices.length()) choices.getJSONObject(i).let { option ->
+                option.optString("label").takeIf(String::isNotBlank)?.let { labels[executorId(RoleModel(local.provider, option.getString("model")))] = it }
+            }
+        }
+        val rows = catalog(null).getJSONArray("models")
+        return (0 until rows.length()).map(rows::getJSONObject)
+            .filter { it.optString("role") == SessionRole.worker.name && it.optBoolean("localReady") && it.optBoolean("available", true) }
+            .map { RoleModel(it.optString("profile").ifBlank { it.getString("provider") }, it.getString("model")) }
+            .distinct().map { ExecutorChoice(executorId(it), labels[executorId(it)] ?: it.model, it) }
+    }
+
     private fun resolve(role: SessionRole, override: RoleModel?): RoleModelProfile {
         localModels.selected(override?.provider)?.takeIf { usable(it, role) }?.let {
             return it.profile(override?.provider,override?.model,override?.reasoningEffort)
@@ -69,8 +111,8 @@ class WorkspaceRoleModels(
         !catalog.runsWholeTask || role == SessionRole.worker
 
     /** The role's program does the whole task itself; host-side helper calls must not reach it. */
-    fun runsWholeTask(runtime: WorkspaceRuntime?, role: SessionRole) =
-        localModels.of(selected(runtime, role).plugin)?.runsWholeTask == true
+    fun runsWholeTask(runtime: WorkspaceRuntime, info: SessionInfo) =
+        localModels.of(selected(runtime, info).plugin)?.runsWholeTask == true
 
     fun configured(runtime: WorkspaceRuntime?) = configurationProblem(runtime) == null
 
@@ -189,7 +231,7 @@ class WorkspaceRoleModels(
 
     private fun openSelected(runtime: WorkspaceRuntime, info: SessionInfo, checkActive: () -> Unit,
                              wrap: (ModelSession, DiagnosticSpan) -> ModelSession): ModelSession =
-        SelectingModelSession({ selected(runtime, info.role) }, { selected ->
+        SelectingModelSession({ selected(runtime, info) }, { selected ->
             val context = diagnostic(info)
             val local = localModels.of(selected.plugin)
             val model = if (local != null) {
@@ -206,4 +248,16 @@ class WorkspaceRoleModels(
             }
             wrap(model, context)
         }, checkActive)
+}
+
+/** One executor a ticket can be given; [id] is how the settings, the task panel and the dispatch tool name it. */
+data class ExecutorChoice(val id: String, val label: String, val executor: RoleModel)
+
+fun executorId(executor: RoleModel): String = executor.provider + "/" + executor.model
+
+/** The executor an id names; null for text that names none. The model part may itself contain a slash. */
+fun parseExecutor(id: String): RoleModel? {
+    val cut = id.indexOf('/')
+    if (cut <= 0 || cut == id.length - 1) return null
+    return RoleModel(id.substring(0, cut), id.substring(cut + 1))
 }

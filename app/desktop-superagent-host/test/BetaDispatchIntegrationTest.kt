@@ -83,6 +83,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.json.JSONArray
 import org.json.JSONObject
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -215,6 +216,12 @@ class BetaDispatchIntegrationTest {
         @Volatile var acceptDeliverables: List<String>? = null
         /** What the master adds to a live ticket on a follow-up note. */
         @Volatile var followUpAddsWorkspaces: List<String>? = null
+        /** Who the master names on an accept, as a person who says who should do it; null names no one. */
+        @Volatile var acceptExecutor: String? = null
+        /** The `<provider>/<model>` each worker request went to, in order. */
+        val workerModels = CopyOnWriteArrayList<String>()
+        /** Worker requests that were cancelled while they waited. */
+        val workerCancelled = java.util.concurrent.atomic.AtomicInteger()
 
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             val system = request.messages.firstOrNull { it.role == Role.SYSTEM }?.content.orEmpty()
@@ -287,6 +294,7 @@ class BetaDispatchIntegrationTest {
                 }
             } else {
                 workerSystemPrompts += system
+                workerModels += request.modelPlugin + "/" + request.model
                 workerRequests += request.messages.joinToString("\n") { it.content.orEmpty() }
                 workerUserMessages += request.messages.filter { it.role == Role.USER }.map { it.content.orEmpty() }
                 workerBlock?.let { runCatching { it.get(15, TimeUnit.SECONDS) } }
@@ -296,6 +304,7 @@ class BetaDispatchIntegrationTest {
                 while (!workerGate.await(25, TimeUnit.MILLISECONDS)) {
                     if (request.cancellation.isCancelled || System.nanoTime() >= holdUntil) break
                 }
+                if (request.cancellation.isCancelled) workerCancelled.incrementAndGet()
                 request.cancellation.ensureActive()
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
@@ -352,6 +361,7 @@ class BetaDispatchIntegrationTest {
                 .putOpt("worktree_name", "organize-cards".takeIf { "worktree_name" in routeFields })
                 .put("acknowledgement", "先给你一份整理清单。")
             acceptWorkspaces?.let { decision.put("workspaces", JSONArray(it)) }
+            acceptExecutor?.let { decision.put("executor", it) }
             acceptDeliverables?.takeIf { "deliverables" in routeFields }?.let {
                 decision.put("deliverables", JSONArray(it))
             }
@@ -552,6 +562,7 @@ class BetaDispatchIntegrationTest {
         fun assistantRows(): List<JSONObject> = rows().filter { it.getString("role") == "assistant" }
 
         fun tickets() = runtime().store.tickets.list()
+        fun taskView(action: String, args: JSONObject) = owner.taskView(action, args, false)
         fun taskRows() = owner.read(DesktopBetaWorkspace.ID, null, 0L).getJSONArray("tickets")
 
         fun change(id: String, action: String) =
@@ -849,6 +860,127 @@ class BetaDispatchIntegrationTest {
             val papersMount = requireNotNull(h.mountFor(request, papers))
             assertEquals(papers.path, File(papersMount.getString("source")).canonicalFile.path)
             assertTrue("the ticket's other workspace is writable", papersMount.getBoolean("writable"))
+        }
+    }
+
+    /** A worker profile with two API models, so a ticket can be given either; the first is the default. */
+    private fun twoExecutors(h: Fixture, default: String = "deepseek") {
+        val apis = mapOf("deepseek" to ModelApi("https://fixture.invalid/v1", "main", "fixture-key"),
+            "opencode-go" to ModelApi("https://fixture.invalid/v1", "kimi", "fixture-key"))
+        h.settings = h.settings.copy(roleModels = RoleModels(h.profile, h.profile, RoleModelProfile(default, apis)))
+    }
+
+    /** A ready report leaves the ticket for the person; a progress report keeps it with its worker. */
+    private val progress = JSONObject().put("state", "progress").put("summary", "做了一半。")
+
+    @Test fun ex01ATicketWithoutANamedExecutorRunsOnTheDefaultAndKeepsIt() {
+        fixture("ex01").use { h ->
+            twoExecutors(h)
+            h.gateway.workerReport = progress
+            h.gateway.workerGate.countDown()
+            h.submit("整理卡片")
+            h.await("the worker ran") { h.gateway.workerModels.isNotEmpty() }
+            val ticket = h.tickets().single()
+            assertEquals("deepseek/main", h.gateway.workerModels.first())
+            assertEquals(RoleModel("deepseek", "main"), h.runtime().store.ticketExecutor(ticket.id))
+            // The dispatch tool offers the executors by id; the main session has no tool on sessions.
+            assertTrue("executor" in h.gateway.routeFields)
+            assertTrue(h.gateway.masterTools.none { "agent_sessions" in it })
+        }
+    }
+
+    @Test fun ex02ANamedExecutorDoesTheTicketAndAnUnknownOneIsRefused() {
+        fixture("ex02").use { h ->
+            twoExecutors(h)
+            h.gateway.acceptExecutor = "opencode-go/kimi"
+            h.gateway.workerReport = progress
+            h.gateway.workerGate.countDown()
+            h.submit("让 kimi 整理卡片")
+            h.await("the worker ran") { h.gateway.workerModels.isNotEmpty() }
+            assertEquals("opencode-go/kimi", h.gateway.workerModels.first())
+            assertEquals(RoleModel("opencode-go", "kimi"), h.runtime().store.ticketExecutor(h.tickets().single().id))
+            h.gateway.acceptExecutor = "nobody/none"
+            h.submit("让不存在的助手做")
+            h.await("the refusal") { h.masterToolResults().any { "没有这个执行者" in it } }
+            assertEquals(1, h.tickets().size)
+        }
+    }
+
+    @Test fun ex03ASettingsChangeNeverMovesATicketAndAnOldTicketIsFixedOnItsFirstRun() {
+        val lab = folder.newFolder("ex03-lab").canonicalFile
+        fixture("ex03", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
+            twoExecutors(h)
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerReport = progress
+            h.gateway.workerGate.countDown()
+            h.submit("整理卡片")
+            h.await("the first round") { h.gateway.workerModels.size == 1 && h.tickets().single().let { !h.runtime().sessions.running("worker-" + it.id) } }
+            val id = h.tickets().single().id
+            // Both the global default and the workspace's default change; the ticket keeps its executor.
+            twoExecutors(h, default = "opencode-go")
+            h.settings = h.settings.copy(agentDirectories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE,
+                projectId = "lab", executor = "opencode-go/kimi")))
+            h.runtime().changeTicket(id, "note", "继续").join()
+            h.await("the second round") { h.gateway.workerModels.size == 2 }
+            assertEquals(listOf("deepseek/main", "deepseek/main"), h.gateway.workerModels.toList())
+            // A ticket from before this release has no executor: its next run fixes the one the settings name then.
+            h.await("the second round ended") { !h.runtime().sessions.running("worker-$id") }
+            h.runtime().store.delete("ticket-executor:$id")
+            h.settings = h.settings.copy(agentDirectories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab")))
+            h.runtime().changeTicket(id, "note", "再继续").join()
+            h.await("the third round") { h.gateway.workerModels.size == 3 }
+            assertEquals("opencode-go/kimi", h.gateway.workerModels.last())
+            assertEquals(RoleModel("opencode-go", "kimi"), h.runtime().store.ticketExecutor(id))
+        }
+    }
+
+    @Test fun ex04TheNamedExecutorWinsOverTheWorkspaceDefaultWhichWinsOverTheSettings() {
+        val lab = folder.newFolder("ex04-lab").canonicalFile
+        fixture("ex04", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab",
+            executor = "opencode-go/kimi"))).use { h ->
+            twoExecutors(h)
+            h.gateway.workerReport = progress
+            h.gateway.workerGate.countDown()
+            h.submit("没有工作区的事")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.submit("在 lab 里整理")
+            h.await("two tickets") { h.tickets().size == 2 }
+            h.gateway.acceptExecutor = "deepseek/main"
+            h.submit("在 lab 里整理，用 deepseek")
+            h.await("three tickets") { h.tickets().size == 3 }
+            val executors = h.tickets().sortedBy { it.createdAt }.map { h.runtime().store.ticketExecutor(it.id) }
+            assertEquals(listOf(RoleModel("deepseek", "main"), RoleModel("opencode-go", "kimi"), RoleModel("deepseek", "main")), executors)
+        }
+    }
+
+    @Test fun ex05HandingOverStopsTheRunningSessionAndTheNextOneStartsWithTheHandover() {
+        fixture("ex05").use { h ->
+            twoExecutors(h)
+            h.gateway.workerHoldMillis = 20_000
+            h.gateway.workerReport = progress
+            h.submit("整理卡片")
+            h.await("the first worker request") { h.gateway.workerModels.size == 1 }
+            val id = h.tickets().single().id
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                h.taskView("reassign", JSONObject().put("project", DesktopBetaWorkspace.ID).put("id", id).put("executor", "nobody/none"))
+            }
+            h.taskView("reassign", JSONObject().put("project", DesktopBetaWorkspace.ID).put("id", id).put("executor", "opencode-go/kimi"))
+            assertEquals("the running session ended", 1, h.gateway.workerCancelled.get())
+            h.gateway.workerGate.countDown()
+            h.await("the new executor's request") { h.gateway.workerModels.size == 2 }
+            assertEquals(listOf("deepseek/main", "opencode-go/kimi"), h.gateway.workerModels.toList())
+            val handed = h.gateway.workerRequests.last()
+            assertTrue(handed, handed.contains("handed this ticket to you"))
+            assertTrue("the earlier work comes along", handed.contains("整理卡片"))
+            assertEquals(RoleModel("opencode-go", "kimi"), h.runtime().store.ticketExecutor(id))
+            // The person's sessions can only be looked at from here.
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                h.taskView("agent-sessions", JSONObject().put("action", "send").put("id", "orca/x").put("text", "你好"))
+            }
+            val listed = h.taskView("agent-sessions", JSONObject().put("action", "list")) as JSONObject
+            val ids = listed.getJSONArray("executors").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("id") } }
+            assertEquals(listOf("deepseek/main", "opencode-go/kimi"), ids)
         }
     }
 

@@ -512,7 +512,8 @@ document.addEventListener('DOMContentLoaded', () => {
           page:next=>{offset=next;nativeQuery=null;last='';return refresh();},
           back:()=>{nativeQuery=null;last='';return refresh();},
           waiting:ticket=>openWaitingQuestions(ticket),
-          session:async args=>{const result=await api('agent-sessions',args);if(args.action!=='read'){last='';refresh();}return result;},
+          session:args=>api('agent-sessions',args),
+          reassign:async(id,executor)=>{await api('reassign',workspaceArgs(binding,{id,executor}));last='';return refresh();},
           fail:showError
         });
       }

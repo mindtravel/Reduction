@@ -65,8 +65,6 @@ class DesktopSuperAgentWorkspaceHost(
     private val openSettings: (String) -> Boolean = { false },
     /** User-visible summary cards, written through the normal card library. */
     private val summaryCards: SummaryCardStore? = null,
-    /** The coding-assistant sessions the main session may list and steer. */
-    private val agentSessions: com.mindtravel.reduction.runtime.model.AgentSessionDirectory? = null,
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, storage.originals, storage.repository, authority.checkCurrent, execution.io)
     private val root get() = access.root
@@ -79,7 +77,8 @@ class DesktopSuperAgentWorkspaceHost(
     internal val localModels = com.mindtravel.reduction.runtime.model.LocalModelCatalogs(
         com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins
             .map { com.mindtravel.reduction.runtime.model.LocalModelCatalog(it.bind(binding.project)) })
-    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), sessions.gateway, diagnostics.span, diagnostics.observation, failures, localModels, modelSecrets, ::ticketFolder)
+    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), sessions.gateway, diagnostics.span, diagnostics.observation, failures, localModels, modelSecrets, ::ticketFolder,
+        ::ticket, ::workspaceExecutor)
     private val executionPaths=ConcurrentHashMap<String,String>()
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null
@@ -92,7 +91,6 @@ class DesktopSuperAgentWorkspaceHost(
         deliveryLayout = { names, draft -> ticketDeliveryLayout(names, settings(), platform::localPath, draft) },
         releaseTask = releaseTask,
         openSettings = openSettings,
-        agentSessions = agentSessions,
     )
     private val platform get() = execution.platform
     private val io get() = execution.io
@@ -135,6 +133,15 @@ class DesktopSuperAgentWorkspaceHost(
         check(layout.workspace.writable) { "这个工单的工作区是只读的，本机助手不能在里面修改文件" }
         return layout.workspace.source.toFile()
     }
+    /** The default executor the ticket's primary workspace names, if the person set one. */
+    private fun workspaceExecutor(ticket:Ticket):String? = authority.ticketWorkspaces(ticket).firstOrNull()
+        ?.let { name -> settings().agentDirectories.firstOrNull { it.projectId == name } }?.executor?.ifBlank { null }
+
+    /** Who does the ticket; fixed the first time it is asked. */
+    internal fun executorOf(runtime:WorkspaceRuntime,ticket:Ticket) = models.executorOf(runtime,ticket)
+    /** Every executor a ticket can be given here, for the settings, the task panel and the dispatch tool. */
+    internal fun executors() = models.executors()
+
     private fun ticket(runtime:WorkspaceRuntime,info:SessionInfo):Ticket? =
         WorkspaceStageProbe.measure("ticket") {
             checkWorkspace(runtime.config.workspace)
@@ -164,7 +171,7 @@ class DesktopSuperAgentWorkspaceHost(
             }
             override fun pictureModel(info:SessionInfo):ModelSession? {
                 ticket(runtime,info)
-                if (models.runsWholeTask(runtime, info.role)) return null
+                if (models.runsWholeTask(runtime, info)) return null
                 return models.openForSummary(runtime, info) { ticket(runtime, info) }
             }
             override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=
@@ -176,7 +183,7 @@ class DesktopSuperAgentWorkspaceHost(
             override fun observe(info:SessionInfo,type:String,data:JSONObject)=diagnostics.observation(info,type,JSONObject(data.toString()))
             override fun modelRequest(info:SessionInfo,input:ModelInput) = models.modelRequest(info,input)
             override fun summaryModel(info:SessionInfo):SummaryModel? =
-                if (models.runsWholeTask(runtime, info.role)) null
+                if (models.runsWholeTask(runtime, info)) null
                 else summary.model { models.open(runtime,info) { ticket(runtime,info) } }
             override fun summaryCards(info:SessionInfo):SummaryCardStore? = summary.cards()
             override fun summaryFolder(info:SessionInfo):String = summary.folder()
