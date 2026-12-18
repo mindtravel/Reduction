@@ -161,7 +161,8 @@ def embedded_source(apk):
 
 
 # Rounds of the live cases a channel needs on its own commit before it may be sealed.
-LIVE_ROUNDS = {"beta": 1, "stable": 3}
+# Beta ships without live cases: they found too little for their cost (user decision 2026-12-18).
+LIVE_ROUNDS = {"beta": 0, "stable": 3}
 
 
 def live_cases_passed(report, commit, channel):
@@ -219,7 +220,7 @@ def prepare(channel, version, code, output, baseline=None, gate_receipt=None, re
                 tasks.extend([layout.android_task + f":test{variant.capitalize()}UnitTest",
                               layout.android_task + f":lint{variant.capitalize()}"])
         live_raw = None
-        if layout.standard:
+        if layout.standard and LIVE_ROUNDS[channel]:
             report_path = Path(os.environ.get("REDUCTION_LIVE_CASES_RECEIPT") or ROOT / LIVE_CASES_REPORT)
             report = read(report_path) if report_path.is_file() and not report_path.is_symlink() else None
             require(live_cases_passed(report, gate.get("head"), channel),
@@ -251,7 +252,7 @@ def prepare(channel, version, code, output, baseline=None, gate_receipt=None, re
         receipt = dict(schema=1, channel=channel, **desired, sourceVersion=source,
                        apkSha256=digest, signingCertificate=pin, manifestSha256=sha(stage / "manifest.json"),
                        baselineManifestSha256=baseline_hash)
-        if layout.standard:
+        if live_raw is not None:
             receipt["liveAcceptance"] = "passed"
             receipt["liveCasesReceiptSha256"] = sha(stage / LIVE_CASES_RECEIPT)
         save(stage / "android-receipt.json", receipt)
