@@ -11,7 +11,9 @@ import java.nio.file.attribute.PosixFilePermissions
 /** A fake orca.exe in a temporary folder, plus a ticket folder for it to work in. */
 internal class OrcaFixture private constructor(val folder: File, val workspace: File) : AutoCloseable {
     val environment get() = mapOf(OrcaInstall.OVERRIDE to File(folder, "orca.exe").path)
-    fun plugin() = OrcaPlugin(environment, OrcaTiming(pollMillis = 10, idleMillis = 5_000, commandMillis = 20_000))
+    private val lists = OrcaModelLists()
+    /** Every plugin of one fixture shares one model-list cache, as the bindings of one plugin do. */
+    fun plugin() = OrcaPlugin(environment, OrcaTiming(pollMillis = 10, idleMillis = 5_000, commandMillis = 20_000), lists)
     fun calls(): List<List<String>> = File(folder, "trace.jsonl").takeIf { it.isFile }?.readLines().orEmpty()
         .filter(String::isNotBlank).map { line -> JSONObject(line).getJSONArray("args").let { a -> (0 until a.length()).map(a::getString) } }
     fun calls(command: String) = calls().filter { it.joinToString(" ").startsWith(command) }
@@ -28,6 +30,18 @@ internal class OrcaFixture private constructor(val folder: File, val workspace: 
         fun agents() = JSONArray().put(JSONObject().put("id", "codex").put("name", "Codex").put("default", true))
             .put(JSONObject().put("id", "claude").put("name", "Claude Code").put("default", false))
             .put(JSONObject().put("id", "dsh").put("name", "DeepSeek Harness").put("default", false))
+
+        /** What Orca lists for DeepSeek Harness: ids are Orca's own, and only some models are the default. */
+        const val FLASH = "[\"deepseek-account\",\"deepseek-flash\"]"
+        const val PRO = "[\"deepseek-account\",\"deepseek-v4-pro\"]"
+        fun models() = JSONObject().put("dsh", JSONArray()
+            .put(model(FLASH, "DeepSeek-V4.1-Flash (DeepSeek Account)", true))
+            .put(model(PRO, "DeepSeek-V4-Pro (DeepSeek Account)", false)))
+
+        private fun model(id: String, label: String, isDefault: Boolean) = JSONObject().put("id", id).put("label", label)
+            .put("isDefault", isDefault).put("efforts", JSONArray().apply {
+                for (effort in listOf("off", "low", "high", "max")) put(JSONObject().put("value", effort).put("label", effort))
+            })
 
         fun tool(name: String, state: String) = JSONObject().put("kind", "tool").put("name", name).put("state", state)
         fun said(text: String) = JSONObject().put("kind", "message").put("role", "assistant").put("text", text)
@@ -53,6 +67,7 @@ internal class OrcaFixture private constructor(val folder: File, val workspace: 
             val data = JSONObject(scenario.toString())
             if (!data.has("agents")) data.put("agents", agents())
             if (!data.has("accounts")) data.put("accounts", signedIn())
+            if (!data.has("models")) data.put("models", models())
             if (!data.has("turns")) data.put("turns", JSONArray().put(turn("已修好 wordcount.py。")))
             File(folder, "scenario.json").writeText(data.toString())
             return OrcaFixture(folder, workspace)

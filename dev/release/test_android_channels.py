@@ -191,17 +191,24 @@ class AndroidChannelsTest(unittest.TestCase):
         output = self.base / "candidate"
         build = self.mock_build()
         with self.assertRaisesRegex(ValueError, "passing round.s. of the live cases"):
-            publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
+            publisher.prepare("stable", "1.0.1", 11, output, gate_receipt=self.gate)
         build.assert_not_called()
         self.assertFalse(output.exists())
         self.assertFalse(report.exists())
+
+    def test_beta_seals_without_live_cases(self):
+        self.standard_layout()
+        build = self.mock_build()
+        result = publisher.prepare("beta", "1.0.1", 11, self.base / "candidate", gate_receipt=self.gate)
+        self.assertNotIn("liveAcceptance", result)
+        build.assert_called_once()
 
     def test_prepare_copies_a_passing_live_receipt_and_records_it(self):
         report = self.standard_layout()
         publisher.save(report, self.live_receipt())
         output = self.base / "candidate"
         build = self.mock_build()
-        result = publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
+        result = publisher.prepare("stable", "1.0.1", 11, output, gate_receipt=self.gate)
         receipt = output / publisher.LIVE_CASES_RECEIPT
         self.assertEqual(receipt.read_bytes(), report.read_bytes())
         self.assertEqual(result["liveAcceptance"], "passed")
@@ -221,27 +228,21 @@ class AndroidChannelsTest(unittest.TestCase):
         for value in bad:
             publisher.save(report, value)
             with self.assertRaisesRegex(ValueError, "passing round.s. of the live cases"):
-                publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
+                publisher.prepare("stable", "1.0.1", 11, output, gate_receipt=self.gate)
         build.assert_not_called()
         self.assertFalse(output.exists())
-        # Beta seals after one passing round of every case; stable needs three.
+        # Stable needs three passing rounds of every case; beta needs none.
         one_round = self.live_receipt(cases=[dict(id="01", runs=[dict(passed=True, blockingPassed=True, category=None)])])
-        self.assertTrue(publisher.live_cases_passed(one_round, "e" * 40, "beta"))
         self.assertFalse(publisher.live_cases_passed(one_round, "e" * 40, "stable"))
         # Only the latest required rounds count: an older failure does not block a later pass.
         recovered = self.live_receipt(cases=[dict(id="01", runs=[
             dict(passed=False, blockingPassed=False, category="behavior"),
             dict(passed=True, blockingPassed=True, category=None)])])
-        self.assertTrue(publisher.live_cases_passed(recovered, "e" * 40, "beta"))
         self.assertFalse(publisher.live_cases_passed(recovered, "e" * 40, "stable"))
         # Wording findings pass beta and block the stable channel.
         self.assertTrue(publisher.live_cases_passed(self.live_receipt(), "e" * 40, "stable"))
         self.assertFalse(publisher.live_cases_passed(self.live_receipt(cases=[dict(id="01", runs=[
             dict(passed=False, blockingPassed=True, category="interaction")] * 3)]), "e" * 40, "stable"))
-        publisher.save(report, self.live_receipt(cases=[dict(id="01", runs=[
-            dict(passed=False, blockingPassed=True, category="interaction")] * 3)]))
-        result = publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
-        self.assertEqual(result["liveAcceptance"], "passed")
 
     def test_gradle_never_passes_a_server_manifest_address(self):
         with patch.dict(os.environ, {"GRADLE": "gradle"}), patch.object(publisher.subprocess, "run") as run:

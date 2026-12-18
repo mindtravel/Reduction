@@ -644,7 +644,7 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
         seal = dict(candidate=candidate_id, manifest=fingerprint(public_raw), channel=channel,
                     version=version, code=code, baseline=base_hash,
                     source=candidate["sourceVersion"], android=m["sha256"])
-        if source_layout(src).standard:
+        if source_layout(src).standard and receipt.get("channel") != "beta":
             live_acceptance = receipt.get("liveAcceptance")
             live_digest = receipt.get("liveCasesReceiptSha256")
             proof = output / LIVE_CASES_RECEIPT

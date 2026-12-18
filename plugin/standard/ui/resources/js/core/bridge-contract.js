@@ -74,6 +74,7 @@ export const bridgeMethods = {
     setMemoDone: ['boolean', 'int', 'boolean'],
     askForExactAlarms: ['boolean'],
     askForNotifications: ['boolean'],
+    openAssistantSettings: ['boolean'],
     floatingCard: ['string'],
     floatCard: ['boolean', 'string'],
     submitVoice: ['boolean', 'string', 'string', 'string'],
@@ -124,7 +125,7 @@ export const desktopOnlyMethods = [
 export const androidOnlyMethods = [
     'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
     'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
-    'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
+    'taskRead', 'askForExactAlarms', 'askForNotifications', 'openAssistantSettings', 'pcInfo', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
 ];
 function isField(value, type) {
     if (type === 'int')

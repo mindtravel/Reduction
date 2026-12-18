@@ -43,6 +43,7 @@ import com.mindtravel.reduction.platform.android.settings.data.SettingsRepositor
 import com.mindtravel.reduction.platform.android.ui.bridge.AndroidBridge
 import com.mindtravel.reduction.platform.android.ui.bridge.PairingScanWebMessages
 import com.mindtravel.reduction.platform.android.voice.wake.WakeWordBus
+import com.mindtravel.reduction.platform.android.voice.AssistantEntry
 import com.mindtravel.reduction.platform.android.voice.wake.WakeWordService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -470,15 +471,31 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
     }
 
     /**
-     * The headset's voice-assistant gesture starts a recording, just as the wake phrase
-     * does. The phone may be locked and in a pocket: the gesture is allowed through the
-     * lock screen for as long as this screen stays up.
+     * The headset's voice-assistant gesture, or the system calling this app up as the
+     * default assistant, starts a recording exactly as a single tap on the headset does.
+     * The phone may be locked and in a pocket: the gesture is allowed through the lock
+     * screen for as long as this screen stays up.
      */
     private fun handleHeadsetGesture(intent: Intent?) {
-        if (intent?.action !in HEADSET_GESTURES) return
-        Logs.add("Headset gesture: ${intent?.action?.substringAfterLast('.')}")
+        val action = intent?.action
+        if (!AssistantEntry.isStart(action)) return
+        Logs.add("Headset gesture: ${action?.substringAfterLast('.')}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setShowWhenLocked(true)
-        graph.core.voice.onHeadsetGesture()
+        AssistantEntry.route(action) { graph.core.voice.onHeadsetGesture() }
+    }
+
+    /**
+     * Opens the system page where the user picks the default digital assistant. The app
+     * only opens it; choosing Reduction there is the user's own step.
+     */
+    fun openAssistantSettings(): Boolean {
+        for (page in AssistantEntry.SETTINGS_PAGES) {
+            val opened = runCatching { startActivity(Intent(page)) }
+                .onFailure { Logs.add("Assistant settings unavailable: $page ${it.message}") }
+                .isSuccess
+            if (opened) return true
+        }
+        return false
     }
 
     private var appVisible = false
@@ -545,9 +562,6 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
     }
 
     private companion object {
-        /** What Android sends when a headset's voice-assistant gesture is made. */
-        val HEADSET_GESTURES = setOf(Intent.ACTION_VOICE_COMMAND, "android.speech.action.VOICE_SEARCH_HANDS_FREE")
-
         /** When the page's render process was last lost, in this process. */
         @Volatile
         var lastRenderLossAt = -(5 * 60_000L)

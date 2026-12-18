@@ -233,6 +233,10 @@ class AndroidBridge(
     @JavascriptInterface
     fun askForExactAlarms(): Boolean = system.askForExactAlarms()
 
+    /** The system page where the user may pick Reduction as the default assistant. */
+    @JavascriptInterface
+    fun openAssistantSettings(): Boolean = system.openAssistantSettings()
+
     /** The runtime permission for notifications. */
     @JavascriptInterface
     fun askForNotifications(): Boolean = system.askForNotifications()

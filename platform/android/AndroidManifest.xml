@@ -103,6 +103,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Called up as the default digital assistant (the user picks it in system settings):
+                 an app with this filter is offered as an assistant, and the system starts it on
+                 long-press of power or home and on many headsets' assistant gesture. -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- A headset's voice-assistant gesture, with the screen on and with it off. -->
             <intent-filter>
                 <action android:name="android.intent.action.VOICE_COMMAND" />
