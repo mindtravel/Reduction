@@ -62,6 +62,11 @@ import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.ToolGroup
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ModelSessionGateway
+import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelSession
 import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
@@ -158,7 +163,7 @@ class BetaDispatchIntegrationTest {
         override fun toHandle(): ProcessHandle = ProcessHandle.current()
     }
 
-    internal class Gateway : TestChatGateway() {
+    internal open class Gateway : TestChatGateway() {
         @Volatile var routeFields = emptySet<String>()
         val masterSystemPrompts = CopyOnWriteArrayList<String>()
         val workerSystemPrompts = CopyOnWriteArrayList<String>()
@@ -193,6 +198,8 @@ class BetaDispatchIntegrationTest {
         val workerRounds = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var workerMalformedFirst = false
         @Volatile var workerFailure: Throwable? = null
+        /** The worker answers with this plain final message and calls no tool, as a whole-task program does. */
+        @Volatile var workerPlainText: String? = null
         @Volatile var workerReport: JSONObject? = null
         /** A test may choose the report per worker round; null falls back to workerReport. */
         @Volatile var workerReportPlan: ((Int) -> JSONObject?)? = null
@@ -293,6 +300,12 @@ class BetaDispatchIntegrationTest {
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
                 workerBeforeRound?.invoke(round)
+                workerPlainText?.let { text ->
+                    onEvent(ChatStreamEvent.Content(text))
+                    onEvent(ChatStreamEvent.Finished("stop"))
+                    onEvent(ChatStreamEvent.Done)
+                    return
+                }
                 val first = workerCallsFirst
                 if (first != null && round == 1) {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), first.first, first.second))
@@ -360,6 +373,17 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    /**
+     * Every session it opens says its program runs the whole task, as a subscription plugin such as
+     * one that hands the task to a coding assistant does; the worker then never calls the report tool.
+     */
+    internal class WholeTaskGateway : Gateway(), ModelSessionGateway {
+        override fun openModelSession(request: ChatRequest): ModelSession {
+            val plain = TestChatGateway { r, e -> stream(r, e) }.openModelSession(request)
+            return object : ModelSession by plain { override val runsWholeTask = true }
+        }
+    }
+
     private class ScriptedSessions(private val masterId: String) : WorkerSessions {
         var listener: NativeSessionListener? = null
         val prompted = CopyOnWriteArrayList<Pair<String, String>>()
@@ -409,14 +433,14 @@ class BetaDispatchIntegrationTest {
 
     internal inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true,
                                 directories: List<AgentDirectory>? = null,
-        private val nativeTools: (CompanyToolCatalog, CancelSignal, com.mindtravel.reduction.runtime.api.host.ToolTask?) -> Unit = { _, _, _ -> }) : AutoCloseable {
+        private val nativeTools: (CompanyToolCatalog, CancelSignal, com.mindtravel.reduction.runtime.api.host.ToolTask?) -> Unit = { _, _, _ -> },
+        val gateway: Gateway = Gateway()) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
         val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
         val history = HistoryRepository(store, File(data, "context")) { null }
         val cards = CardRepository(store, File(data, "card-cache"))
-        val gateway = Gateway()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val announcements = CopyOnWriteArrayList<Pair<String, String>>()
         val beta = DesktopBetaWorkspace(data)
@@ -589,8 +613,9 @@ class BetaDispatchIntegrationTest {
 
     internal fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true,
                         directories: List<AgentDirectory>? = null,
-                        nativeTools: (CompanyToolCatalog, CancelSignal, com.mindtravel.reduction.runtime.api.host.ToolTask?) -> Unit = { _, _, _ -> }): Fixture =
-        Fixture(name, authorized, writable, directories, nativeTools)
+                        nativeTools: (CompanyToolCatalog, CancelSignal, com.mindtravel.reduction.runtime.api.host.ToolTask?) -> Unit = { _, _, _ -> },
+                        gateway: Gateway = Gateway()): Fixture =
+        Fixture(name, authorized, writable, directories, nativeTools, gateway)
 
     private val shellPolicy = TestWorkspaceFilePolicy()
 
@@ -1764,6 +1789,53 @@ class BetaDispatchIntegrationTest {
             assertTrue(h.conversation.acceptStandingReply(deliveryId, "第一张卡可以合并。", "整理完成。",
                 System.currentTimeMillis()))
             assertEquals(1, h.resultRows().size)
+        }
+    }
+
+    @Test fun wholeTaskWorkerFinalMessageEndsTheTicketAndReachesTheConversation() {
+        fixture("whole-task-done", gateway = WholeTaskGateway()).use { h ->
+            h.gateway.echoWorkerSummary = true
+            h.gateway.workerPlainText = "已修好 wordcount.py，测试全部通过。"
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("ticket ended") { h.tickets().singleOrNull()?.ended != null }
+            val ticket = h.tickets().single()
+            assertEquals("executor", ticket.ended!!.by)
+            assertEquals("completed", ticket.ended!!.outcome)
+            val report = latestReport(ticket)!!
+            assertEquals("ready", report.state)
+            assertEquals("已修好 wordcount.py，测试全部通过。", report.summary)
+            h.await("the result reaches the conversation") {
+                h.resultRows().any { it.getString("content").contains("已修好 wordcount.py，测试全部通过。") }
+            }
+            assertTrue("the master was told the ticket is ready",
+                h.gateway.masterMessages.any { it.contains("\"kind\":\"worker_report\"") && it.contains("\"state\":\"ready\"") })
+            assertEquals("one worker turn, no correction for a missing report call", 1, h.gateway.workerRounds.get())
+        }
+    }
+
+    /**
+     * A failed whole-task turn comes back as a failed report with its reason; it is not turned into a
+     * silent `waiting`. Whether the ticket then ends is the Core's rule for failed reports: this
+     * fixture's ticket is not a direct desktop handoff, so the main session decides.
+     */
+    @Test fun wholeTaskWorkerFailureIsReportedAsFailedWithItsReason() {
+        fixture("whole-task-failed", gateway = WholeTaskGateway()).use { h ->
+            h.gateway.workerFailure = ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "经 Orca 的助手 120 秒没有进展，请在 Orca 里查看")
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("the failure reason reaches the conversation") {
+                h.assistantRows().any { it.getString("content").contains("120 秒没有进展") }
+            }
+            h.await("the turn ended") { h.tickets().single().assignments.last().idleAt != null }
+            val report = latestReport(h.tickets().single())!!
+            assertEquals("a failed turn stays failed, never waiting", "failed", report.state)
+            assertTrue(report.summary, report.summary.contains("120 秒没有进展"))
+            val rows = h.taskRows()
+            val row = (0 until rows.length()).map(rows::getJSONObject).single()
+            assertTrue("the task card shows the failure: $row", row.has("failure"))
         }
     }
 

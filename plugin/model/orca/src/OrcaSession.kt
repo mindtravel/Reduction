@@ -177,8 +177,10 @@ internal class OrcaSession(
                 val answer = turn.lastOrNull { it.optString("kind") == "message" && it.optString("role") == "assistant" }?.optString("text")
                 if ((seen || working) && state == "done")
                     return answer?.takeIf(String::isNotBlank) ?: throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "经 Orca 的助手结束了，但没有回复")
+                // Not a result: the task stopped half way, so it comes back as a failure with the reason.
                 if ((seen || working) && state in setOf("blocked", "waiting"))
-                    return "Orca 中的助手在等人处理，请在 Orca 里查看。" + (answer?.let { "\n\n$it" } ?: "")
+                    throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "经 Orca 的助手停下来等人处理（$state），任务没有完成，请在 Orca 里查看。" +
+                        (answer?.takeIf(String::isNotBlank)?.let { "助手最后说：" + it.take(600) } ?: ""))
                 // A step that is still running is the assistant's work, not silence.
                 if (turn.lastOrNull()?.let { it.optString("kind") == "tool" && it.optString("state") == "running" } == true)
                     changed = System.nanoTime()

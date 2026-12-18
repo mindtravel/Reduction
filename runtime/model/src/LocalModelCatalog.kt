@@ -49,8 +49,9 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
         return RoleModelProfile(provider, mapOf(provider to ModelApi(model = name)))
     }
     fun open(model: String, directory: File? = null): ModelSession = access.open(model, capabilities(model), directory).let { session ->
-        if (!access.keepsSessionAcrossTurns) session else object : ModelSession by session {
-            override val reusableAcrossTurns = true
+        if (!access.keepsSessionAcrossTurns && !access.runsWholeTask) session else object : ModelSession by session {
+            override val reusableAcrossTurns = access.keepsSessionAcrossTurns || session.reusableAcrossTurns
+            override val runsWholeTask = access.runsWholeTask || session.runsWholeTask
         }
     }
     fun capabilities(model: String): ModelCapabilities {
