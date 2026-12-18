@@ -45,6 +45,7 @@ dependencies {
     runtimeOnly(project(":plugin:model:completions"))
     runtimeOnly(project(":plugin:model:messages"))
     runtimeOnly(project(":plugin:model:codex"))
+    runtimeOnly(project(":plugin:model:orca"))
     implementation(project(":plugin:standard:ui"))
     implementation(project(":plugin:tool:workspace"))
     implementation(project(":plugin:tool:search"))

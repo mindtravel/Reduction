@@ -5,6 +5,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentExecu
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentShellJobs
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolReceipts
 import com.mindtravel.reduction.app.desktopsuperagent.work.ticketDeliveryLayout
+import com.mindtravel.reduction.app.desktopsuperagent.work.ticketFileLayout
 
 
 import com.mindtravel.reduction.runtime.platform.executionFile
@@ -73,10 +74,10 @@ class DesktopSuperAgentWorkspaceHost(
         diagnostics.hostCause, diagnostics.hostNotice,
         sanitize = { text -> modelSecrets.addRoles { settings().roleModels }; modelSecrets.redact(text) })
     // The minimal plugin set carries no subscription program; the workspace then runs on its API models alone.
-    private val subscription = (com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins.firstOrNull()
-        ?: com.mindtravel.reduction.runtime.model.NoSubscriptionModel).bind(binding.project)
-    internal val localModels = com.mindtravel.reduction.runtime.model.LocalModelCatalog(subscription)
-    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), sessions.gateway, diagnostics.span, diagnostics.observation, failures, localModels, modelSecrets)
+    internal val localModels = com.mindtravel.reduction.runtime.model.LocalModelCatalogs(
+        com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins
+            .map { com.mindtravel.reduction.runtime.model.LocalModelCatalog(it.bind(binding.project)) })
+    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), sessions.gateway, diagnostics.span, diagnostics.observation, failures, localModels, modelSecrets, ::ticketFolder)
     private val executionPaths=ConcurrentHashMap<String,String>()
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null
@@ -121,6 +122,16 @@ class DesktopSuperAgentWorkspaceHost(
     /** What a chat turn must be told when the selected role models cannot start the master session. */
     internal fun roleModelProblem(): String? = models.configurationProblem(owner)
 
+    /**
+     * The ticket's primary folder, the one its Shell starts in, for a program that works there itself.
+     * A read-only folder is refused, so such a program never writes where the person did not allow it.
+     */
+    private fun ticketFolder(runtime:WorkspaceRuntime,info:SessionInfo):File? {
+        val value=ticket(runtime,info) ?: return null
+        val layout=ticketFileLayout(authority.ticketWorkspaces(value),::settings,platform::localPath,executionFile(info.directory))
+        check(layout.workspace.writable) { "这个工单的工作区是只读的，本机助手不能在里面修改文件" }
+        return layout.workspace.source.toFile()
+    }
     private fun ticket(runtime:WorkspaceRuntime,info:SessionInfo):Ticket? =
         WorkspaceStageProbe.measure("ticket") {
             checkWorkspace(runtime.config.workspace)
@@ -150,6 +161,7 @@ class DesktopSuperAgentWorkspaceHost(
             }
             override fun pictureModel(info:SessionInfo):ModelSession? {
                 ticket(runtime,info)
+                if (models.runsWholeTask(runtime, info.role)) return null
                 return models.openForSummary(runtime, info) { ticket(runtime, info) }
             }
             override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=
@@ -161,7 +173,8 @@ class DesktopSuperAgentWorkspaceHost(
             override fun observe(info:SessionInfo,type:String,data:JSONObject)=diagnostics.observation(info,type,JSONObject(data.toString()))
             override fun modelRequest(info:SessionInfo,input:ModelInput) = models.modelRequest(info,input)
             override fun summaryModel(info:SessionInfo):SummaryModel? =
-                summary.model { models.open(runtime,info) { ticket(runtime,info) } }
+                if (models.runsWholeTask(runtime, info.role)) null
+                else summary.model { models.open(runtime,info) { ticket(runtime,info) } }
             override fun summaryCards(info:SessionInfo):SummaryCardStore? = summary.cards()
             override fun summaryFolder(info:SessionInfo):String = summary.folder()
             override fun summaryRedact(info:SessionInfo,text:String):String {

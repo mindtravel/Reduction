@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.LocalModelCatalog
+import com.mindtravel.reduction.runtime.model.LocalModelCatalogs
 import com.mindtravel.reduction.runtime.model.ModelSelections
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
@@ -23,6 +24,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticke
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 class WorkspaceRoleModels(
     private val roles: () -> RoleModels,
@@ -31,9 +33,17 @@ class WorkspaceRoleModels(
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     observe: (SessionInfo?, String, JSONObject) -> Unit,
     private val failures: HostFailures = HostFailures(),
-    private val localModels: LocalModelCatalog,
+    private val localModels: LocalModelCatalogs,
     secrets: ModelSecrets = ModelSecrets(),
+    /** The folder a worker's ticket works in; only programs that run whole tasks need it. */
+    private val workDirectory: (WorkspaceRuntime, SessionInfo) -> File? = { _, _ -> null },
 ) {
+    constructor(
+        roles: () -> RoleModels, selector: RoleModelSelector, gateway: ChatGateway,
+        diagnostic: (SessionInfo) -> DiagnosticSpan, observe: (SessionInfo?, String, JSONObject) -> Unit,
+        failures: HostFailures = HostFailures(), localModels: LocalModelCatalog, secrets: ModelSecrets = ModelSecrets(),
+    ) : this(roles, selector, gateway, diagnostic, observe, failures, LocalModelCatalogs(localModels), secrets)
+
     private val diagnostics = WorkspaceModelDiagnostics(roles, observe, secrets)
 
     private fun configuredRole(role: SessionRole): RoleModelProfile = roles().let {
@@ -46,13 +56,21 @@ class WorkspaceRoleModels(
     }
 
     private fun resolve(role: SessionRole, override: RoleModel?): RoleModelProfile {
-        if (localModels.selected(override?.provider)) {
-            return localModels.profile(override?.provider,override?.model)
+        localModels.selected(override?.provider)?.takeIf { usable(it, role) }?.let {
+            return it.profile(override?.provider,override?.model)
         }
         val current = configuredRole(role)
-        require(current.plugin != localModels.provider) { "本机订阅需要在工作区单独启用" }
+        require(localModels.of(current.plugin) == null) { "本机订阅需要在工作区单独启用" }
         return override?.let { selector.select(current, it.provider, it.model, it.reasoningEffort) } ?: current
     }
+
+    // A whole-task program never calls host tools, so the orchestrator, which must, cannot use it.
+    private fun usable(catalog: LocalModelCatalog, role: SessionRole) =
+        !catalog.runsWholeTask || role == SessionRole.worker
+
+    /** The role's program does the whole task itself; host-side helper calls must not reach it. */
+    fun runsWholeTask(runtime: WorkspaceRuntime?, role: SessionRole) =
+        localModels.of(selected(runtime, role).plugin)?.runsWholeTask == true
 
     fun configured(runtime: WorkspaceRuntime?) = configurationProblem(runtime) == null
 
@@ -67,15 +85,15 @@ class WorkspaceRoleModels(
                 else settings.executor.model to runtime.store.blockRevision("executor")
             }
             val profile = resolve(role, override)
-            val local = profile.plugin == localModels.provider
-            val localReason = if (local) localModels.unavailableReason() else ""
+            val local = localModels.of(profile.plugin)
+            val localReason = local?.unavailableReason().orEmpty()
             roles.put(key, JSONObject().put("provider", profile.plugin).put("model", profile.model())
-                .put("configured", if (local) localModels.installed && localReason.isEmpty() else !profile.missingApi())
-                .put("capabilities", (if (local) localModels.capabilities(profile.model()) else
+                .put("configured", if (local != null) local.installed && localReason.isEmpty() else !profile.missingApi())
+                .put("capabilities", (local?.capabilities(profile.model()) ?:
                     ModelSelections.capabilities(profile.plugin, profile.model(), profile.api()?.baseUrl.orEmpty())).toJson())
                 .put("reason", localReason)
                 .put("revision", revision))
-            flags.put(key, JSONObject().put("locked", localModels.locked).put("override", local || override != null))
+            flags.put(key, JSONObject().put("locked", localModels.locked != null).put("override", local != null || override != null))
         }
         return JSONObject().put("roles", roles).put("settings", flags)
     }
@@ -91,9 +109,10 @@ class WorkspaceRoleModels(
             SessionRole.worker to "执行者",
         ).filter { (role, _) ->
             val profile = selected(runtime, role)
-            if (profile.plugin == localModels.provider) {
-                if (!localModels.installed) return localModels.unavailable
-                val reason = localModels.unavailableReason()
+            val local = localModels.of(profile.plugin)
+            if (local != null) {
+                if (!local.installed) return local.unavailable
+                val reason = local.unavailableReason()
                 if (reason.isNotBlank()) return reason
                 false
             } else profile.missingApi()
@@ -103,29 +122,38 @@ class WorkspaceRoleModels(
     }
 
     fun validate(role: SessionRole, candidate: RoleModel) {
-        if (localModels.selected(candidate.provider)) return localModels.validate(candidate.provider,candidate.model,candidate.reasoningEffort)
+        localModels.selected(candidate.provider)?.let {
+            require(usable(it, role)) { "这个本机助手只能担任执行者" }
+            return it.validate(candidate.provider,candidate.model,candidate.reasoningEffort)
+        }
         val selected = selector.select(configuredRole(role), candidate.provider, candidate.model, candidate.reasoningEffort)
         check(!selected.missingApi()) { "Workspace model is not configured: " + ModelProfileResolver.resolve(selected).reason }
     }
 
     fun catalog(provider: String?): JSONObject = roles().let {
         selector.catalog(linkedMapOf("orchestrator" to it.assistant, "worker" to it.worker), provider).apply {
-            if (localModels.locked) {
+            val locked = localModels.locked
+            if (locked != null) {
                 put("providers",JSONArray()).put("models",JSONArray()).put("unavailableConfigurations",JSONArray())
-                put("available",false).put("reason",if (localModels.installed) "workspace_locked" else "not_installed")
+                put("available",false).put("reason",if (locked.installed) "workspace_locked" else "not_installed")
             }
-            if (localModels.installed && (provider == null || provider == localModels.provider)) {
-                val unavailable = localModels.unavailableReason()
-                put("known",true).put("available",unavailable.isEmpty()).put("reason",unavailable)
-                getJSONArray("providers").put(JSONObject().put("id",localModels.provider).put("adapter","stdio"))
-                val options = localModels.choices()
+            var described = false
+            for (local in localModels.catalogs) {
+                if (locked != null && local !== locked) continue
+                if (!local.installed || (provider != null && provider != local.provider)) continue
+                val unavailable = local.unavailableReason()
+                if (!described) put("known",true).put("available",unavailable.isEmpty()).put("reason",unavailable)
+                described = true
+                getJSONArray("providers").put(JSONObject().put("id",local.provider).put("adapter","stdio"))
+                val options = local.choices()
                 for (role in SessionRole.entries) for (i in 0 until options.length()) {
+                    if (!usable(local, role)) continue
                     val option = options.getJSONObject(i)
-                    getJSONArray("models").put(JSONObject().put("role",role.name).put("provider",localModels.provider)
-                        .put("profile",localModels.provider).put("model",option.getString("model"))
+                    getJSONArray("models").put(JSONObject().put("role",role.name).put("provider",local.provider)
+                        .put("profile",local.provider).put("model",option.getString("model"))
                         .put("capabilities",option.getJSONObject("capabilities"))
                         .put("available",option.opt("available") ?: true).put("reason",option.optString("reason"))
-                        .put("source","local_cli").put("localReady",true).put("roleDefault",localModels.locked && i==0))
+                        .put("source","local_cli").put("localReady",true).put("roleDefault",local.locked && i==0))
                 }
             }
         }
@@ -163,7 +191,10 @@ class WorkspaceRoleModels(
                              wrap: (ModelSession, DiagnosticSpan) -> ModelSession): ModelSession =
         SelectingModelSession({ selected(runtime, info.role) }, { selected ->
             val context = diagnostic(info)
-            val model = if (selected.plugin == localModels.provider) localModels.open(selected.model()) else {
+            val local = localModels.of(selected.plugin)
+            val model = if (local != null) {
+                local.open(selected.model(), if (local.runsWholeTask) workDirectory(runtime, info) else null)
+            } else {
                 check(!selected.missingApi()) { "Role model is not configured: " + ModelProfileResolver.resolve(selected).reason }
                 val api = selected.api()
                 diagnostics.register(api?.key.orEmpty(), context)

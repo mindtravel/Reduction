@@ -775,7 +775,7 @@ internal class DesktopSuperAgent(
     override fun refreshModelCatalog(): java.util.concurrent.CompletableFuture<Unit> {
         val context = contexts.values.firstOrNull { it.ready && it.binding.project == beta.id }
             ?: return java.util.concurrent.CompletableFuture.completedFuture(Unit)
-        return context.host.localModels.refresh(io,context.runtime.lifetime).thenApply { Unit }
+        return context.host.localModels.refresh(io,context.runtime.lifetime)
     }
 
     override fun saveRoleModels(request: JSONObject): JSONObject {
@@ -840,15 +840,14 @@ internal class DesktopSuperAgent(
             val models = context?.host?.localModels
             JSONObject().put("id",agent.name.lowercase()).put("name",agent.label)
                 .put("installed",installed).put("enabled",installed && enabled)
-                .put("provider",if (models != null && agent.name.lowercase() == models.agent) models.provider else null)
+                .put("provider",models?.forAgent(agent.name.lowercase())?.provider)
         } + com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins.mapNotNull { plugin ->
             val bound = plugin.bind(beta.id)
             val id = bound.agent ?: return@mapNotNull null
             val models = context?.host?.localModels
             val reason = when {
                 !bound.installed -> bound.unavailable
-                models != null && models.agent == id -> models.unavailableReason()
-                else -> ""
+                else -> models?.forAgent(id)?.unavailableReason().orEmpty()
             }
             JSONObject().put("id",id).put("name",bound.agentLabel)
                 .put("installed",bound.installed).put("enabled",bound.installed && enabled)
