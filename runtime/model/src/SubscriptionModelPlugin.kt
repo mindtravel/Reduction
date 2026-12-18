@@ -49,19 +49,3 @@ interface SubscriptionModelPlugin : Plugin {
     /** The signed-in plan and its usage windows, read without spending inference; null when unknown. */
     fun account(signal: CancelSignal): ModelAccount? = null
 }
-
-/**
- * Stands in when no subscription program plugin is part of the assembly, as in the minimal
- * plugin set. It offers no models, so a workspace still starts and uses its API models.
- */
-object NoSubscriptionModel : SubscriptionModelPlugin {
-    override val provider = "subscription:none"
-    override val name = ""
-    override val defaultModel = ""
-    override val installed = false
-    override val locked = false
-    override val unavailable = "没有安装订阅模型插件"
-    override fun discover(signal: CancelSignal) = DiscoveredModels(available = false, reason = unavailable)
-    override fun validate(model: String, effort: String?): Unit = throw IllegalArgumentException(unavailable)
-    override fun open(model: String, capabilities: ModelCapabilities): ModelSession = throw IllegalStateException(unavailable)
-}

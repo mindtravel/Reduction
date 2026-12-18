@@ -147,13 +147,4 @@ class DesktopUpdateRoutes(
 
     private fun json(status: Int, body: String) =
         Reply(status, mapOf("Content-Type" to "application/json; charset=utf-8"), body.toByteArray(Charsets.UTF_8))
-
-    companion object {
-        fun referencedFiles(manifest: JSONObject): Set<String> = buildSet {
-            manifest.optString("apk").takeIf(String::isNotBlank)?.let(::add)
-            manifest.optJSONObject("patch")?.optString("apk")?.takeIf(String::isNotBlank)?.let(::add)
-            manifest.optString("assetsZip").takeIf(String::isNotBlank)?.let(::add)
-            manifest.optJSONObject("windows")?.optString("zip")?.takeIf(String::isNotBlank)?.let(::add)
-        }
-    }
 }

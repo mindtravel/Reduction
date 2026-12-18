@@ -15,7 +15,6 @@ import com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.storage.library.PersonalTransaction
 import com.mindtravel.reduction.data.storage.library.RoleNameMigration
-import com.mindtravel.reduction.data.storage.library.RoleNameMigrationReceipt
 import com.mindtravel.reduction.runtime.api.requiredText
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import org.json.JSONObject
@@ -30,17 +29,9 @@ class LibrarySettings(private val store: PersonalStore,
     private val deviceRecord = "settings.device.v1"
     private val orchestratorChoicesRecord = "settings.device.orchestrator-choices.v1"
     private val mikaDeviceRecord = "settings.device.mika.v1"
-    @Volatile var lastRoleNameMigration: RoleNameMigrationReceipt? = null
-        private set
 
     fun bindCipher(cipher: SettingsCipher) = store.bindModelSettingsCipher(cipher)
 
-    /** Runs the desktop database's one-time role rename and returns its receipt. Safe to call again. */
-    fun migrateRoleNames(cipher: SettingsCipher): RoleNameMigrationReceipt {
-        bindCipher(cipher)
-        return store.transaction { RoleNameMigration.migrate(this, cipher::open, cipher::seal) }
-            .also { lastRoleNameMigration = it }
-    }
     fun hasDeviceSettings(): Boolean = store.transaction { meta(deviceRecord) != null }
     fun hasMikaDeviceSettings(): Boolean = store.transaction { meta(mikaDeviceRecord) != null }
     fun hasEncryptedModelSettings(): Boolean = store.transaction { meta("settings.shared-models.v1") != null }
@@ -137,7 +128,7 @@ class LibrarySettings(private val store: PersonalStore,
     fun load(cipher: SettingsCipher): AppSettings {
         bindCipher(cipher)
         return store.transaction {
-            lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
+            RoleNameMigration.migrate(this, cipher::open, cipher::seal)
             readSettings(cipher)
         }
     }
@@ -157,7 +148,7 @@ class LibrarySettings(private val store: PersonalStore,
     fun loadForUi(cipher: SettingsCipher, runtime: (AppSettings) -> AppSettings = { it }): String {
         bindCipher(cipher)
         return store.transaction {
-            lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
+            RoleNameMigration.migrate(this, cipher::open, cipher::seal)
             ui(runtime(readSettings(cipher))).toString()
         }
     }
@@ -185,7 +176,7 @@ class LibrarySettings(private val store: PersonalStore,
         bindCipher(cipher)
         // beforeCommit is a caller callback that may run before the first write.
         val snapshot = store.writeTransaction {
-            lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
+            RoleNameMigration.migrate(this, cipher::open, cipher::seal)
             val current = readSettings(cipher)
             if (context != null) {
                 val originalRoles = original.roleModels.toJson()
@@ -219,7 +210,7 @@ class LibrarySettings(private val store: PersonalStore,
         val context = request.getJSONObject("settingsContext")
         bindCipher(cipher)
         val result = store.transaction {
-            lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
+            RoleNameMigration.migrate(this, cipher::open, cipher::seal)
             checkContext(context, listOf(role))
             val current = readSettings(cipher)
             if (mode == "read") {

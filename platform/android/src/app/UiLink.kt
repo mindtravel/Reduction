@@ -24,8 +24,6 @@ class UiLink(private val context: Context) : EventSink, PermissionHost, ToolAppr
     @Volatile
     private var attached: Attached? = null
 
-    val isAttached: Boolean get() = attached != null
-
     fun attach(events: EventSink, permissions: PermissionHost, approvals: ToolApprovalHost) {
         attached = Attached(events, permissions, approvals)
         Logs.add("UI attached")

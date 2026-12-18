@@ -71,13 +71,6 @@ class CapabilityPackages(private val directory: File,
         val shared = preferences?.selection(group)
         return enabled.takeIf { shared == null || shared == it.id }
     }
-    fun requireActive(group: String): Entry? {
-        val entry = active(group)
-        val chosen = preferences?.selection(group).orEmpty()
-        check(chosen.isEmpty() || chosen == entry?.id ||
-            (!idPattern.matches(chosen) && (group != "harness" || chosen == "builtin"))) { "此设备尚未安装并启用所选提供方：" + chosen }
-        return entry
-    }
     fun isCurrent(e: Entry): Boolean {
         val group = e.group
         if (group != null && active(group)?.epoch != e.epoch) return false

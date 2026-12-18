@@ -170,7 +170,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `plugin/standard/cards/ui/cards.js` | B | stored URL fragment. |
 | `plugin/standard/cards/ui/source-storage.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/chat/src/history/WorkspaceDeliveryNaming.kt` | B | stored URL fragment; stored result id prefix. |
-| `plugin/standard/chat/src/model/WorkspaceReplySummary.kt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `plugin/standard/settings/ui/desktop-phone-assistant.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/settings/ui/desktop-phone-invitation.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/settings/ui/local-api-settings.js` | B | HTTP path shared with deployed desktop/phone clients. |

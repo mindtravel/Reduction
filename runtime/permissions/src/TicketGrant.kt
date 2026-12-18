@@ -110,6 +110,3 @@ data class TicketGrant(
         fun parse(text: String): TicketGrant = fromJson(JSONObject(text))
     }
 }
-
-/** Where a card action belongs, for callers that only have a [TicketGrant]. */
-fun TicketGrant.cardEffects(): Set<String> = workspace.card

@@ -86,7 +86,7 @@ class WorkspaceShellInputs(
         }
         for (ref in inputs.filter { it.source == "workspace" }) {
             checkAccess()
-            val original = pages.snapshotPath(ref.path, artifact = false)
+            val original = pages.snapshotPath(ref.path)
             policy.requireSnapshotFile(original.toFile())
             val target = targetFor(ref)
             Files.createDirectories(target.parent)
