@@ -96,7 +96,7 @@ CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) �
 
 SQLite 是任务账本的唯一权威，提交成功即分配任务编号。运行时不读取旧 JSON 账本、不自动写镜像或重试镜像；诊断快照仅显式导出。回放查询同一 SQLite 仓库。发现旧 JSON 且当前数据库缺失时拒绝新建空账本，保留原件供独立转换。检查提交结果、重启读回、过期实例拒写及中断事务回滚。[RunLedgerStorageTest](../../dev/checks/integration/desktop-windows/test/integration/RunLedgerStorageTest.kt)
 
-SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离线转换工具在副本上将已结束记录标记为 `archived`，保留原结果和验收证据；仍在途的记录先核对执行主机上的状态。旧工单的待答来源、旧签收键和计划标记也通过离线转换处理。[`convert-dispatch-ledger.py`](../../dev/maintenance/convert-dispatch-ledger.py) · [工单转换](../../dev/maintenance/convert-chief-ledger.py)
+SQLite 账本要求每次执行都有派发相位。
 
 ## 工作区 GPT-Dot 请求
 

@@ -132,8 +132,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/support/pairing/sync-fixture-forward.py` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/fixtures/harness/run-agent-fixture.sh` | B | wire or stored name exercised by fixtures. |
 | `dev/local/profile-template.example/workflow/tools.json` | B | Version-1 tools.json template still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys. |
-| `dev/maintenance/convert-chief-ledger.py` | A | Offline converter for the retired chief ledger; the old name is its input domain. |
-| `dev/maintenance/test_chief_papers.py` | A | Offline converter for the retired chief ledger; the old name is its input domain. |
 | `dev/release/test_internal_build.py` | B | wire or stored name exercised by fixtures. |
 | `docs/data/storage/card-management.md` | B | HTTP path shared with deployed desktop/phone clients. |
 | `docs/dev/checks/redundancy-audit.md` | A | Read-only audit report cites retired file names while documenting findings. |
