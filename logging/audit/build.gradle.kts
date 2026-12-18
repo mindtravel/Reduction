@@ -12,7 +12,7 @@ sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }
 dependencies {
     api(project(":data"))
     api(project(":runtime:api"))
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
     testImplementation("org.json:json:20240303")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("junit:junit:4.13.2")

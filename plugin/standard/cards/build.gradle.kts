@@ -24,7 +24,7 @@ dependencies {
     implementation(project(":logging:runtime-adapter"))
 
     implementation("com.google.code.gson:gson:2.10.1")
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
 }
 
 // Prompt source files are compiled centrally into PromptPack and the original workflow resource paths.

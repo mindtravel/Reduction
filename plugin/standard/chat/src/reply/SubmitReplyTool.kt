@@ -33,7 +33,7 @@ class SubmitReplyTool : StructuredReplyTool {
         val arguments = runCatching { JSONObject(argumentsJson) }.getOrElse {
             throw ToolProblem("invalid_arguments", ModelText.text("tool/submit_reply/error/invalid_json", "tool" to NAME))
         }
-        val keys = arguments.keySet()
+        val keys = arguments.keys().asSequence().toSet()
         val allowed = setOf(StructuredReply.SUMMARY, StructuredReply.SPOKEN, StructuredReply.FULL)
         if (!keys.all { it in allowed } || StructuredReply.SUMMARY !in keys || StructuredReply.SPOKEN !in keys) {
             throw ToolProblem("invalid_arguments", ModelText.text("tool/submit_reply/error/required_fields",

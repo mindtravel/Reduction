@@ -71,7 +71,7 @@ data class AppSettings(
             // missing one takes its default, so removing a setting never makes saved settings unreadable.
             val given = JSONObject(raw)
             val json = JSONObject(ReleaseSettings.template)
-            for (key in json.keySet().toList()) if (given.has(key)) json.put(key, given.get(key))
+            for (key in json.keys().asSequence().toList()) if (given.has(key)) json.put(key, given.get(key))
             return complete(json)
         }
 

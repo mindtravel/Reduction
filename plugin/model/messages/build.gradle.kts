@@ -15,7 +15,7 @@ dependencies {
     api(project(":runtime:model"))
     api(project(":plugin:model:support"))
     implementation(project(":logging:diagnostics"))
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

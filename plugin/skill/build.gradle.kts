@@ -22,7 +22,7 @@ dependencies {
     implementation(project(":runtime:api"))
     implementation(project(":runtime:permissions"))
     implementation(project(":logging:diagnostics"))
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
 }
 
 kotlin { sourceSets.named("test") { kotlin.setSrcDirs(listOf("test/kotlin")) } }

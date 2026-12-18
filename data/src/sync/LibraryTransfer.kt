@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.data.sync
 
+import com.mindtravel.reduction.runtime.api.CanonicalJson
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.storage.library.PersonalTransaction
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
@@ -49,8 +50,8 @@ internal class LibraryTransfer(private val store: PersonalStore) {
             store.transaction {
                 // Skipping is only safe once this side has already recorded the computer's agreement to exactly this.
                 meta("sync.desktop") == pair.identity &&
-                    meta("sync.baseline")?.let(::JSONObject)?.similar(PersonalBaseline.from(pending.sent).encode()) == true &&
-                    (pending.models == null || meta(ModelSettingsSync.BASELINE)?.let(::JSONObject)?.similar(pending.models.baseline()) == true)
+                    meta("sync.baseline")?.let(::JSONObject)?.let { CanonicalJson.same(it, PersonalBaseline.from(pending.sent).encode()) } == true &&
+                    (pending.models == null || meta(ModelSettingsSync.BASELINE)?.let(::JSONObject)?.let { CanonicalJson.same(it, pending.models.baseline()) } == true)
             }) {
             onProgress(SealedPersonalExchange.DownloadProgress(0, 0))
             return PersonalExchange.Applied(changed=false, more=false, conflicts=emptyList())

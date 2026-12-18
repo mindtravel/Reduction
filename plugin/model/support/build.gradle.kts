@@ -16,7 +16,7 @@ dependencies {
     api(project(":runtime:http"))
     api(project(":runtime:model"))
     implementation(project(":logging:diagnostics"))
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
     testImplementation("junit:junit:4.13.2")
     // Tests drive real turns through the chat session; production code depends on runtime/model only.
     testImplementation(project(":runtime:chat"))

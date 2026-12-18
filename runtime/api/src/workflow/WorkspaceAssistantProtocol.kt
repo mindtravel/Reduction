@@ -86,7 +86,7 @@ object WorkspaceAssistantProtocol {
         for (index in 0 until items.length()) {
             val item = index + 1
             val value = items.opt(index) as? JSONObject ?: return "附件 $item：每项必须是对象"
-            val shape = value.keySet()
+            val shape = value.keys().asSequence().toSet()
             val byPath = files && shape == setOf("name", "path")
             val byRef = references && shape == setOf("name", "ref")
             if (shape != setOf("name", "text") && !byPath && !byRef) return when {

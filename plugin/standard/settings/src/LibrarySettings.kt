@@ -68,7 +68,7 @@ class LibrarySettings(private val store: PersonalStore,
                 val role = roles.getJSONObject(name)
                 require(!role.has("plugin"))
                 val defaults = all.getJSONObject("roleModels").getJSONObject(name)
-                for (id in role.keySet().toList()) {
+                for (id in role.keys().asSequence().toSet().toList()) {
                     val api = role.getJSONObject(id)
                     require(!api.has("model"))
                     api.put("model", defaults.optJSONObject(id)?.optString("model").orEmpty())
@@ -122,7 +122,7 @@ class LibrarySettings(private val store: PersonalStore,
                     require(choice.opt("version") == 1)
                     val models = choice.getJSONObject("models")
                     candidate = RoleModelProfile(choice.requiredText("plugin"),
-                        (candidate.apis.keys + models.keySet()).associateWith { id ->
+                        (candidate.apis.keys + models.keys().asSequence().toSet()).associateWith { id ->
                             (candidate.apis[id] ?: ModelApi()).copy(model = if (models.has(id)) models.requiredText(id) else "")
                         })
                 }

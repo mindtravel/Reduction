@@ -20,7 +20,7 @@ dependencies {
     implementation(project(":runtime:tokenizer"))
     api(project(":logging:audit"))
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
 }
 
 // Prompt source files are compiled centrally into PromptPack and the original workflow resource paths.

@@ -45,7 +45,7 @@ internal class TailscaleTools(
             listOf(host, port, user, hostKey)),
             metadata = CapabilityMetadata(provider = CapabilityProvider.DEVICE, resources = setOf(CapabilityResource.NETWORK))) { arguments ->
             val args = JSONObject(arguments)
-            require(args.keySet().all { it in setOf("host", "port", "user", "hostKey", "summary") }) { "未知的 Tailscale 参数" }
+            require(args.keys().asSequence().all { it in setOf("host", "port", "user", "hostKey", "summary") }) { "未知的 Tailscale 参数" }
             args.remove("summary")
             val config = TailscaleConfig.parse(args)
             configStore.write(config)

@@ -76,9 +76,9 @@ enum class CardDeliveryEvidence(val declared: String, val missing: String, val g
         for(link in parts) {
             val part = JSONObject(original(link).decodeToString())
             if(part.getInt("version")!=1 || part.getString("reference")!=id || part.getInt("start")!=next)return false
-            for(row in part.getJSONArray("pages")) {
+            for(row in part.getJSONArray("pages").items()) {
                 if(row !is JSONArray || ++next>count)return false
-                for(b in row) if(b !is JSONObject || !validLayoutBlock(b.getString("text"),b.getJSONArray("box"),
+                for(b in row.items()) if(b !is JSONObject || !validLayoutBlock(b.getString("text"),b.getJSONArray("box"),
                         b.getJSONArray("masks"),b.getDouble("size")))return false
             }
         }
@@ -130,9 +130,9 @@ private fun labelText(raw: String): String {
 }
 
 internal fun validLayoutBlock(text: String, box: JSONArray, masks: JSONArray, size: Double): Boolean {
-    fun rect(a: JSONArray) = a.length()==4 && a.all { it is Number && kotlin.math.abs(it.toDouble())<3 } &&
+    fun rect(a: JSONArray) = a.length()==4 && a.items().all { it is Number && kotlin.math.abs(it.toDouble())<3 } &&
         a.getDouble(2)>0 && a.getDouble(3)>0
-    return text.isNotBlank() && size>0 && size<1 && rect(box) && masks.all { it is JSONArray && rect(it as JSONArray) }
+    return text.isNotBlank() && size>0 && size<1 && rect(box) && masks.items().all { it is JSONArray && rect(it as JSONArray) }
 }
 
 /** Return the first declared format that no reported card satisfies. */
@@ -143,3 +143,6 @@ fun missingCardDelivery(declared: List<String>, ids: List<String>,
         ids.none { id -> card(id)?.let { format.matches(it,open) } == true }
     }?.missing
 }
+
+/** Android's org.json arrays are not iterable; this reads the values in order on both runtimes. */
+private fun JSONArray.items(): List<Any?> = (0 until length()).map { get(it) }

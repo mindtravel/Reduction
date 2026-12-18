@@ -110,7 +110,7 @@ class CardReadTools(
         override fun executeWithOutcome(argumentsJson: String): ToolExecution {
             checkAccess()
             val args = JSONObject(argumentsJson)
-            require(args.keySet().all { key -> key == "summary" || declaration.parameters.any { it.name == key } })
+            require(args.keys().asSequence().toSet().all { key -> key == "summary" || declaration.parameters.any { it.name == key } })
             val result = action(args)
             checkAccess()
             return result

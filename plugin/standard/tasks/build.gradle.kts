@@ -15,5 +15,5 @@ dependencies {
     api(project(":runtime:api"))
     api(project(":data"))
 
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
 }
