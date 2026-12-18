@@ -24,7 +24,7 @@ class DiagnosticRecoveryTest {
         val owner = recorded.getString("processInstanceId")
         // Recreate an interrupted recorder with a partial final line.
         check(File(storage,"recorders/$owner.closed.json").delete())
-        val segment = File(storage,"traces/earlier").listFiles()!!.single()
+        val segment = File(storage,"traces/earlier").listFiles()!!.single { it.extension == "jsonl" }
         segment.appendText("{")
         val original = segment.readBytes()
         val queue = java.util.ArrayDeque<Runnable>()
@@ -97,7 +97,7 @@ class DiagnosticRecoveryTest {
     @Test fun restartsRecordReDisplayAndRecoveryInTheirOwnTraceAndLinkBack() {
         val root = temporary.newFolder()
         val refs = JSONObject().put("conversationId", "conversation-1").put("originMessageId", "turn")
-        fun segments() = File(root, "v2/traces/turn").list().orEmpty().sorted()
+        fun segments() = File(root, "v2/traces/turn").list().orEmpty().filter { it.endsWith(".jsonl") }.sorted()
         fun rendered(recorder: DiagnosticLog, page: String) = assertNotNull(recorder.observationContext("turn", "conversation.render", refs)
             .event("conversation.rendered", JSONObject().put("messageId", "reply").put("contentDigest", "digest").put("pageInstanceId", page), "ok"))
         // The turn's recorder exits abruptly before a result, so every later start can see the interruption.
@@ -157,7 +157,7 @@ class DiagnosticRecoveryTest {
                 JSONObject().put("messageId", "reply").put("contentDigest", "digest").put("pageInstanceId", "page-$round"), "ok"))
         } }
         log(root).use { recorder ->
-            assertEquals(1, File(root, "v2/traces/clean").list()!!.size)
+            assertEquals(1, File(root, "v2/traces/clean").list()!!.count { it.endsWith(".jsonl") })
             assertEquals(3, recorder.readTraceReport("clean").getJSONArray("observations").length())
             val after = recorder.verifyTrace("clean")
             assertTrue(after.toString(), after.getBoolean("complete"))
@@ -287,7 +287,7 @@ class DiagnosticRecoveryTest {
             val image=context.blob(byteArrayOf(7,8,9),"image/png","image")
             context.event("trace.finished",JSONObject().put("result","ok").put("attachments",JSONArray().put(image)))
             val hash=image.getString("sha256")
-            File(recorder.storageDirectory,"evidence/"+hash.take(2)+"/"+hash).delete()
+            assertTrue(recorder.evidenceLocation(image).also { assertEquals(hash, it.name) }.delete())
             val report=recorder.readTraceReport("nested")
             assertEquals(1,report.getJSONArray("events").length())
             assertFalse(report.getBoolean("storageComplete"))
@@ -442,7 +442,7 @@ class DiagnosticRecoveryTest {
             val context=recorder.context("numbers","test",JSONObject().put("numeric",1.0))
             completed(context)
             assertTrue(recorder.readTraceReport("numbers").getBoolean("storageComplete"))
-            val file=File(recorder.storageDirectory,"traces/numbers").listFiles()!!.single()
+            val file=File(recorder.storageDirectory,"traces/numbers").listFiles()!!.single { it.extension == "jsonl" }
             val event=JSONObject(file.readText())
             event.put("outcome","failed")
             file.writeText(event.toString()+"\n")
@@ -504,7 +504,8 @@ class DiagnosticRecoveryTest {
     @Test fun preparedRedactedFactCanBeDeliveredAfterEvidenceStorageRecovers() {
         val root=temporary.newFolder()
         log(root).use { recorder ->
-            val blocker=File(recorder.storageDirectory,"evidence")
+            File(recorder.storageDirectory,"traces/deferred").mkdirs()
+            val blocker=File(recorder.storageDirectory,"traces/deferred/evidence")
             blocker.writeText("simulate unavailable evidence volume")
             val context=recorder.context("deferred","business",spanId="committed-span")
             context.registerSecrets("private-prepared-credential")

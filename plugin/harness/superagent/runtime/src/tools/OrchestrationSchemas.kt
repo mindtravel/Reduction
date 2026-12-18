@@ -37,7 +37,7 @@ internal object OrchestrationSchemas {
             "ticket_id" to nullable(text()).put("description", "attach and stop: the ticket."),
             "title" to nullable(text()).put("description", "accept: a short label describing the original request; no added requirements or implementation advice."),
             "worktree_name" to nullable(text()).put("description", "accept: Meaningful short English ticket name, e.g. fix-plan-color. Translate Chinese titles into English; no Chinese, pinyin or generic ticket names. 1–4 lowercase words in kebab-case, at most 32 characters."),
-            "acknowledgement" to nullable(text()).put("description", "accept: one brief sentence naming the concrete change and intended result in the source language. It is posted as a reply to the original source on acceptance, so do not quote the source; quote an earlier proposal briefly only when the trigger merely confirms it and the sentence does not already state it. No generic I will handle it."),
+            "acknowledgement" to nullable(text()).put("description", "accept, only when the source can be replied to: one brief sentence in the source language naming the concrete change and intended result, posted as the reply; do not quote the source. Omit it for a source without a reply channel."),
             "note" to nullable(text()).put("description", "accept and attach: Optional routing background or explicit human constraint. Never add implementation instructions or replace the original source."),
             "reason" to nullable(text()).put("description", "ignore and stop: why; an ignore needs it."))
         val rule = obj("rule_id reason matched", "rule_id" to text(1, 80, "^[a-zA-Z0-9_-]{1,80}$"), "reason" to text(1), "matched" to bool())

@@ -135,7 +135,7 @@ object DataDirectoryManifest {
             listOf("diagnostics/v1/", "diagnostics/v2/traces/", "diagnostics/v2/reports/", "diagnostics/v2/evidence/"),
             "DiagnosticLog（v1 历史只读，新记录写 v2）",
             "是，诊断查询与核验",
-            "v1 原件不动；v2/traces 与同名 v2/reports 按 trace 滚动：超过 14 天或总量超过 500 MB 时从最旧的 trace 开始移入 retired/，30 天后删除；正在写的 trace 不碰；v2/evidence 可能仍被保留的 trace 引用，不自动清理",
+            "v1 原件不动；v2/traces 与同名 v2/reports 按 trace 滚动：超过 14 天或总量超过 500 MB 时从最旧的 trace 开始移入 retired/，30 天后删除；正在写的 trace 不碰；新记录的 evidence 存在各自 trace 目录的 evidence/ 下，随 trace 一起滚动；v2/evidence 是旧版共用目录，可能仍被保留的 trace 引用，不自动清理",
             DataUsageGroup.DIAGNOSTICS,
             DataDirectoryPolicy.DIAGNOSTICS,
         ),

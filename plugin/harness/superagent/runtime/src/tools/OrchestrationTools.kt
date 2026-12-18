@@ -250,7 +250,7 @@ class OrchestrationTools(
                     val before = runtime.store.triggers.disposition(id)?.decisionId
                     val outcome = when (kind) {
                         "accept" -> Outcome.Accept(item.getString("title"), item.getString("title"), AssessmentReason.Structured(Reason("explicitRouted")),
-                            item.getString("acknowledgement"), name = item.getString("worktree_name"), note = optional(item, "note")?.takeIf(String::isNotEmpty))
+                            optional(item, "acknowledgement")?.takeIf { replyChannel(id) }, name = item.getString("worktree_name"), note = optional(item, "note")?.takeIf(String::isNotEmpty))
                         "stop" -> Outcome.Stop(item.getString("ticket_id"), optional(item, "reason")?.takeIf(String::isNotEmpty)?.let(AssessmentReason::Words)
                             ?: AssessmentReason.Structured(Reason("humanStop")))
                         else -> Outcome.Ignore(AssessmentReason.Words(item.getString("reason")))
@@ -280,7 +280,9 @@ class OrchestrationTools(
     }
     private fun invalidRoute(item: JSONObject): String? {
         val kind = item.getString("kind")
-        val required = when (kind) { "accept" -> setOf("title", "worktree_name", "acknowledgement"); "attach", "stop" -> setOf("ticket_id"); else -> setOf("reason") }
+        // Only a source with a reply channel can receive the acknowledgement; elsewhere it is not asked for.
+        val required = when (kind) { "accept" -> setOf("title", "worktree_name") + (if (replyChannel(item.getString("trigger_id"))) setOf("acknowledgement") else emptySet())
+            "attach", "stop" -> setOf("ticket_id"); else -> setOf("reason") }
         val reads = required + when (kind) { "accept", "attach" -> setOf("note"); "stop" -> setOf("reason"); else -> emptySet() }
         for (field in listOf("ticket_id", "title", "worktree_name", "acknowledgement", "note", "reason")) {
             if (field !in reads) continue
@@ -326,6 +328,7 @@ class OrchestrationTools(
             else -> throw SecurityException("This resource belongs to the main Session")
         }
     }
+    private fun replyChannel(triggerId: String): Boolean = runtime.store.triggers.get(triggerId)?.channel != null
     private fun acknowledgement(text: String): String {
         val value = text.trim(); require(value.isNotEmpty()) { "An acknowledgement needs text" }
         return value

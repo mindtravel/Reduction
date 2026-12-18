@@ -77,10 +77,15 @@ fun eventNotice(event:DomainEvent,ticket:(String)->Ticket?):RuntimeNotice? {
         else->null
     }
 }
+/**
+ * A report up to one default resource page arrives whole, so the orchestrator answers from it without
+ * another read; only a longer one is cut and names where the rest is.
+ */
+internal const val RESULT_RELAY_CHARS = 4000
 fun resultRelay(ticket:Ticket,state:String,text:String,replyTo:String?=null):WorkerRelay {
     val report=JSONObject().put("kind","worker_report").put("ticket",brief(ticket)).put("trigger_id",ticket.origin.triggerId)
-        .put("state",state).put("summary",text.take(600)).put("read","ticket/"+ticket.id+"/result")
-    if(text.length>600)report.put("chars",text.length)
+        .put("state",state).put("summary",text.take(RESULT_RELAY_CHARS))
+    if(text.length>RESULT_RELAY_CHARS)report.put("chars",text.length).put("read","ticket/"+ticket.id+"/result")
     if(!replyTo.isNullOrEmpty())report.put("answer_to",replyTo)
     return WorkerRelay("report:"+key("worker-result",ticket.id,ticket.updatedAt,text),jsonText(report),
         ticket.id,state=="ready")

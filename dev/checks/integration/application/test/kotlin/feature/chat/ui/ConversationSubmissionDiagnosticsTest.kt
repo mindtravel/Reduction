@@ -50,13 +50,15 @@ class ConversationSubmissionDiagnosticsTest {
                 .map { it.second.getString("reason") }.toSet())
             assertFalse(rows.any { it.first.getString("eventType").startsWith("model.") || it.first.getString("eventType") == "conversation.input.submitted" })
             val raw = rows.single { it.first.getString("eventType") == "conversation.submission.started" && it.second.getString("source") == "pictures" }.second
-            assertEquals("original text remains", raw.getString("raw"))
-            assertEquals("[{ malformed", f.log.readEvidence(raw.getJSONObject("attachmentRequestRef")).toString(Charsets.UTF_8))
+            // The rejected submission is identified by its sizes; its text is not copied into diagnostics.
+            assertEquals("original text remains".length, raw.getInt("length"))
+            assertEquals("[{ malformed".length, raw.getInt("attachmentRequestLength"))
+            assertFalse(raw.has("raw"))
             assertEquals(0, JSONArray(f.conversation.historyJson()).length())
         }
     }
 
-    @Test fun parsedImageBytesSurviveAnAttachmentStorageFailure() {
+    @Test fun parsedImageIdentitySurvivesAnAttachmentStorageFailure() {
         val root = temporary.newFolder()
         File(root, "card-cache").mkdirs()
         File(root, "card-cache/draft-media").writeText("block the real media directory")
@@ -69,7 +71,12 @@ class ConversationSubmissionDiagnosticsTest {
             val rows = f.rows()
             val parsed = rows.single { it.first.getString("eventType") == "conversation.submission.parsed" }.second
             assertEquals(1, parsed.getInt("attachmentCount"))
-            assertArrayEquals(bytes, f.log.readEvidence(parsed.getJSONArray("attachments").getJSONObject(0)))
+            val identity = parsed.getJSONArray("attachments").getJSONObject(0)
+            assertEquals(java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
+                identity.getString("sha256"))
+            assertEquals(bytes.size, identity.getInt("bytes"))
+            assertEquals("image/png", identity.getString("mimeType"))
+            assertFalse("attachment bytes stay out of diagnostics", identity.has("complete"))
             val rejected = rows.single { it.first.getString("eventType") == "conversation.submission.finished" }.second
             assertEquals("attachment_save", rejected.getString("reason"))
             assertTrue(rejected.getJSONArray("exception").length() > 0)
@@ -141,9 +148,12 @@ class ConversationSubmissionDiagnosticsTest {
             assertNotEquals(starts[0].first.getString("spanId"), starts[1].first.getString("spanId"))
             assertEquals(starts[0].first.getString("spanId"), refused.first.getString("spanId"))
             assertEquals(starts[1].first.getString("spanId"), stored.first.getString("spanId"))
-            assertEquals("original raw input", stored.second.getString("text"))
+            assertEquals(com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest("original raw input"),
+                stored.second.getString("contentDigest"))
+            assertEquals("original raw input".length, stored.second.getInt("length"))
+            assertFalse(stored.second.has("text"))
             assertTrue(rows.filter { it.first.getString("eventType") == "conversation.submission.started" }
-                .all { it.second.getString("raw") == " original raw input " })
+                .all { it.second.getInt("length") == " original raw input ".length })
             assertEquals(1, f.calls.get())
         }
     }

@@ -6,7 +6,7 @@ Mark anything you could not verify as unverified.
 
 A document, a draft, a plan or a piece of writing: write it as a card unless the person named a file or a format; then produce that file in the workspace.
 
-Organising, correcting, merging or updating cards: make the changes with the card tool, read each changed card back, and report which cards changed and how. Where this workspace is not the one allowed to edit cards, hand the change to the workspace that is, as the work section says.
+Organising, correcting, merging or updating cards: make the changes with the card tool and report which cards changed and how. Where this workspace is not the one allowed to edit cards, hand the change to the workspace that is, as the work section says.
 
 Analysing files or data, or running something: report the finding and how you got it; when the output is more than a few lines, or the person will want to keep it, write it as a card or a file and say where it is.
 

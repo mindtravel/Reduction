@@ -31,6 +31,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolGroup
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
@@ -111,7 +112,7 @@ internal class WorkspaceToolBindings(
         fun freshTicket(): Ticket? {
             cancel.ensureActive()
             runtime.lifetime.ensureActive()
-            val current = ticket(runtime, info)
+            val current = WorkspaceStageProbe.measure("ticket.validate") { ticket(runtime, info) }
             check(current == null || liveTicket(current) && latestAssignment(current)?.id == assignment) { "Assignment ended or was replaced" }
             return current
         }
@@ -405,11 +406,11 @@ internal class WorkspaceToolBindings(
              */
             @Volatile private var shownListing:Listing?=null
             private fun listing():Listing { active(); return shownListing ?: Listing().also{shownListing=it} }
-            override fun declarations():List<ToolSpec> {
+            override fun declarations():List<ToolSpec> = oneValidation(::freshValidation) {
                 active()
-                return Listing().also{shownListing=it}.all
+                Listing().also{shownListing=it}.all
             }
-            override fun prepare(calls:List<ToolCall>) {
+            override fun prepare(calls:List<ToolCall>) = oneValidation(::freshValidation) {
                 val listing=listing()
                 validateModelCalls(calls,listing.all,ToolRequirement.AUTO)
                 for((owner,specs) in listing.owners) {
@@ -417,9 +418,9 @@ internal class WorkspaceToolBindings(
                     owner.prepare(calls.filter{it.name in names && !(managedJobs!=null && it.name=="shell")})
                 }
             }
-            override fun presentation(call:ToolCall):ToolPresentation {
+            override fun presentation(call:ToolCall):ToolPresentation = oneValidation(::freshValidation) {
                 val listing=listing()
-                return if(listing.extra.any{it.name==call.name}) ToolPresentation(call.name)
+                if(listing.extra.any{it.name==call.name}) ToolPresentation(call.name)
                     else listing.owner(call.name).presentation(call)
             }
             override fun repeatable(call: ToolCall): Boolean =
@@ -467,6 +468,12 @@ internal class WorkspaceToolBindings(
                     }
                     return runShell(intent, toolset, starting)
                 }
+                // One ticket and grant read answers every gate of this call. The tool itself runs
+                // outside that round, so a stop or a revoked grant still ends it at its next check.
+                val step: () -> HarnessToolResult = oneValidation(::freshValidation) { gate(call, executionId, requestId, intent) }
+                return step()
+            }
+            private fun gate(call:ToolCall,executionId:String,requestId:String,intent:SessionToolIntent): () -> HarnessToolResult {
                 active()
                 check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
                 fun deny(): HarnessToolResult {
@@ -474,15 +481,15 @@ internal class WorkspaceToolBindings(
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
                     return denied
                 }
-                if (call.name in coreNames && !harnessAllows(call.name)) return deny()
+                if (call.name in coreNames && !harnessAllows(call.name)) return deny().let { { it } }
                 if (call.name in allExtraNames) {
-                    if (extraSpecs().none { it.name == call.name }) return deny()
+                    if (extraSpecs().none { it.name == call.name }) return deny().let { { it } }
                     val blocked=if(main)WorkspaceToolPolicy.mainRefusal(call) else null
-                    return (when {
+                    return { (when {
                         blocked!=null -> HarnessToolResult(failureText(call, blocked),false,"permission")
                         WorkspaceToolPolicy.JOB_TOOLS.any { it.name==call.name } -> checkNotNull(managedJobs).executeTool(call, info.id, assignment, cancel)
                         else -> checkNotNull(childService).executeTool(intent, info, child?.root ?: info.id, assignment, cancel, { harnessAllows("subagent") }, ::assignmentActive)
-                    }).also { record(intent,it) }
+                    }).also { record(intent,it) } }
                 }
                 val listing=listing()
                 if(listing.all.none { it.name==call.name }) {
@@ -494,21 +501,23 @@ internal class WorkspaceToolBindings(
                         else failureText(call, "工具未授权")
                     val result=HarnessToolResult(text, false, problem?.code ?: "denied")
                     receipts.persist(runtime,info,intent,result,JSONArray(),JSONArray())
-                    return result
+                    return { result }
                 }
                 val target=listing.owner(call.name)
                 if(main && target!==core)WorkspaceToolPolicy.mainRefusal(call)?.let { reason->
                     val denied=HarnessToolResult(failureText(call, reason),false,"permission")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
-                    return denied
+                    return { denied }
                 }
-                currentCall.set(intent)
-                try {
-                    val result=target.execute(call,executionId,requestId)
-                    rememberHandoff(call,result)
-                    if(target===core)receipts.persist(runtime,info,intent,result,JSONArray(),JSONArray())
-                    return result
-                } finally { currentCall.remove() }
+                return {
+                    currentCall.set(intent)
+                    try {
+                        val result=target.execute(call,executionId,requestId)
+                        rememberHandoff(call,result)
+                        if(target===core)receipts.persist(runtime,info,intent,result,JSONArray(),JSONArray())
+                        result
+                    } finally { currentCall.remove() }
+                }
             }
         }
     }

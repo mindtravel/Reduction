@@ -123,7 +123,7 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
                         val requestId=if(later)"assignment:${ticket.id}:${assignment.id}" else first
                         host.sessions.prompt(sessionId,requestId,jsonText(text),DeliveryMode.Queue,
                             authorize={check(current()){"Launch authorization changed before worker delivery"}},
-                            accepted={host.engine.assignmentStarted(ticket.id,assignment.id)}).thenApplyAsync({host.engine.assignmentStarted(ticket.id,assignment.id);Unit},host.control)
+                            accepted={host.engine.assignmentStarted(ticket.id,assignment.id)})
                     },host.control)
                 },host.control)
             },host.control)

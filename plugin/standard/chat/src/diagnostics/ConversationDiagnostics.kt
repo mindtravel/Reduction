@@ -120,9 +120,8 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
             if (root != null) declare(root, if (source == "voice") "voice_chat" else "text_chat", uiSubscribed, speechExpected)
             root?.child("conversation.submission", JSONObject().put("submissionAttemptId", UUID.randomUUID().toString())
                 .put("submissionSource", source))?.also { observed ->
-                observed.event("conversation.submission.started", JSONObject().put("source", source).put("raw", raw)
-                    .put("attachmentRequestRef", observed.text(attachmentPayload, "text/plain", "attachment-request.json"))
-                    .putOpt("voiceSubmissionId", voiceSubmissionId))
+                observed.event("conversation.submission.started", JSONObject().put("source", source).put("length", raw.length)
+                    .put("attachmentRequestLength", attachmentPayload.length).putOpt("voiceSubmissionId", voiceSubmissionId))
             }
         }.getOrNull()
         return Submission(originId, turnId, attempt)
@@ -132,7 +131,7 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
         private var ended = false
         fun parsed(files: List<ChatUpload>) {
             runCatching { context?.event("conversation.submission.parsed", JSONObject().put("attachmentCount", files.size)
-                .put("attachments", JSONArray(files.map { file -> context.blob(file.bytes, file.mime, file.name) }))) }
+                .put("attachments", JSONArray(files.map { file -> attachment(file.bytes, file.mime) }))) }
         }
         @Synchronized fun finish(result: String, reason: String, details: JSONObject = JSONObject(), error: Throwable? = null) {
             if (ended) return
@@ -147,15 +146,15 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
     }
 
     fun begin(originId: String, turnId: String, profile: String, raw: String, shown: String,
-              attachments: (DiagnosticSpan) -> JSONArray, uiSubscribed: Boolean, speechExpected: Boolean): DiagnosticSpan? {
+              attachments: () -> JSONArray, uiSubscribed: Boolean, speechExpected: Boolean): DiagnosticSpan? {
         val context = context(originId, turnId) ?: return null
         val prior = declare(context, profile, uiSubscribed, speechExpected)
         val submitted = (0 until prior.length()).any { prior.getJSONObject(it).optString("eventType") == "conversation.input.submitted" }
         if (submitted) context.event("conversation.input.retried")
         val input = context.child("conversation.input", JSONObject().put("inputAttemptId", UUID.randomUUID().toString()).put("messageId", originId))
         inputs[originId] = input
-        input.event("conversation.input.submitted", JSONObject().put("raw", raw).put("shown", shown)
-            .put("attachments", attachments(context)))
+        input.event("conversation.input.submitted", JSONObject().put("length", raw.length).put("shownLength", shown.length)
+            .put("attachments", attachments()))
         return input
     }
 
@@ -167,8 +166,7 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
             else root.child("conversation.commit", identities)
         val payload = JSONObject(data.toString())
         if (type in setOf("conversation.reply.persisted", "conversation.delivery.persisted"))
-            payload.put("displayedContentDigest", com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(payload.getString("content")))
-                .put("digestScope", "original_displayed_text")
+            payload.put("displayedContentDigest", payload.remove("contentDigest")).put("digestScope", "original_displayed_text")
         return listOf(context.prepare(type, payload, "ok",
             occurredAtUtc = java.time.Instant.ofEpochMilli(occurredAt).toString()))
     }
@@ -177,4 +175,18 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
         JSONObject().put("reason", reason), "denied")
 
     @Synchronized fun cleared() { contexts.clear(); inputs.clear() }
+
+    companion object {
+        /**
+         * What the diagnostics keep of a message's text: its length and digest. The text itself is
+         * the conversation's own record; a second copy here would only outlive it.
+         */
+        fun text(value: String): JSONObject = JSONObject().put("length", value.length)
+            .put("contentDigest", com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(value))
+
+        /** An attachment by identity only: digest, size and type, never its bytes or name. */
+        fun attachment(bytes: ByteArray, mimeType: String): JSONObject = JSONObject()
+            .put("sha256", java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
+            .put("bytes", bytes.size).put("mimeType", mimeType)
+    }
 }

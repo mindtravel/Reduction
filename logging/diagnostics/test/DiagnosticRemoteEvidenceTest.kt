@@ -156,7 +156,7 @@ class DiagnosticRemoteEvidenceTest {
         val pending = fixture.remote.context("remote-trace", "fault-injection").prepare("trace.coverage",
             JSONObject().put("stage", "fixture").put("status", "observed").put("reason", "an observation whose evidence fails"), eventId = "missing-observation-1")
         val hash = pending.getJSONObject("dataRef").getString("sha256")
-        assertTrue(File(fixture.remote.storageDirectory, "evidence/${hash.take(2)}/$hash").delete())
+        assertTrue(fixture.remote.evidenceLocation(pending.getJSONObject("dataRef")).also { assertEquals(hash, it.name) }.delete())
         assertNull(fixture.remote.publish(pending))
         assertEquals(before, fixture.remote.readTrace("remote-trace").toString())
         authorizeArtifact(fixture, fixture.reference)

@@ -242,6 +242,9 @@ class DataDirectoryMaintenanceTest {
         write(File(root, "diagnostics/v2/evidence/bb/$recentHash"), "recent-evidence", now - 1 * day)
         write(File(root, "diagnostics/v2/traces/active-trace/0000000000000001-seg.jsonl"), "active", now - 30 * day)
         write(File(root, "diagnostics/v2/evidence/cc/$activeHash"), "active-evidence", now - 30 * day)
+        // Evidence recorded since it moved into its trace's folder rolls with that trace.
+        write(File(root, "diagnostics/v2/traces/old-trace/evidence/dd/${"d".repeat(64)}"), "old-trace-evidence", now - 20 * day)
+        write(File(root, "diagnostics/v2/traces/active-trace/evidence/ee/${"e".repeat(64)}"), "active-trace-evidence", now - 30 * day)
 
         // Exports, unknown files and pre-existing retired batches.
         file(root, "exports/user-report.pdf", "user-result")
@@ -291,6 +294,8 @@ class DataDirectoryMaintenanceTest {
         // Diagnostics: expired trace moves; evidence, recent, active and v1 stay.
         assertFalse(File(root, "diagnostics/v2/traces/old-trace").exists())
         assertTrue(File(root, "retired/$date/diagnostics-trace/old-trace").isDirectory)
+        assertEquals("old-trace-evidence", File(root, "retired/$date/diagnostics-trace/old-trace/evidence/dd/${"d".repeat(64)}").readText())
+        assertTrue(File(root, "diagnostics/v2/traces/active-trace/evidence/ee/${"e".repeat(64)}").isFile)
         assertTrue(File(root, "diagnostics/v2/evidence/aa/${"a".repeat(64)}").isFile)
         assertTrue(File(root, "diagnostics/v2/traces/recent-trace").isDirectory)
         assertTrue(File(root, "diagnostics/v2/traces/active-trace").isDirectory)

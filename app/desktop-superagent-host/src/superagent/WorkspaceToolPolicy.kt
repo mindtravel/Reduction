@@ -2,6 +2,7 @@ package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolCall
@@ -10,8 +11,9 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 object WorkspaceToolPolicy {
+    /** The main session's card effects are the one read-only set [TicketGrant.readOnly] also uses. */
     fun grants(workspace: WorkspaceGrant, main: Boolean): WorkspaceGrant =
-        if (main) workspace.copy(card = workspace.card.intersect(setOf("read"))) else workspace
+        if (main) workspace.copy(card = workspace.card.intersect(TicketGrant.READ_EFFECTS)) else workspace
 
     const val DEFAULT_SHELL_TIMEOUT_SECONDS = 35
 

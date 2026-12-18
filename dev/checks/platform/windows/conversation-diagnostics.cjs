@@ -5,6 +5,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
+const crypto = require('node:crypto');
+const textDigest = text => crypto.createHash('sha256').update(text,'utf8').digest('hex');
 const {once} = require('node:events');
 const {Readable} = require('node:stream');
 const {pipeline} = require('node:stream/promises');
@@ -296,14 +298,14 @@ function verifyConversationTrace(trace, original, expectedReply, options = {}) {
   assert(starts[0].businessRefs.conversationId,'Missing stable conversation identity');
   assert.equal(starts[0].businessRefs.originMessageId,original.id);
   const input=requireEvent(events,'conversation.input.persisted');
-  assert(input.some(event=>event.data.text===original.content),'Original user text is not fully retained');
+  assert(input.some(event=>event.data.contentDigest===textDigest(original.content)&&event.data.length===original.content.length&&!('text' in event.data)),'Input fact does not identify the saved user text by digest alone');
   requireEvent(events,'model.request'); requireEvent(events,'model.response'); requireEvent(events,'model.wire.request');
   assert(events.some(event=>['model.wire.response','model.wire.response_batch'].includes(event.eventType)),'Missing actual model response frames');
   requireEvent(events,'model.tool.dispatched'); requireEvent(events,'model.tool.result');
   requireEvent(events,'tool.requested'); requireEvent(events,'tool.returned');
   const replyType=options.notification?'conversation.delivery.persisted':'conversation.reply.persisted';
   const replies=requireEvent(events,replyType);
-  assert(replies.some(event=>event.data.messageId===expectedReply.id&&event.data.content===expectedReply.content),'Persisted reply differs from its diagnostic evidence');
+  assert(replies.some(event=>event.data.messageId===expectedReply.id&&event.data.displayedContentDigest===textDigest(expectedReply.content)&&event.data.length===expectedReply.content.length&&!('content' in event.data)),'Persisted reply differs from its diagnostic identity');
   if(options.notification) {
     requireEvent(events,'task.accepted'); requireEvent(events,'task.inputs'); requireEvent(events,'task.state.persisted');
     requireEvent(events,'notification.published');requireEvent(events,'notification.received');
