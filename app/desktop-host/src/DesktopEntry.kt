@@ -110,7 +110,6 @@ fun main(args: Array<String>) {
     }
     desktop.setExitHandler(::requestApplicationExit)
     installDesktopShutdown(::stopServing, desktop::closeWorkspaces)
-    runCatching { desktop.retireLegacyRelaySupervisor() }
     server.createContext("/") { exchange ->
         runCatching { desktop.handle(exchange) }.onFailure {
             // Said in the log: a request that fails without a word leaves nothing to go on.

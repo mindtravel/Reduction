@@ -127,7 +127,6 @@ class Desktop(
     @Volatile private var exitStarted = false
     @Volatile private var exitHandler: (() -> Unit)? = null
     @Volatile private var pageExitWork: List<String> = emptyList()
-    @Volatile internal var startupNotice: String? = null
     private val company = DesktopRuntime.company
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
     private val personalWorkspace = DesktopBetaWorkspace(data)
@@ -152,16 +151,6 @@ class Desktop(
     }
 
     internal fun setExitHandler(handler: () -> Unit) { exitHandler = handler }
-
-    /** Retires a relay supervisor left by a previous Windows installation. */
-    internal fun retireLegacyRelaySupervisor() {
-        val result = runCatching { LegacyRelaySupervisor.retire(DesktopRuntime.platform.paths.root) }.getOrNull() ?: return
-        Logs.add(result.message)
-        if (result.outcome == "unrecognized") {
-            startupNotice = result.message
-            System.err.println(result.message)
-        }
-    }
 
     /** The page reports its local drafts and unresolved card writes; the backend owns the single answer. */
     internal fun updatePageExitWork(raw: JSONObject): JSONObject {
@@ -510,7 +499,6 @@ class Desktop(
         step("插件") { toolPlugins.closeAccounts() }
         step("启动任务") { workspaceStartup.close() }
         step("工作区") { workspacesOwner.close() }
-        step("旧中继监督") { LegacyRelaySupervisor.retire(DesktopRuntime.platform.paths.root, 1_000L)?.let { Logs.add(it.message) } }
         val remaining = try { ChildProcesses.terminateAll(2_000L) } catch (failure: Throwable) {
             failures += failure
             Logs.add("退出清理失败（子进程）：${failure.message ?: failure.javaClass.simpleName}")
@@ -970,7 +958,6 @@ class Desktop(
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,
             modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText,
             captureTrace = { captures.submissionTrace(it) },
-            startupNotice = { startupNotice },
             dataUsage = ::dataUsage,
             cleanupDataNow = ::cleanupDataNow,
             detectModelEndpoint = ::detectModelEndpoint,

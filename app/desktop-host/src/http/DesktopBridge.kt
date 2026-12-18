@@ -55,7 +55,6 @@ internal class DesktopBridge(
     private val modelSettingsConflict: (() -> String) -> String,
     private val resourceText: (String) -> String,
     private val captureTrace: (String) -> String? = { null },
-    private val startupNotice: () -> String? = { null },
     private val dataUsage: () -> String = { "" },
     private val cleanupDataNow: () -> String = { "" },
     private val detectModelEndpoint: (String) -> String = { "" },
@@ -195,8 +194,7 @@ internal class DesktopBridge(
         "previewVoice" -> speech.previewVoice(args.getString(0), args.getString(1), args.getString(2))
         "stopSpeaking" -> speech.stop(notify = true)
         "clearAudioCache" -> speech.clearCache()
-        "getAppInfo" -> "Reduction 电脑端 · %s · 朗读缓存 %.1f MB".format(desktopDisplayVersion(), speech.cacheSizeMb()) +
-            (startupNotice()?.let { "\n" + it } ?: "")
+        "getAppInfo" -> "Reduction 电脑端 · %s · 朗读缓存 %.1f MB".format(desktopDisplayVersion(), speech.cacheSizeMb())
         "dataUsage" -> dataUsage()
         "cleanupDataNow" -> cleanupDataNow()
         "detectModelEndpoint" -> detectModelEndpoint(args.getString(0))
