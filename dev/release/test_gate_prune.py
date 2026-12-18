@@ -12,7 +12,7 @@ class GatePruneTest(unittest.TestCase):
     def test_old_gate_snapshots_are_dropped_and_logs_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp)
-            quick = state / "internal" / "quick"
+            quick = state / "build" / "quick"
             gates = quick / ".gate"
             for index, name in enumerate(["current", "fail1", "fail2", "fail3", "orphan"]):
                 if name != "orphan":

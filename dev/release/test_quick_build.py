@@ -472,7 +472,7 @@ class QuickBuildTest(unittest.TestCase):
 
     def test_ic16_quick_never_updates_the_sealed_pointer(self):
         result = self.build()
-        internal = self.state / "internal"
+        internal = self.state / "build"
         self.assertFalse((internal / "latest.json").exists())
         self.assertFalse((internal / result["candidate"]).exists())
         self.assertTrue((internal / "quick" / "latest.json").is_file())

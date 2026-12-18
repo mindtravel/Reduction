@@ -49,9 +49,9 @@ fun ticketExecution(ticket: Ticket, outcome: Outcome.Accept, settings: SuperAgen
 internal const val ASSIGNMENT_CHARS = 1500
 const val TRIGGER_TEXT_CHARS = 600
 fun triggerPreview(text: String): String = text.take(TRIGGER_TEXT_CHARS)
-internal const val RETRIED = "A person retried this ticket. Continue the assignment from the current worktree, git history and PR state."
+internal const val RETRIED = "A person retried this ticket. Continue the assignment from the current workspace."
 private const val RESUMED = "This ticket ended earlier and the message that follows, on its thread, resumed it under the same mandate. If it asks for " +
-    "more within the original scope, inspect the worktree, git history and PR state and continue; if it asks for work beyond that scope or " +
+    "more within the original scope, inspect the workspace and continue; if it asks for work beyond that scope or " +
     "for another ticket, hand it back with orchestrator_trigger_handback and report dropped; if it needs nothing, such as thanks, " +
     "report dropped without a message. Report ready when the follow-up is done. Do not repeat completed work."
 internal fun capped(text: String, limit: Int, read: String): JSONObject = JSONObject().put("text", if (text.length <= limit) text else text.take(limit) + "…")

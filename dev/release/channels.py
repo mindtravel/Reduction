@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 from xml.etree import ElementTree
-from release_state import atomic_json, sync_directory
+from release_state import atomic_json, build_dir, sync_directory
 
 import release_failure
 
@@ -216,7 +216,7 @@ def _next_command(channel, failure=None):
         return f"release.sh prepare {channel} {failure['version']} --candidate {failure['candidate']}"
     if seals:
         return f"release.sh install {channel} {seals[-1][1]}"
-    latest = read(STATE / "internal/latest.json")
+    latest = read(build_dir(STATE) / "latest.json")
     if latest and latest.get("candidate") and latest.get("versionName"):
         return f"release.sh prepare {channel} {latest['versionName']} --candidate {latest['candidate']}"
     return None
@@ -260,11 +260,11 @@ def next_version_code(channel, minimum):
 
 def stored_internal_candidate(state, candidate_id):
     """Find a sealed candidate first, then a quick one, so callers can refuse it explicitly."""
-    sealed = Path(state) / "internal" / candidate_id
+    sealed = build_dir(state) / candidate_id
     record = read(sealed / "candidate.json") if sealed.is_dir() else None
     if record is not None:
         return sealed, record
-    quick = Path(state) / "internal" / "quick" / candidate_id
+    quick = build_dir(state) / "quick" / candidate_id
     record = read(quick / "candidate.json") if quick.is_dir() else None
     return (quick, record) if record is not None else (sealed, None)
 
@@ -356,7 +356,7 @@ def run_quick_check_group(candidate_id, group, log_path=None, result_path=None):
                                             dir=attempts))
             evidence = attempt / "journey"
             evidence.mkdir(mode=0o700)
-            env = ib.build_environment(work, STATE / "internal")
+            env = ib.build_environment(work, build_dir(STATE))
             try:
                 frontend_sha, quick_sha = ib.verify_frontend(snapshot, distribution, evidence, env)
             except Exception as error:
@@ -447,7 +447,7 @@ def run_quick_gate(candidate_id, result_path=None):
     snapshot.mkdir()
     unpack_source(folder / "source.tar", snapshot, entry["sourceTarSha256"])
     ib.materialize_inputs(snapshot, ROOT)
-    env = ib.build_environment(work, STATE / "internal")
+    env = ib.build_environment(work, build_dir(STATE))
     outcome, status = "passed", 0
     failures = []
     try:
@@ -509,7 +509,7 @@ def prepare_candidate(channel, version, candidate_id,
         if failures.is_dir() and not failures.is_symlink():
             shutil.rmtree(failures)
         return folder
-    latest = read(STATE / "internal/latest.json")
+    latest = read(build_dir(STATE) / "latest.json")
     if candidate_id is None:
         require(latest, "No successful internal build is available")
         candidate_id = latest["candidate"]
@@ -657,7 +657,7 @@ def main(argv=None):
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(STATE.stat().st_uid == os.getuid() and not STATE.stat().st_mode & 0o077, "Release state must be user-private")
     if args.command in (None, "status"):
-        records = {ch: read(STATE / ch / "latest.json") for ch in ("internal", "beta")}
+        records = {"internal": read(build_dir(STATE) / "latest.json"), "beta": read(STATE / "beta/latest.json")}
         from internal_build import pending_internal
         pending = pending_internal(STATE)
         if pending:
@@ -666,7 +666,7 @@ def main(argv=None):
         preparation = latest(STATE, "beta")
         if preparation:
             records["prepareRuns"] = {"beta": preparation}
-        failure = read(STATE / "internal/last-failure.json")
+        failure = read(build_dir(STATE) / "last-failure.json")
         if failure:
             records["internalLastFailure"] = failure
         channel_failure = _last_failure("beta")

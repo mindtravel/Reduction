@@ -164,7 +164,7 @@ class FrontendReportTest(unittest.TestCase):
 
     def sealed_quick_fixture(self, candidate_schema, report_schema):
         identity = hashlib.sha256(f"sealed-{candidate_schema}-{report_schema}".encode()).hexdigest()
-        folder = self.root / "internal" / identity
+        folder = self.root / "build" / identity
         folder.mkdir(parents=True)
         entry = {"candidate": identity, "verificationSchema": candidate_schema, "desktopJarSha256": self.jar_sha}
         for kind, name in (("android", "archived.apk"), ("windows", "archived.zip")):
@@ -537,8 +537,8 @@ class InternalBuildTest(unittest.TestCase):
 
     def test_internal_ship_reruns_checks_after_a_failed_preview_and_refuses_to_seal(self):
         candidate = builder.source_id(inventory(self.repo))
-        quick = self.state / "internal" / "quick" / candidate
-        for folder in (self.state, self.state / "internal", self.state / "internal" / "quick", quick):
+        quick = self.state / "build" / "quick" / candidate
+        for folder in (self.state, self.state / "build", self.state / "build" / "quick", quick):
             folder.mkdir(mode=0o700, exist_ok=True)
             os.chmod(folder, 0o700)
         (quick / "candidate.json").write_text(json.dumps({
@@ -563,14 +563,14 @@ class InternalBuildTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "fixture frontend assertion"):
                 builder.build_internal(self.repo, self.state)
         self.assertEqual(called, ["frontend"])
-        self.assertFalse((self.state / "internal" / candidate).exists())
+        self.assertFalse((self.state / "build" / candidate).exists())
         self.assertEqual([p.parent.name for p in (self.state / "beta").glob("*/seal.json")], ["1.2.2"])
 
     def test_only_configured_local_branch_builds(self):
         self.git("checkout", "-b", "other")
         with self.assertRaisesRegex(ValueError, "trusted local"):
             builder.build_internal(self.repo, self.state)
-        self.assertFalse((self.state / "internal").exists())
+        self.assertFalse((self.state / "build").exists())
         with patch.dict(os.environ, {"REDUCTION_INTERNAL_BRANCH":"other"}):
             self.assertEqual("other", builder.trusted_branch(self.repo))
 
@@ -758,16 +758,16 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
                 patch.object(builder, "verify_frontend", side_effect=without_windows_host):
             with self.assertRaisesRegex(builder.FrontendNotRun, "not-run: Windows Java required"):
                 builder.build_internal(self.repo, self.state)
-        failure = json.loads((self.state / "internal/last-failure.json").read_text())
+        failure = json.loads((self.state / "build/last-failure.json").read_text())
         self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN, failure["error"])
         self.assertEqual("not-run", failure["frontend"]["status"])
         self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN, failure["frontend"]["reason"])
-        receipt = self.state / "internal" / failure["frontend"]["receipt"]
+        receipt = self.state / "build" / failure["frontend"]["receipt"]
         self.assertTrue(receipt.is_file())
         self.assertEqual("not-run", json.loads(receipt.read_text())["status"])
         self.assertNotIn("frontendEvidence", failure)
         self.assertNotIn("frontendLog", failure)
-        self.assertFalse((self.state / "internal" / failure["candidate"]).exists())
+        self.assertFalse((self.state / "build" / failure["candidate"]).exists())
 
     def test_publish_reuse_fail_backoff_retry_new_source_and_restart(self):
         self.write("shared/application/src/main/A.kt", "dirty before sealing\r\n")
@@ -815,17 +815,17 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             self.assertEqual(3, first["verificationSchema"])
             self.assertEqual(first["head"], self.git("rev-parse", "HEAD").stdout.decode().strip())
             self.assertRegex(first["dirty"], r"^[0-9a-f]{64}$")
-            current = self.state/"internal/latest.json"
-            sealed = self.state/"internal"/first['candidate']
+            current = self.state/"build/latest.json"
+            sealed = self.state/"build"/first['candidate']
             self.assertEqual(first, json.loads((sealed/"candidate.json").read_text()))
             self.assertEqual(first, builder.build_internal(self.repo, self.state))
             self.assertEqual(1, gradle.call_count)
             self.assertEqual(builder.sha(sealed/"source.tar"), first["sourceTarSha256"])
             self.assertEqual(builder.sha(ci_distribution / "lib/desktop.jar"), first["desktopJarSha256"])
             self.assertEqual(builder.sha(sealed/"windows-receipt.json"), first["windowsReceiptSha256"])
-            self.assertEqual(builder.sha(self.state / "internal" / first["frontendEvidence"] / "report.json"),
+            self.assertEqual(builder.sha(self.state / "build" / first["frontendEvidence"] / "report.json"),
                              first["frontendReportSha256"])
-            quick_record = self.state / "internal" / first["uiRegressionEvidence"] / "report.json"
+            quick_record = self.state / "build" / first["uiRegressionEvidence"] / "report.json"
             self.assertEqual(first["uiRegressionReportSha256"], builder.sha(quick_record))
             quick_fields = {"uiRegressionReportSha256", "uiRegressionEvidence"}
             previous_journey = {k:v for k,v in first.items() if k not in quick_fields | {"verificationSchema"}}
@@ -847,7 +847,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             quick_record.write_bytes(quick_bytes)
             with self.assertRaisesRegex(ValueError, "report digest differs"):
                 builder.verify_stored(sealed, {**first, "frontendReportSha256": "0" * 64})
-            report_file = self.state / "internal" / first["frontendEvidence"] / "report.json"
+            report_file = self.state / "build" / first["frontendEvidence"] / "report.json"
             original_bytes = report_file.read_bytes()
             report_file.write_bytes(original_bytes + b"\n")
             with self.assertRaisesRegex(ValueError, "report digest differs"):
@@ -860,7 +860,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             linked_attempt.symlink_to(report_file.parent.parent, target_is_directory=True)
             with self.assertRaisesRegex(ValueError, "linked stored frontend evidence"):
                 builder.verify_stored(sealed, {**first, "frontendEvidence":
-                    (linked_attempt / "journey").relative_to(self.state/"internal").as_posix()})
+                    (linked_attempt / "journey").relative_to(self.state/"build").as_posix()})
             self.assertEqual(1, frontend.call_count)
             raw = current.read_bytes()
             self.write("device/android/src/main/N.kt", "pending")
@@ -869,8 +869,8 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             with self.assertRaisesRegex(RuntimeError, "Windows check"):
                 builder.build_internal(self.repo, self.state)
             self.assertEqual(raw,current.read_bytes())
-            failed_candidate = json.loads((self.state/"internal/last-failure.json").read_text())["candidate"]
-            resume = self.state/"internal"/builder.resume_name(failed_candidate)
+            failed_candidate = json.loads((self.state/"build/last-failure.json").read_text())["candidate"]
+            resume = self.state/"build"/builder.resume_name(failed_candidate)
             self.assertTrue(resume.is_dir())
             self.assertEqual("frontend", builder.receipt(resume/"stage.json")["phase"])
             with self.assertRaisesRegex(RuntimeError, "Windows check"):
@@ -886,7 +886,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             self.assertEqual(second, builder.build_internal(self.repo,self.state))
             self.assertEqual(second,json.loads(current.read_bytes()))
             (self.repo/"device/android/src/main/N.kt").unlink()
-            second_report = self.state / "internal" / second["frontendEvidence"] / "report.json"
+            second_report = self.state / "build" / second["frontendEvidence"] / "report.json"
             second_bytes = second_report.read_bytes()
             second_report.write_bytes(second_bytes + b"\n")
             with self.assertRaisesRegex(ValueError, "report digest differs"):
@@ -903,16 +903,16 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             self.write("device/android/src/main/N.kt", "frontend regression")
             with self.assertRaises(subprocess.CalledProcessError):
                 builder.build_internal(self.repo, self.state)
-            failure_path = self.state / "internal/last-failure.json"
+            failure_path = self.state / "build/last-failure.json"
             failed = json.loads(failure_path.read_text())
-            self.assertFalse((self.state / "internal" / failed["candidate"]).exists())
+            self.assertFalse((self.state / "build" / failed["candidate"]).exists())
             with self.assertRaises(subprocess.CalledProcessError):
                 builder.build_internal(self.repo, self.state)
             retried = json.loads(failure_path.read_text())
             self.assertNotEqual(failed["frontendEvidence"], retried["frontendEvidence"])
             for attempt in [failed, retried]:
-                self.assertTrue((self.state / "internal" / attempt["frontendEvidence"] / "desktop-mouse-restored.png").is_file())
-                self.assertTrue((self.state / "internal" / attempt["uiRegressionEvidence"] / "report.json").is_file())
+                self.assertTrue((self.state / "build" / attempt["frontendEvidence"] / "desktop-mouse-restored.png").is_file())
+                self.assertTrue((self.state / "build" / attempt["uiRegressionEvidence"] / "report.json").is_file())
             self.assertEqual(second, json.loads(current.read_text()))
 
             def failed_quick_gate(snapshot, distribution, evidence, env):
@@ -927,9 +927,9 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
                 builder.build_internal(self.repo, self.state)
             failed = json.loads(failure_path.read_bytes())
             self.assertNotIn("frontendEvidence", failed)  # The host journey never ran.
-            self.assertTrue((self.state / "internal" / failed["frontendLog"]).is_file())
-            self.assertEqual("failed", builder.receipt(self.state / "internal" / failed["uiRegressionEvidence"] / "report.json")["status"])
-            self.assertFalse((self.state / "internal" / failed["candidate"]).exists())
+            self.assertTrue((self.state / "build" / failed["frontendLog"]).is_file())
+            self.assertEqual("failed", builder.receipt(self.state / "build" / failed["uiRegressionEvidence"] / "report.json")["status"])
+            self.assertFalse((self.state / "build" / failed["candidate"]).exists())
             self.assertEqual(second, json.loads(current.read_text()))
 
     def test_abrupt_exit_resumes_frozen_source_and_rejects_a_damaged_checkpoint(self):
@@ -953,7 +953,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         self.assertFalse(previous["workerRunning"])
         self.assertEqual(previous["workerPid"], worker.pid)
         self.assertEqual(previous["phase"], "materialize")
-        internal = self.state / "internal"
+        internal = self.state / "build"
         archive, = internal.glob(".frozen-*/source.tar")
         original = archive.read_bytes()
         archive.write_bytes(original + b"damaged")
@@ -1056,7 +1056,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
                 worker.kill()
                 worker.join()
         previous, = builder.pending_internal(self.state)
-        internal = self.state / "internal"
+        internal = self.state / "build"
         checkpoint, = internal.glob(".frozen-*")
         self.write("shared/application/src/main/A.kt", "newer source\n")
         live_inputs = inventory(self.repo)
@@ -1125,7 +1125,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         fail_windows = [True]
         with self.assertRaisesRegex(RuntimeError, "Windows check failed"):
             self.build_resumable(self.state, fail_windows, calls)
-        internal = self.state/"internal"
+        internal = self.state/"build"
         failed = json.loads((internal/"last-failure.json").read_text())
         resume = internal/builder.resume_name(failed["candidate"])
         self.assertTrue(resume.is_dir())
@@ -1157,7 +1157,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         fail_windows = [True]
         with self.assertRaisesRegex(RuntimeError, "Windows check failed"):
             self.build_resumable(self.state, fail_windows, calls)
-        internal = self.state/"internal"
+        internal = self.state/"build"
         failed = json.loads((internal/"last-failure.json").read_text())
         resume = internal/builder.resume_name(failed["candidate"])
         stage = json.loads((resume/"stage.json").read_text())
@@ -1177,7 +1177,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         fail_windows = [True]
         with self.assertRaisesRegex(RuntimeError, "Windows check failed"):
             self.build_resumable(self.state, fail_windows, calls)
-        internal = self.state/"internal"
+        internal = self.state/"build"
         failed = json.loads((internal/"last-failure.json").read_text())
         resume = internal/builder.resume_name(failed["candidate"])
         self.assertTrue((resume/"source/dev/release/stages.json").is_file())
@@ -1191,7 +1191,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
     def test_ic17_sealed_candidate_retains_and_verifies_the_desktop_distribution(self):
         calls = {"materialize":0, "gradle":0, "platformVerification":0, "frontend":0, "windows":0}
         result = self.build_resumable(self.state, [False], calls)
-        folder = self.state/"internal"/result["candidate"]
+        folder = self.state/"build"/result["candidate"]
         entry = result["desktopDistribution"]
         self.assertEqual(entry["sourceId"], result["candidate"])
         self.assertTrue((folder/entry["name"]).is_file())
@@ -1262,9 +1262,9 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         result = self.build_resumable(self.state, [False], calls, fingerprint=fingerprint)
         self.assertEqual(calls["verifyGate"], [False])
         self.assertEqual(str(path), result["gateReused"])
-        sealed = json.loads((self.state / "internal" / candidate / "candidate.json").read_text())
+        sealed = json.loads((self.state / "build" / candidate / "candidate.json").read_text())
         self.assertEqual(str(path), sealed["gateReused"])
-        run = json.loads((self.state / "internal" / result["buildRun"]).read_text())
+        run = json.loads((self.state / "build" / result["buildRun"]).read_text())
         self.assertEqual(str(path), run["gateReused"])
         # The matching receipt still lets the build tasks run.
         self.assertEqual(1, calls["gradle"])

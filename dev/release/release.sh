@@ -4,6 +4,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$ROOT/dev/build/env.sh"
 STATE="${HOME}/.local/state/reduction/channels"
+# The Beta build directory used to be called internal/; rename it once.
+if [ -d "$STATE/internal" ] && [ ! -L "$STATE/internal" ] && [ ! -e "$STATE/build" ]; then
+    mv -T "$STATE/internal" "$STATE/build"
+fi
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'release: %s\n' "$*" >&2; exit 1; }
@@ -152,7 +156,7 @@ print(candidate)
 PY
 }
 latest_internal_candidate() {
-    python3 -B - "$STATE/internal/latest.json" <<'PY'
+    python3 -B - "$STATE/build/latest.json" <<'PY'
 import json,re,sys
 from pathlib import Path
 try: record=json.loads(Path(sys.argv[1]).read_bytes())
@@ -352,7 +356,7 @@ import json, sys
 from pathlib import Path
 state,channel = Path(sys.argv[1]),sys.argv[2]
 records = []
-for root,quick in ((state/channel,False),(state/"internal"/"quick",True)):
+for root,quick in ((state/channel,False),(state/"build"/"quick",True)):
     for path in root.glob("*/windows-receipt.json"):
         if path.parent.name.startswith("."): continue
         receipt=json.loads(path.read_bytes())
@@ -412,7 +416,7 @@ resolve_quick_windows() {
 import hashlib,json,sys
 from pathlib import Path
 state,candidate,channel,version=sys.argv[1:5]
-folder=Path(state)/"internal"/"quick"/candidate
+folder=Path(state)/"build"/"quick"/candidate
 try: record=json.loads((folder/"candidate.json").read_bytes())
 except (OSError,ValueError): raise SystemExit(f"unknown quick candidate: {candidate}")
 if not (isinstance(record,dict) and record.get("candidate")==candidate and record.get("quick") is True):
@@ -744,8 +748,8 @@ try_candidate() {
         failure_log="$quick_log"
         failure_error=""
         failure_candidate=""
-        if [ -f "$STATE/internal/quick/last-failure.json" ]; then
-            eval "$(python3 -B - "$STATE/internal/quick/last-failure.json" <<'PY'
+        if [ -f "$STATE/build/quick/last-failure.json" ]; then
+            eval "$(python3 -B - "$STATE/build/quick/last-failure.json" <<'PY'
 import json,shlex,sys
 try: record=json.loads(open(sys.argv[1],encoding='utf-8').read())
 except Exception: record={}
@@ -883,7 +887,7 @@ ship() {
         current=""
         current="$(current_internal_candidate || true)"
         if [ -n "$current" ] && [ "$(latest_internal_candidate || true)" = "$current" ] &&
-                [ -f "$STATE/internal/$current/candidate.json" ]; then
+                [ -f "$STATE/build/$current/candidate.json" ]; then
             candidate="$current"
             say "internal: skipped (receipt matches candidate $candidate)"
             timing_skip internal

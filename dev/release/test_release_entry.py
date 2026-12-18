@@ -92,25 +92,25 @@ elif kind=="channels":
     if args[0]=="internal":
         candidate=os.environ.get("FIXTURE_CANDIDATE","a"*64)
         state=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"
-        folder=state/"internal"/candidate
+        folder=state/"build"/candidate
         folder.mkdir(parents=True,exist_ok=True)
         record={"candidate":candidate,"versionName":"1.2.3","versionCode":123}
         if os.environ.get("FIXTURE_GATE_REUSED"):
             record["gateReused"]=os.environ["FIXTURE_GATE_REUSED"]
         (folder/"candidate.json").write_text(json.dumps(record))
-        (state/"internal/latest.json").write_text(json.dumps(record))
+        (state/"build/latest.json").write_text(json.dumps(record))
         print(json.dumps(record)); raise SystemExit(0)
     if args[0]=="quick":
         state=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"
         quick_exit=int(os.environ.get("FIXTURE_QUICK_EXIT","0"))
         if quick_exit:
             lane="desktop"
-            log=state/"internal"/"quick"/"build-runs"/("a"*64)/"gradle.log"
+            log=state/"build"/"quick"/"build-runs"/("a"*64)/"gradle.log"
             log.parent.mkdir(parents=True,exist_ok=True)
             log.write_text("> Task :platform:windows:installDist FAILED\\n"
                            "Execution failed for task ':platform:windows:installDist'.\\n"
                            "> "+os.environ.get("FIXTURE_QUICK_FAILURE","fixture build assertion")+"\\n")
-            failure=state/"internal"/"quick"/"last-failure.json"
+            failure=state/"build"/"quick"/"last-failure.json"
             failure.parent.mkdir(parents=True,exist_ok=True)
             failure.write_text(json.dumps({"candidate":"a"*64,"quick":True,"lane":lane,
                                            "log":str(log),"error":"Subprocess exited 1"}))
@@ -119,7 +119,7 @@ elif kind=="channels":
         channel="beta" if "--channel" in args and "beta" in args else "internal"
         version=os.environ.get("FIXTURE_VERSION","1.2.3")
         candidate=os.environ.get("FIXTURE_CANDIDATE","a"*64)
-        folder=state/"internal"/"quick"/candidate
+        folder=state/"build"/"quick"/candidate
         folder.mkdir(parents=True,exist_ok=True)
         release=os.environ.get("FIXTURE_SEALED_RELEASE",version+"-"+"a"*32)
         package=folder/("Reduction-Windows-x64-v"+version+".zip")
@@ -426,7 +426,7 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertIn(f"check: candidate {self.candidate} sealed", check.stdout)
         self.assertEqual([row for row in self.observed() if row[0] == "channels"],
                          [["channels", "internal"]])
-        self.assertTrue((self.state / "internal" / self.candidate / "candidate.json").is_file())
+        self.assertTrue((self.state / "build" / self.candidate / "candidate.json").is_file())
         before = len(self.observed())
         ship = self.run_entry("ship", "beta", self.version)
         self.assertEqual(ship.returncode, 0, ship.stderr)

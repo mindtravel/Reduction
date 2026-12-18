@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from android_transport import require, sha
 import internal_build as ib
 import lanes
-from release_state import next_release
+from release_state import build_dir, next_release
 import source_archive
 
 QUICK_LANES = lanes.LANES
@@ -31,19 +31,19 @@ class LaneFailure(Exception):
 
 
 def quick_root(state):
-    return Path(state) / "internal" / "quick"
+    return build_dir(state) / "quick"
 
 
 def _candidate_folder(state, record):
     """Find where a stored record lives: sealed candidates first, then quick ones."""
-    root = quick_root(state) if record.get("quick") else Path(state) / "internal"
+    root = quick_root(state) if record.get("quick") else build_dir(state)
     return root / record["candidate"]
 
 
 def _previous(state):
     """The newest sealed or quick candidate we can read a frozen source from."""
     options = []
-    for pointer in (Path(state) / "internal/latest.json", quick_root(state) / "latest.json"):
+    for pointer in (build_dir(state) / "latest.json", quick_root(state) / "latest.json"):
         record = ib.receipt(pointer)
         if not isinstance(record, dict) or not isinstance(record.get("candidate"), str):
             continue
@@ -313,7 +313,7 @@ def verify_quick_stored(folder, entry):
 
 def _candidate_version_code(state, base_code):
     previous = max(((ib.receipt(folder / "candidate.json") or {}).get("versionCode", 0)
-                    for folder in (Path(state) / "internal").iterdir()
+                    for folder in build_dir(state).iterdir()
                     if folder.is_dir() and ib.HASH.fullmatch(folder.name)), default=0)
     quick = max(((ib.receipt(folder / "candidate.json") or {}).get("versionCode", 0)
                  for folder in quick_root(state).iterdir()
@@ -329,7 +329,7 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(state.stat().st_uid == os.getuid() and not state.stat().st_mode & 0o077,
             "Channel state must be user-private")
-    internal = state / "internal"
+    internal = build_dir(state)
     internal.mkdir(parents=True, mode=0o700, exist_ok=True)
     quick = quick_root(state)
     quick.mkdir(mode=0o700, exist_ok=True)

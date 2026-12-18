@@ -25,7 +25,7 @@ from requirements import windows_environment
 from verify_frontend_report import verify as verify_frontend_report
 from source_layout import STANDARD
 import source_archive
-from release_state import atomic_json, next_release, sync_directory, worker_identity
+from release_state import atomic_json, build_dir, next_release, sync_directory, worker_identity
 
 MODELS = {
     "sherpa-onnx-2.0.1.aar": "platform/android/libs/sherpa-onnx-arm64.aar",
@@ -575,7 +575,7 @@ def resume_name(candidate):
 
 def pending_internal(state):
     result = []
-    for folder in sorted((state / "internal").glob(".frozen-*")):
+    for folder in sorted(build_dir(state).glob(".frozen-*")):
         try:
             item = receipt(folder / "stage.json")
         except FileNotFoundError:  # The sealed pointer won the race with this status query.
@@ -613,7 +613,7 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(state.stat().st_uid == os.getuid() and not state.stat().st_mode & 0o077,
             "Channel state must be user-private")
-    internal = state / "internal"
+    internal = build_dir(state)
     internal.mkdir(parents=True, mode=0o700, exist_ok=True)
     require(not internal.is_symlink() and internal.stat().st_uid == os.getuid() and not internal.stat().st_mode & 0o077,
             "Internal state must be user-private")
