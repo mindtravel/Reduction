@@ -136,7 +136,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `docs/data/storage/card-management.md` | B | HTTP path shared with deployed desktop/phone clients. |
 | `docs/dev/checks/redundancy-audit.md` | A | Read-only audit report cites retired file names while documenting findings. |
 | `docs/logging/diagnostics/README.md` | B | Diagnostic event and field names recorded by older traces. |
-| `docs/overview/engineering-contracts.md` | B | wire or stored name exercised by fixtures. |
 | `docs/overview/mermaid.min.js` | A | Vendored third-party bundle; the English word staff refers to parser threads, not a role. |
 | `docs/platform/windows/superagent-permission-save.md` | B | HTTP path shared with deployed desktop/phone clients. |
 | `docs/plugin/harness/agent-company/superagent-conversation-delivery.md` | B | stored result id prefix. |

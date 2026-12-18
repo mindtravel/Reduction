@@ -64,8 +64,8 @@ function topLevelErrors() {
     .map(entry => entry.name));
   for (const entry of fs.readdirSync(docsRoot, {withFileTypes: true})) {
     if (entry.isFile()) {
-      if (!['README.md', 'README.en.md'].includes(entry.name)) {
-        errors.push(`docs/${entry.name}: only README.md and README.en.md may live at the docs root`);
+      if (entry.name !== 'README.md') {
+        errors.push(`docs/${entry.name}: only README.md may live at the docs root`);
       }
       continue;
     }
@@ -99,18 +99,6 @@ function run() {
     }
   }
 
-  const missingTranslations = [];
-  for (const file of files) {
-    const relativeFile = relative(repository, file);
-    if (relativeFile.startsWith('docs/archive/') || relativeFile.endsWith('.en.md')) continue;
-    if (relativeFile === 'docs/README.md') {
-      if (!exists(path.join(docsRoot, 'README.en.md'))) missingTranslations.push(relativeFile);
-      continue;
-    }
-    const english = file.replace(/\.md$/, '.en.md');
-    if (!exists(english)) missingTranslations.push(relativeFile);
-  }
-
   const structure = topLevelErrors();
   if (structure.length) {
     for (const error of structure) console.error(`FAIL structure: ${error}`);
@@ -118,10 +106,9 @@ function run() {
   if (broken.length) {
     for (const error of broken) console.error(`FAIL link: ${error}`);
   }
-  for (const file of missingTranslations) console.log(`WARN translation missing English: ${file}`);
-  console.log(`Checked ${files.length} Markdown files, ${total} relative links, ${broken.length} broken, ${missingTranslations.length} missing translations.`);
+  console.log(`Checked ${files.length} Markdown files, ${total} relative links, ${broken.length} broken.`);
   if (!structure.length && !broken.length) {
-    console.log(`PASS docs: links resolve and first-level paths map to modules${missingTranslations.length ? `; ${missingTranslations.length} translations are reported as warnings` : ''}.`);
+    console.log('PASS docs: links resolve and first-level paths map to modules.');
   } else {
     process.exitCode = 1;
   }

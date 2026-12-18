@@ -534,12 +534,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/desktop-exit-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/phone-invitation-reopen.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
@@ -603,12 +597,6 @@
     "glob": "docs/logging/diagnostics/README.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Diagnostic event and field names recorded by older traces.",
-    "class": "B"
-  },
-  {
-    "glob": "docs/overview/engineering-contracts.md",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
     "class": "B"
   },
   {
@@ -930,7 +918,7 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/data-directory-settings-contract.mjs",
+    "glob": "dev/checks/support/browser/desktop-settings-fixture.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
     "class": "B"

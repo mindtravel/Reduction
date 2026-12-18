@@ -1,7 +1,5 @@
 # Web 界面测试
 
-中文 · [English](README.en.md)
-
 这里保存 `plugin/standard/ui` 的界面回归、预览和视觉基准。依赖由 `dev/checks` 统一安装；跨模块流水线位于 `integration`，浏览器夹具位于 `support/browser`。目录随生产模块一起调整，参见[测试目录约定](../../../../../docs/dev/checks/test-layout.md)。
 
 修改皮肤、下拉框或底部输入框前，先核对用户在 2026-11-30 确认的[表单控件视觉约定](../../../../../docs/plugin/skin/form-controls.md)和仓库内视觉基准：纯色、1px 实线、贴边键盘焦点，保留 composer 的既有圆角特例。定向检查使用 `skin-catalog.test.mjs` 与 `control-contract.mjs`；下文的 `test:ui -- --quick` 聚合入口也包含它们。
