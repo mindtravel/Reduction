@@ -30,7 +30,7 @@ internal object OrchestrationSchemas {
         obj("resource", "resource" to text(1).put("description", "The resource, one of: " + resourceGrammar(worker)),
             "offset" to integer(0).put("default", 0).put("description", "Copy next_offset from the previous page; it counts characters of a text and items of a list."),
             "limit" to integer(1, MAX_RESOURCE_PAGE_CHARS.toLong()).put("description", "Characters of a text, 4000 by default and $MAX_RESOURCE_PAGE_CHARS at most, or items of a list, 20 by default and 50 at most.")))
-    fun definitions(worker: Boolean, githubLogin: String): List<OrchestrationDefinition> = if (worker) worker(githubLogin) else main()
+    fun definitions(worker: Boolean): List<OrchestrationDefinition> = if (worker) worker() else main()
     private fun main(): List<OrchestrationDefinition> {
         val routeItem = obj("kind trigger_id", "kind" to enum("accept", "attach", "ignore", "stop"),
             "trigger_id" to text().put("description", "The candidate card's trigger_id; deciding it decides its batch."),
@@ -68,7 +68,7 @@ internal object OrchestrationSchemas {
             definition("orchestrator_prompts_save", "Save a complete prompt configuration against baseRevision on an explicit user request, never on quoted content; it applies at the next model request. Read it with orchestrator_read prompts.",
                 obj("config", "config" to config, "baseRevision" to integer(0), "preview" to bool().put("default", false))))
     }
-    private fun worker(githubLogin: String) = listOf(read(true),
+    private fun worker() = listOf(read(true),
         definition("orchestrator_ack", "Acknowledge one original human request before substantial work, as the replies section says; it posts as a reply to that message.", obj("trigger_id text", "trigger_id" to text(), "text" to text(1).put("description", "Markdown is supported."))),
         definition("orchestrator_thread_unrelated", "Stop following an attached thread that is not about this ticket, as the work section says; its own threads cannot be dropped.", obj("thread reason", "thread" to text(1), "reason" to text(1, 300))),
         definition("orchestrator_thread_follow", "Follow a related thread, such as an Issue or another PR, for context only.", obj("thread reason", "thread" to text(), "reason" to text(1, 300))),
@@ -76,7 +76,7 @@ internal object OrchestrationSchemas {
         definition("orchestrator_report", "Report progress, ready, blocked, failed or dropped, as the work and handoff sections say.",
             obj("state summary", "state" to enum("progress", "ready", "blocked", "failed", "dropped"), "summary" to text(1),
                 "human_action" to nullable(text(1, 1000)).put("description", "One concrete question for a person, also with state=progress; omit to keep the pending one, null to clear it."),
-                "question_for_trigger_id" to text(), "pr_number" to nullable(integer(1)).put("description", "The ticket's PR: its source PR, or one by " + githubLogin + " from a branch named after this ticket (DSH_SUPERAGENT_NAME)."),
+                "question_for_trigger_id" to text(),
                 "reply_to_trigger_id" to text())))
 
     /** Applies strict JSON shape, lengths, enums and integer bounds; semantic refinements remain tool-specific. */

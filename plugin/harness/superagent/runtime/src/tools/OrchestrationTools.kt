@@ -53,7 +53,7 @@ class OrchestrationTools(
     /** Persist host evidence in the report transaction, before the relay can be read. */
     private val onReady: ((Ticket, String) -> Unit)? = null
 ) : HarnessTools {
-    private val definitions = OrchestrationSchemas.definitions(session.role == SessionRole.worker, services.githubLogin).associateBy { it.spec.name }
+    private val definitions = OrchestrationSchemas.definitions(session.role == SessionRole.worker).associateBy { it.spec.name }
 
     /** Harness methods run on the model worker, not the workspace control thread. */
     override fun declarations(): List<ToolSpec> = runtime.command { scope(); definitions.values.map { it.spec } }.join()
@@ -359,6 +359,6 @@ class OrchestrationTools(
          * the Session's own ticket, so the ticket grant only has to name host tools.
          */
         fun roleToolNames(worker: Boolean): Set<String> =
-            OrchestrationSchemas.definitions(worker, "").mapTo(linkedSetOf()) { it.spec.name }
+            OrchestrationSchemas.definitions(worker).mapTo(linkedSetOf()) { it.spec.name }
     }
 }

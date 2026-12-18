@@ -290,9 +290,6 @@ class SuperAgentOrchestrationToolsTest {
         assertEquals(3_000_000_000L, h.lastOffset)
         h.ok(worker, "orchestrator_report", report("progress", "PR checked").put("pr_number", 3_000_000_000L))
         assertEquals(3_000_000_000L, h.lastPull)
-        val previous = latestReport(h.ticket(ticket.id))!!.summary
-        assertFalse(h.call(worker, "orchestrator_report", report("progress", "Invalid number").put("pr_number", 9_007_199_254_740_992L)).succeeded)
-        assertEquals(previous, latestReport(h.ticket(ticket.id))!!.summary)
     }
     @Test fun attachHandbackAndHumanStopRemainDistinctCoreOperations() = fixture().use { h ->
         val ticket = h.accept("one"); val worker = h.worker(ticket)
