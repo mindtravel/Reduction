@@ -15,8 +15,6 @@ import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyAlphaXi
 import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyGitHubFeedbackCards
 import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyPublicRepositorySources
 import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyWorkerResearchTools
-import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneControlGrant
-import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneModelRequestClaims
 import com.mindtravel.reduction.app.desktophost.http.LocalOrigin
 import com.mindtravel.reduction.app.desktophost.prepareDesktopSockets
 import com.mindtravel.reduction.runtime.api.text.TextPages
@@ -62,10 +60,6 @@ class RunLedgerStorageTest {
     }
 
     @Test fun workflowPromptCards() = verifyWorkflowPromptCards(temporary.newFolder())
-
-    @Test fun phoneModelRequestClaims() = verifyPhoneModelRequestClaims(temporary.newFolder())
-
-    @Test fun phoneControlGrant() = verifyPhoneControlGrant(temporary.newFolder())
 
     @Test fun workerResearchTools() = verifyWorkerResearchTools(temporary.newFolder())
 

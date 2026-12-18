@@ -2,8 +2,6 @@ package com.mindtravel.reduction.plugin.standard.chat.conversation
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.runtime.model.PairedApiModel
-import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import com.mindtravel.reduction.runtime.model.PairedModelRole
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 
@@ -18,6 +16,7 @@ import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.chat.SaidLine
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol
@@ -44,12 +43,8 @@ import kotlinx.coroutines.launch
 internal class PreparedChat(val messages: List<ChatMessage>, val snapshot: ContextBudget.Snapshot? = null,
                             val diagnosticSources: org.json.JSONArray = org.json.JSONArray())
 
-/** One grant snapshot supplies the delegated workspaces, extension tools and confirmation destination. */
-data class AssistantTurnCapabilities(val extensions: List<ChatTool> = emptyList(),
-                                     val recordQuestion: ((String, String) -> Unit)? = null,
-                                     val workspaceTools: List<ChatTool>? = null,
-                                     val completeWorkspaceReply: ((String) -> String)? = null,
-                                     val cardsThroughWorkspace: Boolean = false)
+/** The extension tools one turn may use. */
+data class AssistantTurnCapabilities(val extensions: List<ChatTool> = emptyList())
 
 /**
  * Runs one reply at a time: streams the model's text to the UI and, in step,
@@ -59,17 +54,11 @@ class ChatController(
     private val settingsRepository: SettingsGateway,
     private val chatEngine: ChatEngine,
     private val capabilities: (AppSettings, String, String, DispatchOrigin, com.mindtravel.reduction.runtime.api.CancelSignal) -> AssistantTurnCapabilities = { _, _, _, _, _ -> AssistantTurnCapabilities() },
-    private val consultation: ((AppSettings,String,String)->org.json.JSONObject)? = null,
-    private val onWorkspaceQuestion:(AppSettings,String,String,String,String,String)->Unit = { _, _, _, _, _, _ -> },
     private val speech: SpeechController,
     /** Says a ready-made cue. A reply that cannot be given is still heard about. */
     private val say: (Cue) -> Unit,
     private val emitter: EventSink,
     private val scope: CoroutineScope,
-    private val pairedApi: (AppSettings, PairedApiModel) -> ChatEngine? = { _, _ -> null },
-    private val pairedModelAvailability: (AppSettings) -> org.json.JSONObject? = { null },
-    private val nativeWorkspaces: Boolean = false,
-    private val useNativeWorkspaces: () -> Boolean = { nativeWorkspaces }
 ) {
     var observer: ReplyObserver? = null
 
@@ -88,21 +77,26 @@ class ChatController(
         fun checkAuthorization() = check(authorized()) { "原工作区或手机授权已变化，已停止处理答复" }
     }
 
-    private fun selectedEngine(settings: AppSettings, role: PairedModelRole): ChatEngine? {
-        val selected = role.select(settings.roleModels)
-        val facts = try { pairedModelAvailability(settings) } catch (_: Exception) { null }
-        val resolution = com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.resolve(selected, role.wire, facts)
-        if (resolution.localReady) return chatEngine
-        if (resolution.route !in setOf("desktop", "check")) return null
-        val capabilities = facts?.optJSONObject("roles")?.optJSONObject(role.wire)?.optJSONObject("capabilities")
-            ?.let(ModelCapabilities::parse)
-            ?: ModelCapabilities.resolve(selected.plugin, resolution.model, selected.api()?.baseUrl.orEmpty())
-        return pairedApi(settings, PairedApiModel(role, selected.plugin, resolution.model, capabilities))
-    }
+    /** This device's own model, or null when it has none configured. */
+    private fun selectedEngine(settings: AppSettings, role: PairedModelRole): ChatEngine? =
+        chatEngine.takeIf {
+            com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.resolve(role.select(settings.roleModels), role.wire).localReady
+        }
 
     /** Whether the assistant's engine already holds this saved message; null when it cannot tell. */
     internal fun holds(settings: AppSettings, origin: DispatchOrigin): Boolean? =
         runCatching { selectedEngine(settings, PairedModelRole.ASSISTANT)?.holds(origin) }.getOrNull()
+
+    /** Lines answered elsewhere: the engine keeps them as history and does not answer them. */
+    internal fun remember(settings: AppSettings, lines: List<SaidLine>): Boolean =
+        runCatching { selectedEngine(settings, PairedModelRole.ASSISTANT)?.remember(lines) == true }
+            .onFailure { Logs.add("Lines said elsewhere were not kept: " + it.javaClass.simpleName) }.getOrDefault(false)
+
+    /** A turn went to the main line elsewhere: whoever waits for a reply here is released at once. */
+    internal fun handedOff(id: String) {
+        observer?.onReplyStarted(id)
+        observer?.onReplyEnded(id, true)
+    }
 
     internal fun configurationError(settings: AppSettings, text: String, assistantOnly: Boolean = false): String? {
         if (selectedEngine(settings, PairedModelRole.ASSISTANT) != null) return null
@@ -188,7 +182,6 @@ class ChatController(
         attachmentManifest: Lazy<String>? = null,
         visibleUserText: String = userText,
         cardReadTools: List<ChatTool> = emptyList(),
-        consultPrompt: () -> String = { "" },
         prepare: (List<ToolSpec>, () -> Unit) -> PreparedChat,
         onAccepted: (ContextBudget.Snapshot?) -> Unit,
         onStarted: () -> Unit,
@@ -246,8 +239,7 @@ class ChatController(
                 onStarted()
                 observer?.onReplyStarted(requestId)
                 val available = capabilities(settings, requestId, userText, origin, reply.cancellation)
-                val directCardReads = if (available.cardsThroughWorkspace) emptyList() else cardReadTools
-                val registry = ToolRegistry(directCardReads + available.extensions + listOf(SubmitReplyTool()), diagnostic = diagnostic)
+                val registry = ToolRegistry(cardReadTools + available.extensions + listOf(SubmitReplyTool()), diagnostic = diagnostic)
                 val tools = registry.specs()
                 reply.cancellation.ensureActive()
                 Logs.add("chat request model=$model tools=${tools.size}")

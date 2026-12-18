@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.host
 
 import com.mindtravel.reduction.checks.desktopwindows.host.tools.verifyAssistantToolBinding
-import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotationAccess
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
@@ -93,11 +92,8 @@ internal fun verifyToolPlugins(temp: File) {
     check(plugins.permits("read_workspace"))
     val inFlight = openPlugins().nativeTools()
     check(inFlight.map { it.spec.name }.toSet() == phoneTools + expected.getValue("tailscale"))
-    val localAssistant = plugins.assistantTools(AssistantToolExposure.LOCAL)
-    val pairedAssistant = plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)
+    val localAssistant = plugins.assistantTools()
     check(localAssistant.registry.specs().map { it.name }.toSet().containsAll(phoneTools))
-    check(phoneTools.none(pairedAssistant::permitsInferenceTool))
-    check(pairedAssistant.registry.specs().none { it.name in phoneTools })
     val previousDeclarations = org.json.JSONArray(com.mindtravel.reduction.runtime.tool.registry.ToolRegistry(
         plugins.packages.tools() + plugins.nativeTools()).specs().map { it.toResponsesJson() })
     check(previousDeclarations.similar(org.json.JSONArray(localAssistant.registry.specs().map { it.toResponsesJson() })))

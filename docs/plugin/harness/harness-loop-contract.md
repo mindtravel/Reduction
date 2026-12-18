@@ -305,4 +305,4 @@ stateDiagram-v2
 
 每页最多 30 条，`total` 为该列表当前总数，`nextOffset` 表示还有下一页；页面读取的是调用时的账本。`directory` 的每行给出待办和待答数量。查询不增加文件、回答、任务写入权限，正式提示词保持原文。
 
-验收从真实工具注册表、手机 `catalog`/`extension-call` 和隔离 SQLite 账本读取回执，比较读取前后持久化记录，覆盖 WR01–WR06。运行 `:platform:windows:runAssistantWorkspaceReadContract` 后，用 `node dev/checks/platform/windows/assistant-workspace-read.mjs <回执.json>` 核对图与实测轨迹；反例必须能定位到对应 WR 边。
+验收从真实工具注册表和隔离 SQLite 账本读取回执（手机的 `catalog`/`extension-call` 已删除），比较读取前后持久化记录，覆盖 WR01–WR06。运行 `:platform:windows:runAssistantWorkspaceReadContract` 后，用 `node dev/checks/platform/windows/assistant-workspace-read.mjs <回执.json>` 核对图与实测轨迹；反例必须能定位到对应 WR 边。

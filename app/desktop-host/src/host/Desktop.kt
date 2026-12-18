@@ -23,8 +23,6 @@ import com.mindtravel.reduction.app.desktophost.capture.desktopRealtimeVoice
 import com.mindtravel.reduction.app.desktophost.capture.DoubaoStreamingCapture
 import com.mindtravel.reduction.plugin.standard.voice.DoubaoSpeech
 import com.mindtravel.reduction.plugin.standard.voice.model.DoubaoRealtime
-import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
-import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.app.desktophost.http.DesktopBridge
 import com.mindtravel.reduction.app.desktophost.http.DesktopHttpResources
 import com.mindtravel.reduction.app.desktophost.http.DesktopHttpRoutes
@@ -419,7 +417,7 @@ class Desktop(
     private val realtimeVoice by lazy {
         audio?.takeIf { DesktopRuntime.platform.audio.supportsRealtimeVoice }?.let { device ->
             desktopRealtimeVoice({ frames -> toolPlugins.localTurn(); device.openCapture(microphones?.captureInput(),frames) },
-                { conversation }, { assistantToolBinding(AssistantToolExposure.LOCAL) }, diagnosticLog,
+                { conversation }, { toolPlugins.assistantTools() }, diagnosticLog,
                 ::releaseFailedVoiceCapture, integrationConfig) { message ->
                 page.onError("voice-realtime",message)
             }
@@ -553,21 +551,14 @@ class Desktop(
     }
 
     private val relayTunnel: RelayTunnel? by lazy { openRelayTunnel() }
-    private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding =
-        toolPlugins.assistantTools(exposure)
-
     private fun currentPhoneSource() = phoneAssistant.activeSource()
 
     private val phoneAssistant: PhoneAssistantEndpoint = PhoneAssistantEndpoint(configDir, settings::load,
         { workspaces.scope(it) }, libraryIdentity = { sync.desktopControlIdentity() },
         sourceLibraryId = { personalStore.libraryId.value },
-        pendingNotifications = { workspaces.pending(it) },
         taskRoles = { workspacesOwner.currentOrNull()?.agentConfiguration()?.optJSONObject("roles") },
-        acknowledgeNotification = { source, id, receipt -> workspaces.acknowledge(source, id, receipt) },
-        apiGateway = routingGateway,
-        assistantTools = { AssistantToolBinding(emptyList(), emptyList()) }, taskView = ::phoneTask,
+        taskView = ::phoneTask,
         harnessActivation = { workspaces; workspacesOwner.activation() },
-        cardsThroughWorkspace = { true },
         workspaceAccess = { assistantAccess(it) { project -> workspaces.scope(project) } },
         taskControl = { action, args, authority ->
             if (action == "panel") workspaces.panel(WorkspacePanelRequest.parse(args), authority)
@@ -576,21 +567,9 @@ class Desktop(
             else if (action == "answer")
                 workspaces.answer(args, requireNotNull(currentPhoneSource()), authority)
             else authority.withCurrent { phoneTask(action, args) }
-        },
-        createWorkspaceTools = { _, access, turn ->
-            workspaces.bindAssistant(turn.origin, turn.turn, access, turn.source, turn.notify, turn.authorization)
         })
     private fun phoneTask(action: String, args: JSONObject): Any = when (action) {
-        "chief-question-scope" -> workspaces.scope(args.getString("project"))
         "chief-briefing" -> workspaces.read(args.getString("project"), args.optString("question"))
-        "register-question" -> {
-            val harness = workspaces
-            val turn = args.getString("turn")
-            val project = args.getString("project")
-            require(project.isEmpty() || harness.scope(project) == args.getString("scope")) { "工作区绑定已变化" }
-            harness.ask(project, turn, args.getString("question"), emptyList(), args.optString("subjectContext"))
-            JSONObject().put("protocol", "workspace-question").put("received", turn)
-        }
         else -> workspaceTask(action, args, pairedPhone = true) ?: error("手机未获准执行此工作区操作")
     }
     private fun workspaceTask(action: String, args: JSONObject, pairedPhone: Boolean): Any? {
@@ -657,7 +636,6 @@ class Desktop(
                     else { page.onOpenSettings(target); true }
                 })
         },
-        cardsThroughWorkspace = true,
         journal = personalLog,
         diagnosticUiSubscribed = page::hasSubscribers,
         diagnosticNotificationSource = { "desktop" },

@@ -18,6 +18,7 @@ import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
+import com.mindtravel.reduction.runtime.chat.SaidLine
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONArray
@@ -114,6 +115,21 @@ internal class BetaConversationEngine(
             runtime.sessions.holds(runtime.masterId, deliveryRequestId(origin, ""))
                 .toCompletableFuture().get(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         } catch (_: Throwable) { null }
+    }
+
+    /**
+     * The phone answered these while it could not reach this computer. They go into the master's
+     * history only: once each, in order, and nothing is asked of the model.
+     */
+    override fun remember(lines: List<SaidLine>): Boolean {
+        val runtime = try { open() } catch (_: Throwable) { return false }
+        val inbox = runtime.workspace?.inbox ?: runtime.inbox ?: return false
+        if (runtime.problem != null || !runtime.sessions.exists(runtime.masterId)) return false
+        return lines.all { line ->
+            val message = SessionMessage("branch:" + line.id, JSONObject().put("role", line.role.wire).put("content", line.text),
+                JSONObject().put("kind", "phone-branch").put("at", line.at))
+            runCatching { inbox.appendOnce(runtime.masterId, "branch:" + line.id, message); true }.getOrDefault(false)
+        }
     }
 
     private fun deliveryRequestId(origin: DispatchOrigin?, fallback: String): String =

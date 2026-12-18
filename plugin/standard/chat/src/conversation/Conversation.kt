@@ -30,6 +30,7 @@ import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.chat.SaidLine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -53,10 +54,24 @@ class Conversation(
     private val place: String = "安卓手机",
     /** The author's private log. It never leaves this device and is not read by the assistant. */
     private val journal: PersonalLog? = null,
-    private val summarizeDelivery: ((String, String, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?) -> String)? = null,
     private val diagnosticUiSubscribed: () -> Boolean = { true },
-    private val diagnosticNotificationSource: () -> String? = { null }
+    private val diagnosticNotificationSource: () -> String? = { null },
+    /** The phone: where the main line runs. While it is reachable a message is saved for it, not answered here. */
+    private val mainLine: MainLine? = null,
+    /** The computer: questions arriving by sync from the phone are answered here, through [submit]'s own path. */
+    private val answersArrivals: Boolean = false,
 ) {
+    /** Where the one main line runs when it is not on this device. */
+    interface MainLine {
+        /** The main line can be reached now. */
+        fun reachable(): Boolean
+        /** A message was saved for the main line: send it soon. */
+        fun handedOff()
+    }
+
+    /** A reply that reached this device by sync. */
+    data class ArrivedReply(val id: String, val text: String, val at: Long)
+
     private val lines = ArrayList<ContextLine>()
     private var livePointerContext: PointerContext? = null
     private val budget = ContextBudget()
@@ -70,6 +85,11 @@ class Conversation(
     private val summaryFor = HashMap<String, String>()
     private val diagnostics = ConversationDiagnostics(history, diagnosticNotificationSource)
     private val diagnosticPages = mutableMapOf<String, Boolean>()
+    private val leftWork = HashSet<String>()
+
+    /** Told of replies written on another device, as they arrive by sync. */
+    @Volatile
+    var onRepliesArrived: (List<ArrivedReply>) -> Unit = {}
 
     /** Told whenever something was said here, by the user or the assistant, or the conversation was cleared. */
     @Volatile
@@ -185,7 +205,8 @@ class Conversation(
             emitter.onError(id, "设置读取失败，请恢复访问后重试")
             return false
         }
-        val configurationError = chat.configurationError(settings, text, assistantOnly = skill != null)
+        val handOff = skill == null && mainLine?.reachable() == true
+        val configurationError = if (handOff) null else chat.configurationError(settings, text, assistantOnly = skill != null)
         if (configurationError != null) {
             diagnostics.rejected(lineId, "missing_model_configuration")
             journal?.action("chat.rejected", "missing_key", id)
@@ -231,6 +252,11 @@ class Conversation(
         }
         journal?.begin(id)
         journal?.message(id, "user", lineId, shown.trim().ifEmpty { text })
+        if (handOff) {
+            runCatching { mainLine?.handedOff() }
+            chat.handedOff(id)
+            return true
+        }
         if (configurationError != null) {
             emitter.onHistoryChanged()
             emitter.onError(id, "你的答复已保存。$configurationError，然后在对话中重试。")
@@ -370,8 +396,7 @@ class Conversation(
             visibleUserText=shown,
             authorized = authorized,
             assistantOnly = skill != null,
-            cardReadTools = cardReads,
-            consultPrompt = { prompts.resource("workflow/consult").body },
+            cardReadTools = if (mainLine == null) cardReads else cardReads + LeaveForMainLine { synchronized(this) { leftWork += id } },
             prepare = { tools, checkActive ->
                 val (reference, context) = synchronized(this) {
                     val index = lines.indexOfFirst { it.id == input.id }
@@ -421,6 +446,7 @@ class Conversation(
                     activeOrigins.remove(input.id)
                     speechFor.remove(id)
                     summaryFor.remove(id)
+                    leftWork.remove(id)
                 }
                 if (skill != null && !skillReplyReported) skill.onReplyStored(null)
                 runCatching { onWorkspaceDeliveryReady() }
@@ -669,134 +695,8 @@ class Conversation(
     @Synchronized fun standingReplyLineId(deliveryId: String): String =
         existingDeliveryLineId(deliveryId) ?: WORKSPACE_RESULT_PREFIX + deliveryId
 
-    @Synchronized fun displayedWorkspaceResult(deliveryId: String): String? =
-        lines.find { WorkspaceDeliveryNaming.matches(deliveryId, it.id) && it.role == Role.ASSISTANT }?.content
-
-    private fun hasDeliveryReceipt(deliveryId: String) =
-        workspaceDeliveryReceipts.any { WorkspaceDeliveryNaming.matches(deliveryId, it) }
-
     private fun existingDeliveryLineId(deliveryId: String): String? =
         workspaceDeliveryReceipts.firstOrNull { WorkspaceDeliveryNaming.matches(deliveryId, it) }
-
-    internal fun deliverWorkspaceReply(event: JSONObject): Boolean {
-        val id = event.getString("id")
-        val originId = event.getString("originMessageId")
-        val at = event.getLong("originAt")
-        val raw = event.getString("summary")
-        val question = event.optString("question")
-        val mirrored = event.optBoolean("mirrored")
-        val targetSource = event.optString("targetSource").takeIf(String::isNotBlank)
-        val recipientSource = event.optString("recipientSource").takeIf(String::isNotBlank)
-        val deliveryLibrary = if (event.optString("protocol") == ConversationDeliveryProtocol.PROTOCOL)
-            event.getString("libraryId").also { require(it.isNotBlank()) } else null
-        val diagnostic = diagnostics.context(originId)?.child("notification",
-            JSONObject().put("originAt", at).put("deliveryId", id)
-                .putOpt("targetSource", targetSource).putOpt("recipientSource", recipientSource).putOpt("source", recipientSource)
-                .put("ticket", event.optString("ticket")).put("revision", event.optString("revision")))
-        diagnostic?.event("notification.received", event)
-        val links = event.optJSONArray("cardLinks")?.let { CardLinks.linksFromJson(it) }.orEmpty()
-        val undos = event.optJSONArray("cardUndos")?.let { CardLinks.undosFromJson(it) }.orEmpty()
-        if (mirrored && event.has("displayed")) {
-            return acceptWorkspaceDelivery(id, originId, at, event.getString("displayed"), announce = false, targetSource = targetSource, recipientSource = recipientSource,
-                expectedLibraryId = deliveryLibrary, cards = links, undos = undos)
-        }
-        val request = synchronized(this) {
-            if (!ensureHistory()) return false
-            if (at <= clearedAt || hasDeliveryReceipt(id))
-                return acceptWorkspaceDelivery(id, originId, at, raw, question, targetSource = targetSource, recipientSource = recipientSource,
-                    expectedLibraryId = deliveryLibrary, cards = links, undos = undos)
-            if (activeOrigins.isNotEmpty()) return false
-            lines.find { it.id == originId && it.at == at }?.let { it.shown ?: it.content }.orEmpty()
-        }
-        event.optJSONObject("fullReport")?.let { attachment ->
-            require(deliveryLibrary != null && !mirrored && event.getString("kind") == "reply" &&
-                targetSource == "desktop" && recipientSource == "desktop" && question.isBlank())
-            val reference = com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef.fromJson(attachment.getJSONObject("reference"))
-            val parts = reference.resource.split('/')
-            require(reference.harnessId == "superagent" && reference.workspace.id == event.getString("workspaceId") &&
-                reference.workspace.bindingId == event.getString("workspaceBinding") && parts.size == 4 &&
-                parts[0] == "ticket" && parts[1] == event.getString("ticket") && parts[2] == "report" && parts[3].isNotBlank())
-            val text = attachment.getString("text")
-            require(com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(text) == attachment.getString("sha256"))
-            return acceptWorkspaceDelivery(id, originId, at, text, targetSource = targetSource, recipientSource = recipientSource,
-                expectedLibraryId = deliveryLibrary, reportCaption = attachment.getString("caption"), cards = links, undos = undos)
-        }
-        val reply = raw.trim()
-        val prepared = if(deliveryLibrary!=null && event.optString("kind")=="reply")
-            event.optString("assistantSummary").takeIf(String::isNotBlank) else null
-        val summary = prepared ?: if (mirrored || reply.isEmpty() || event.optString("kind") != "delivery") reply else try {
-            summarizeDelivery?.invoke(request, reply, diagnostic) ?: reply
-        } catch (ex: java.util.concurrent.CancellationException) {
-            throw ex
-        } catch (ex: Exception) {
-            Logs.add("助手总结暂不可用，已使用工作区摘要")
-            reply
-        }
-        val report = event.optString("reportHref").takeIf { href ->
-            WorkspaceDeliveryNaming.isReportHref(href) && href.none { it.isWhitespace() || it == '(' || it == ')' }
-        }?.let { "[查看完整结果]($it)" }.orEmpty()
-        return acceptWorkspaceDelivery(id, originId, at,
-            (sequenceOf(summary) + sequenceOf(report)).filter(String::isNotBlank).joinToString("\n\n"), question, announce = !mirrored,
-            targetSource = targetSource, recipientSource = recipientSource, expectedLibraryId = deliveryLibrary, cards = links, undos = undos)
-    }
-
-    /** Persists one assistant reply to an existing question before the host acknowledges delivery. */
-    @Synchronized
-    fun acceptWorkspaceDelivery(deliveryId: String, originMessageId: String, originAt: Long, summary: String,
-                            question: String = "", announce: Boolean = true, targetSource: String? = null, recipientSource: String? = null,
-                            expectedLibraryId: String? = null, reportCaption: String? = null,
-                            cards: List<CardLinks.Link> = emptyList(), undos: List<CardLinks.Undo> = emptyList()): Boolean {
-        if (!ensureHistory()) return false
-        val identity = JSONObject().put("deliveryId",deliveryId).put("originAt",originAt)
-            .putOpt("targetSource",targetSource).putOpt("recipientSource",recipientSource).putOpt("source",recipientSource)
-        if (originAt <= clearedAt) {
-            val context = diagnostics.context(originMessageId)?.child("notification.clear", identity)
-            return history.recordClearedNotification(deliveryId,originMessageId,originAt,targetSource,recipientSource,expectedLibraryId) { cutoff ->
-                listOfNotNull(context?.prepare("notification.closed", JSONObject().put("reason","cleared")
-                    .put("originAt",originAt).put("clearedAt",cutoff).put("deliveryId",deliveryId), "ok"))
-            }
-        }
-        if (activeOrigins.isNotEmpty()) return false
-        val lineId = existingDeliveryLineId(deliveryId) ?: WORKSPACE_RESULT_PREFIX + deliveryId
-        val delivery = HistoryRepository.DeliveryIdentity(deliveryId, originMessageId, originAt, targetSource, recipientSource, expectedLibraryId)
-        if (lineId in workspaceDeliveryReceipts) {
-            if (historyWriter?.save(historySnapshot(lines).copy(delivery = delivery), false) != SaveResult.SAVED) return false
-            runCatching { emitter.onHistoryChanged() }
-            return true
-        }
-        val origin = lines.indexOfFirst { it.id == originMessageId && it.at == originAt && it.role == Role.USER }
-        // Card links are saved facts on the record and rendered below the reply, never appended to its words.
-        val spoken = reportCaption?.takeIf(String::isNotBlank)
-        val rawContent = if (reportCaption != null) summary else listOf(summary, question)
-            .filter(String::isNotBlank).distinct().joinToString("\n\n")
-        val allowed = cards.mapTo(HashSet()) { it.href }::contains
-        val content = CardLinkMarkdown.retainTargets(rawContent, allowed)
-        if (content.isBlank()) return false
-        // Normal history retention does not cancel ongoing work. Append if the question aged out.
-        var next = if (origin >= maxOf(0, lines.size + 1 - KEPT_LINES)) origin + 1 else lines.size
-        while (next < lines.size && lines[next].role == Role.ASSISTANT) next++
-        val previousAt = lines.getOrNull(next - 1)?.at ?: originAt
-        val at = lines.getOrNull(next)?.let { maxOf(previousAt, it.at - 1) } ?: maxOf(previousAt, System.currentTimeMillis())
-        val uniqueUndos = CardLinks.distinctUndos(undos)
-        val updated = lines.toMutableList().apply { add(next, ContextLine(lineId, Role.ASSISTANT, content, at, speech = spoken, spoken = spoken, cards = cards, undos = uniqueUndos)) }
-        val deliveryEvents = diagnostics.prepared(originMessageId, "conversation.delivery.persisted",
-            JSONObject().put("messageId", lineId).put("content", content).put("at", at),
-            identity)
-        if (historyWriter?.save(historySnapshot(updated, receipts = workspaceDeliveryReceipts + lineId).copy(delivery = delivery), false, deliveryEvents) != SaveResult.SAVED) {
-            diagnostics.context(originMessageId)?.child("notification.delivery",identity)?.event(
-                "conversation.delivery.failed",JSONObject().put("deliveryId",deliveryId).put("content",content).put("reason","history_save"),"failed")
-            return false
-        }
-        workspaceDeliveryReceipts += lineId
-        lines.add(next, updated[next])
-        runCatching { emitter.onHistoryChanged() }
-        if (announce) {
-            preview(updated[next])
-            runCatching { onWorkspaceDelivery(lineId, reportCaption ?: content) }
-        }
-        runCatching { onChange() }
-        return true
-    }
 
     /**
      * Persists one assistant message the master produced without a chat turn waiting for it,
@@ -884,6 +784,7 @@ class Conversation(
     }
 
     @Synchronized fun reloadPersonalMessages() {
+        val known = lines.mapTo(HashSet()) { it.id }
         val inFlightImages = lines.filter { it.images.isNotEmpty() }.associate { it.id to it.images }
         historyWriter = history.load { saved ->
             lines.clear()
@@ -893,6 +794,35 @@ class Conversation(
         }
         if (activeOrigins.any { origin -> lines.none { it.id == origin } }) resetContext()
         emitter.onHistoryChanged()
+        arrived(known)
+    }
+
+    /** A message handed to the main line still waits for its answer: the phone looks for it more often. */
+    @Synchronized
+    fun awaitingMainLine(now: Long = System.currentTimeMillis()): Boolean {
+        val last = lines.lastOrNull() ?: return false
+        return mainLine != null && last.role == Role.USER && !last.failed && !last.merged && now - last.at <= AWAIT_REPLY_MS
+    }
+
+    /** Lines that reached this device by sync: replies are reported once; the main line answers questions. */
+    private fun arrived(known: Set<String>) {
+        val replies = lines.filter { it.role == Role.ASSISTANT && it.id !in known }
+            .map { ArrivedReply(it.id, it.spoken?.takeIf(String::isNotBlank) ?: it.speech?.takeIf(String::isNotBlank) ?: it.content, it.at) }
+        if (replies.isNotEmpty()) runCatching { onRepliesArrived(replies) }
+        if (!answersArrivals) return
+        val settings = runCatching { settingsRepository.load() }.getOrNull() ?: return
+        val plan = SyncedTurns.plan(known, lines.map {
+            SyncedTurns.Line(it.id, it.role == Role.USER, it.at, it.merged || it.failed || it.id in activeOrigins)
+        }, System.currentTimeMillis(), RECOVERY_WINDOW_MS)
+        if (plan.remember.isNotEmpty())
+            chat.remember(settings, lines.filter { it.id in plan.remember }.map { SaidLine(it.id, it.role, it.content, it.at) })
+        for (messageId in plan.answer) {
+            val index = lines.indexOfFirst { it.id == messageId }
+            val line = lines.getOrNull(index) ?: continue
+            val started = chat.configurationError(settings, line.content) == null &&
+                reply(UUID.randomUUID().toString(), settings, lines.take(index + 1), (line.shown ?: line.content).trim().ifEmpty { line.content })
+            if (!started) markFailed(messageId)
+        }
     }
 
     @Synchronized
@@ -900,11 +830,18 @@ class Conversation(
                          spoken: String, skillTurn: Boolean = false, cards: List<CardLinks.Link> = emptyList(),
                          undos: List<CardLinks.Undo> = emptyList()): Boolean {
         if (turn != generation || reply.isBlank() || summary.isBlank()) return false
-        val lineId = if (skillTurn) "skill-reply-" + session else UUID.randomUUID().toString()
+        val lineId = when {
+            skillTurn -> "skill-reply-" + session
+            mainLine == null -> UUID.randomUUID().toString()
+            session in leftWork -> SyncedTurns.BRANCH_TODO + UUID.randomUUID()
+            else -> SyncedTurns.BRANCH + UUID.randomUUID()
+        }
         val index = lines.indexOfFirst { it.id == inputId }
         if (index < 0) return false
-        val next = index + 1
-        val at = minOf(maxOf(System.currentTimeMillis(), (lines.getOrNull(index)?.at ?: 0L) + 1), lines.getOrNull(next)?.at ?: Long.MAX_VALUE)
+        // The main line answering work a branch left behind writes after that branch's reply.
+        var next = index + 1
+        while (lines.getOrNull(next)?.let { it.role == Role.ASSISTANT && SyncedTurns.branchReply(it.id) } == true) next++
+        val at = minOf(maxOf(System.currentTimeMillis(), (lines.getOrNull(next - 1)?.at ?: 0L) + 1), lines.getOrNull(next)?.at ?: Long.MAX_VALUE)
         lines.add(next, ContextLine(lineId, Role.ASSISTANT, reply, at, speech = summary, spoken = spoken, cards = cards, undos = CardLinks.distinctUndos(undos)))
         val replyEvents = diagnostics.prepared(inputId, "conversation.reply.persisted",
             JSONObject().put("messageId", lineId).put("content", reply).put("at", at))
@@ -985,6 +922,8 @@ class Conversation(
     private companion object {
         /** A message saved this recently is still worth answering after a restart. */
         const val RECOVERY_WINDOW_MS = 6 * 60 * 60 * 1000L
+        /** How long the phone keeps looking for the computer's answer to a handed-off message. */
+        const val AWAIT_REPLY_MS = 3 * 60 * 1000L
         const val RESTART_UNHANDLED = "上面这条消息在重启时没有处理，请重新发送。"
         val PAGE_ID = Regex("[A-Za-z0-9._-]{1,160}")
         val EVENT_ID = Regex("[A-Za-z0-9._-]{1,120}")

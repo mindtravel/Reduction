@@ -53,10 +53,8 @@ import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAcces
 import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
-import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
@@ -766,11 +764,6 @@ internal class DesktopSuperAgent(
         return result
     }
     override fun deliverQueuedAnswers() = Unit
-    override fun pending(source: String) = JSONArray()
-    override fun acknowledge(source: String, id: String, receipt: JSONObject?) = false
-    override fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
-                               target: String, notify: Boolean, authority: WorkspaceAuthorization?) =
-        AssistantToolsBinding(emptyList()) { it }
 
     override fun refreshModelCatalog(): java.util.concurrent.CompletableFuture<Unit> {
         val context = contexts.values.firstOrNull { it.ready && it.binding.project == beta.id }

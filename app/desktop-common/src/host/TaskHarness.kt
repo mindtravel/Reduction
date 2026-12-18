@@ -1,12 +1,9 @@
 package com.mindtravel.reduction.app.desktopcommon.host
 
-import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
-import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
@@ -29,17 +26,12 @@ interface TaskHarness : AutoCloseable {
     fun answer(args: JSONObject, origin: String, authority: WorkspaceAuthorization? = null): JSONObject
     fun deliverQueuedAnswers()
 
-    fun pending(source: String): JSONArray
-    fun acknowledge(source: String, id: String, receipt: JSONObject?): Boolean
     fun refresh()
     fun wake()
 
     /** The four counts on a folder row; the same object each [workspaces] row carries as `taskCounts`. */
     fun taskCounts(project: String): JSONObject
 
-    /** Host capabilities used by conversation tools in addition to the paired task protocol. */
-    fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess, target: String,
-                      notify: Boolean = true, authority: WorkspaceAuthorization? = null): AssistantToolsBinding
     fun updatePermissions(current: AppSettings, proposed: AppSettings, save: () -> Unit) = save()
 
     /** The engine that answers chat for this instance, or null to keep the host's normal engine. */

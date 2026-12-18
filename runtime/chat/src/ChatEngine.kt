@@ -3,7 +3,11 @@ package com.mindtravel.reduction.runtime.chat
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
+
+/** A line already said and answered somewhere else: the phone, while it could not reach this host. */
+data class SaidLine(val id: String, val role: Role, val text: String, val at: Long)
 
 interface ChatEngine {
     /**
@@ -20,6 +24,12 @@ interface ChatEngine {
 
     /** True when the host already stored this saved message and answers it on its own; null when unknown. */
     fun holds(origin: DispatchOrigin): Boolean? = null
+
+    /**
+     * Keeps [lines] in this engine's history, in order and once each, without answering them.
+     * False when the engine has no history of its own or could not keep them.
+     */
+    fun remember(lines: List<SaidLine>): Boolean = false
 
     fun run(
         request: ChatRequest,

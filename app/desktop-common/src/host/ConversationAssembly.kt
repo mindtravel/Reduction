@@ -18,6 +18,7 @@ import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.chat.SaidLine
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
@@ -30,7 +31,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.mindtravel.reduction.logging.diagnostics.Logs
-import org.json.JSONObject
 import java.io.File
 
 /**
@@ -54,12 +54,9 @@ class ConversationAssembly(
     private val scope: CoroutineScope,
     today: () -> String,
     private val services: (conversation: () -> Conversation, history: () -> HistoryRepository) -> DesktopHarnessServices,
-    private val cardsThroughWorkspace: Boolean = false,
     private val extensions: () -> List<ChatTool> = { emptyList() },
-    consultation: ((AppSettings, String, String) -> JSONObject)? = null,
     place: String = "电脑",
     journal: PersonalLog? = null,
-    summarizeDelivery: ((String, String, DiagnosticSpan?) -> String)? = null,
     diagnosticUiSubscribed: () -> Boolean = { true },
     diagnosticNotificationSource: () -> String? = { null },
 ) {
@@ -97,7 +94,7 @@ class ConversationAssembly(
     private fun capabilities(): (AppSettings, String, String, DispatchOrigin, CancelSignal) -> AssistantTurnCapabilities =
         { snapshot, _, _, _, signal ->
             signal.ensureActive()
-            AssistantTurnCapabilities(extensions = extensions(), cardsThroughWorkspace = cardsThroughWorkspace)
+            AssistantTurnCapabilities(extensions = extensions())
         }
 
     /** Routes each turn to the engine of the harness open at that moment; falls back to the host session. */
@@ -109,12 +106,11 @@ class ConversationAssembly(
                                 images: List<ChatImage>, onNotJoined: (String?) -> Unit, onJoined: () -> Unit): Boolean =
                 current?.conversation()?.queued(previous, origin, text, images, onNotJoined, onJoined) == true
             override fun holds(origin: DispatchOrigin): Boolean? = current?.conversation()?.holds(origin)
+            override fun remember(lines: List<SaidLine>): Boolean = current?.conversation()?.remember(lines) == true
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) =
                 (current?.conversation() ?: fallbackChat).run(request, tools, callbacks)
         },
         capabilities = capabilities(),
-        consultation = consultation,
-        nativeWorkspaces = true,
         speech = speech,
         say = say,
         emitter = emitter,
@@ -131,9 +127,9 @@ class ConversationAssembly(
         today = today,
         place = place,
         journal = journal,
-        summarizeDelivery = summarizeDelivery,
         diagnosticUiSubscribed = diagnosticUiSubscribed,
         diagnosticNotificationSource = diagnosticNotificationSource,
+        answersArrivals = true,
     )
 
     /** The conversation in front of [chat]; opened by [open] through [services]. */

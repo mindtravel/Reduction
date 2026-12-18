@@ -366,7 +366,7 @@ stateDiagram-v2
 
 ## 手机
 
-电脑在线时，手机是同一个会话的另一个入口：把你的话送到电脑上的 Super-agent，把回答显示和朗读出来。主线和旁支都只在电脑上跑，手机不同时回答。
+电脑在线时，手机是同一个会话的另一个入口：把你的话存进个人库同步给电脑，电脑上的 Super-agent 回答后再同步回来显示和朗读。主线和旁支都只在电脑上跑，手机不同时回答。见下文[手机接入：一个对话](#手机接入一个对话已实现)。
 
 电脑连不上时，手机自己成为一条**大旁支**：拿最后一次同步到的对话和卡片当上文，用同一个模型回答你。
 
@@ -397,7 +397,9 @@ stateDiagram-v2
 | OB04 | 主会话历史按时间出现离线问答各一次；没有新的主线模型请求 |
 | OB05 | 并入后有一次新的主线模型请求，并发生了离线时交代的动作 |
 
-### 手机接入现状与重新设计
+### 手机接入：一个对话（已实现）
+
+> 已实现（s127）。下面先保留当时的问题和设计，最后一段写实现落在哪里。
 
 **现在是什么样。** 你在手机上说一句要动手的事，电脑上的 Super-agent 不会接到它；电脑上做完的结果只写进桌面对话，手机靠个人库同步看到这条消息，不会单独念一遍。删掉旧的两层链路时，这两项能力一起没了。
 
@@ -463,7 +465,15 @@ stateDiagram-v2
 
 电脑连不上时仍按上一节的大旁支（OB01–OB05）处理；连上后并回主线走 PE02 起的同一条路。
 
-实现前要核实的事：电脑现在收到同步来的手机消息时只刷新显示，是否有可靠的“新到用户消息”信号可以接 PE03；手机当前的话轮是否总是先存库再回答。实现时删除手机端的工作区工具调用（`PhoneWorkspaceControl` 里的 `send_request` 一支）和电脑端对应的目录分支，不保留两套。
+**实现。**
+
+- 新到信号：电脑每次同步落库后都会重读对话（`Conversation.reloadPersonalMessages`）。重读前已有的消息编号就是“已在这里”，重读后多出来的就是“刚从手机同步来”。`SyncedTurns.plan` 只看编号和顺序决定怎么办：末尾没回答、没并入、没失败、6 小时内的用户消息按 PE03 交给主线（走和桌面输入同一个 `reply` 入口）；已经在这里的不再提交（PE04）。升级后第一次同步带来的旧消息超出时间窗，不回放。
+- 手机先存库再决定：`Conversation.submit` 总是先保存。电脑在线（`pc.isConnected()`）时不再回答，只通知同步，并立即放开等回答的语音话轮（不念失败提示）；同步改为每 2.5 秒看一次，直到回答到来或 3 分钟。
+- 只念一次：手机重读后把新到的助手消息交给 `HeardOnce`（本机文件 `heard-replies.json`，只存编号和建档时间）。没念过就走原有的 `autoReadIfIdle` 念一次；建档前的旧消息一律不念。电脑不参与。
+- 大旁支：电脑连不上时手机用本机模型回答，回答编号以 `branch-` 开头；模型调用 `leave_for_computer` 时以 `branch-todo-` 开头。电脑收到后把这段问答写进主会话历史（`ChatEngine.remember`，会话收件箱的“只入历史”，每条一次，OB04）；`branch-todo-` 前面那句问话再按 PE03 交给主线（OB05）。不改消息格式，旧消息、旧对话照常读。
+- 删除：手机向电脑取工具目录和调用工作区工具（`catalog`/`extension-call`/`call`）、借电脑模型的流（`api-start/read/close`、`PhoneDotStreams`、`PhoneModelRequestClaims`、`PairedApiModel`）、补收桥（`notifications`/`ack-notification`、手机端 `acceptWorkspaceNotification`、`workspaceDeliveryReceipt`、`synchronizeWorkspaceOriginal`）、手机向电脑提问（`register-question`/`chief-question-scope`、`PhoneWorkspaceQuestions`）、`TaskHarness.pending/acknowledge/bindAssistant`、`cardsThroughWorkspace`、`AssistantToolExposure`。连接检查改用新的 `check` 操作，只带回任务角色供设置页显示。
+
+测试：`plugin/standard/chat/test/conversation/OneConversationTest.kt` 用两份真实个人库和真实加密同步走完 PE01–PE08、OB01–OB05；`SyncedTurnsTest.kt` 覆盖判定和只念一次的边界。
 
 ## 实现原则：引擎照搬，新东西都是胶水
 

@@ -1,6 +1,6 @@
 # SuperAgent 原对话交付
 
-> 现状（superagent-beta）：下文的手机补收桥 `SuperAgentConversationDelivery` 已随旧的两层链路删除，「传输状态证据」和「Core 回填证据」两节的 CD、CC 编号目前没有实现，也没有检查。结果现在只写进桌面对话；手机通过个人库同步看到它，不会单独播报。重新接回的设计见 [Super-agent beta：手机接入](../superagent-beta.md#手机接入现状与重新设计)。
+> 现状（superagent-beta）：下文的手机补收桥 `SuperAgentConversationDelivery` 已随旧的两层链路删除，「传输状态证据」和「Core 回填证据」两节的 CD、CC 编号目前没有实现，也没有检查。结果写进桌面对话，随个人库同步到手机，手机没念过的念一次；不再需要补收桥。见 [Super-agent beta：手机接入](../superagent-beta.md#手机接入一个对话已实现)。
 
 你在手机上交代一件事，然后把手机放下。工作区做完后要把结果发回对话：桌面端先存下这条回复，这次发送就算完成，工作区接着处理后面的请求。手机下次连上时再拿到自己那一份，并且只有它播报一次。
 

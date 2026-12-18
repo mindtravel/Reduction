@@ -25,11 +25,11 @@ MR01 核对提供方目录、基础地址、模型和凭据要求；私有兼容
 
 ## 唯一归属与证据
 
-模型模块的 ModelProfileResolver 拥有这些规则。平台只提供提供方目录预设和配对事实；网页通过 resolveModelProfile 查询草稿，返回值不含 API 密钥。RoleModelProfile、PairedApiModel、电脑提供方目录使用同一解析结果。页面的缓存或提示不能代替请求开始及每轮推理的授权检查。
+模型模块的 ModelProfileResolver 拥有这些规则。平台只提供提供方目录预设和配对事实；网页通过 resolveModelProfile 查询草稿，返回值不含 API 密钥。RoleModelProfile 和电脑提供方目录使用同一解析结果。页面的缓存或提示不能代替请求开始及每轮推理的授权检查。
 
 回归从解析器的实际返回和桥接请求观察 MR 边，覆盖正常配置、缺凭据、畸形 URL、未知插件、配对撤销、目录迟到和草稿变化。UI 不能在宿主不可达时自行复制就绪规则。
 
-发送入口每次用本机已记录的配对事实重新解析。缓存目录明确不匹配或本机配对已移除时，不创建远端引擎；目录未知时允许发送阶段核验。缓存不证明服务器仍授权，真实撤权由电脑端 withAuthorization/checkCurrent 逐轮检查。ConversationHistoryTest 同时读设置预览回执并真正提交对话，验证注入事实改变时两处结论一致；远端授权另外由 PairedApiModelContract 验证。
+手机不再借电脑的模型：电脑在线时对话交给电脑回答，只有离线时才用本机完整配置的模型（见 [Super-agent beta：手机接入](../../harness/superagent-beta.md#手机接入一个对话已实现)）。发送入口只在本机配置完整时创建本机引擎。
 
 
 ## 模块与资源归属

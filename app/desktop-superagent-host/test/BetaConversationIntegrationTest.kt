@@ -21,6 +21,7 @@ import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.chat.SaidLine
 import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.model.ChatGateway
@@ -88,6 +89,33 @@ class BetaConversationIntegrationTest {
     @Test fun oneTurnCallsSubmitReplyThroughTheRealMasterSession() = checkDelivery(Gateway())
 
     @Test fun plainAnswerIsCorrectedThroughTheSameChatPolicy() = checkDelivery(Gateway(1))
+
+    /** OB04: a branch answered on the phone joins the master history once, without a model turn. */
+    @Test fun phoneBranchJoinsTheMasterHistoryOnce() {
+        val data = folder.newFolder("data-branch")
+        val config = folder.newFolder("config-branch")
+        val user = folder.newFolder("user-branch")
+        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
+        val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi("https://fixture.invalid/v1", "main", "fixture-key")))
+        val settings = AppSettings(
+            agentDirectories = listOf(AgentDirectory(user.path, access = WorkspacePermission.WRITE, projectId = "demo")),
+            roleModels = RoleModels(profile, profile, profile))
+        val gateway = Gateway()
+        val owner = owner(data, config, user, settings, store, gateway)
+        try {
+            val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
+            val engine = BetaConversationEngine { BetaConversationRuntime(runtime.masterId, runtime.sessions,
+                runtime, owner.conversationProblem(runtime)) }
+            val lines = listOf(SaidLine("q-1", Role.USER, "卡片里写了什么", 1L), SaidLine("branch-a-1", Role.ASSISTANT, "写了三件事", 2L))
+            assertTrue(engine.remember(lines))
+            assertTrue(engine.remember(lines))
+            val history = runtime.inbox.messages(runtime.masterId, SessionBox.history).map { it.message() }
+            assertEquals(listOf("user" to "卡片里写了什么", "assistant" to "写了三件事"),
+                history.filter { it.optString("content") in setOf("卡片里写了什么", "写了三件事") }
+                    .map { it.optString("role") to it.optString("content") })
+            assertEquals("no model turn", 0, gateway.toolNames.size)
+        } finally { owner.close() }
+    }
 
     private fun checkDelivery(gateway: Gateway) {
         val data = folder.newFolder("data")

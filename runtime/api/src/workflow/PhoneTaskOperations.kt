@@ -54,8 +54,6 @@ object PhoneTaskOperations {
         Operation("record", Kind.READ, desktopRead = true, phoneSends = true),
         Operation("questions", Kind.READ, desktopRead = true, phoneSends = true),
         Operation("chief-briefing", Kind.READ, desktopRead = true, phoneSends = true),
-        Operation("chief-question-scope", Kind.READ, desktopFallbackRead = true, phoneInternal = true),
-        Operation("register-question", Kind.READ, desktopFallbackRead = true, phoneInternal = true),
         Operation("cancel", Kind.CONTROL, desktopControl = true, phoneSends = true),
         Operation("retry", Kind.CONTROL, desktopControl = true, phoneSends = true),
         Operation("resume", Kind.CONTROL, desktopControl = true, phoneSends = true),

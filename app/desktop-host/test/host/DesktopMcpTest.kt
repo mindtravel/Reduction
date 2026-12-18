@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 import com.mindtravel.reduction.runtime.api.model.ChatImage
@@ -25,7 +24,7 @@ class DesktopMcpTest {
                 McpReply("note", listOf(ChatImage("poster","image/png","iVBORw0KGgo=")))
             else McpReply("text only")
         }))
-        val registry=plugins.assistantTools(AssistantToolExposure.LOCAL).registry
+        val registry=plugins.assistantTools().registry
         fun read(q:String)=registry.executeTool(com.mindtravel.reduction.runtime.api.model.ToolCall(q,"xhs_search_feeds",
             JSONObject().put("keyword",q).toString()),"e-$q","r",null)
         val result=read("poster")
@@ -43,7 +42,7 @@ class DesktopMcpTest {
             com.mindtravel.reduction.plugin.tool.support.IntegrationConfig(root.newFile().also{it.writeText("{}")}),
             { com.mindtravel.reduction.runtime.config.AppSettings(webSearchEnabled=enabled) })
         val plugins=ToolPlugins(root.newFolder(),search=service)
-        fun tools()=plugins.assistantTools(AssistantToolExposure.LOCAL).tools
+        fun tools()=plugins.assistantTools().tools
         val retained=tools().single { it.spec.name=="web_search" }
         val grant=TicketGrant(groups=setOf(TicketGrant.SEARCH_READ,"plugin.read")).readOnly()
         val main=WorkspaceTools({ WorkspaceGrant() }, {}, { grant }, interactive=true)
@@ -53,7 +52,6 @@ class DesktopMcpTest {
         }
         main.registerHostedTool(other,"other",true,service::enabled)
         assertEquals(setOf("web_search"),main.enabled(listOf("web_search","other_read")).toSet())
-        assertFalse("web_search" in plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE).registry)
         enabled=false
         assertTrue(main.enabled(listOf("web_search")).isEmpty())
         assertFalse(tools().any { it.spec.name=="web_search" })
@@ -75,7 +73,7 @@ class DesktopMcpTest {
             if (args.getString("keyword") == "offline") throw ToolProblem("unavailable","未连接")
             McpReply("露营笔记")
         }))
-        fun voice() = plugins.assistantTools(AssistantToolExposure.LOCAL).registry
+        fun voice() = plugins.assistantTools().registry
         val group = "mcp.xhs.read"
         val input = JSONObject().put("keyword","露营").toString()
         val grant = TicketGrant(groups=plugins.mcpGroups()).readOnly()
@@ -85,7 +83,6 @@ class DesktopMcpTest {
         plugins.registerNativeTools(catalog)
         val retained = catalog.tools.single { it.spec.name == name }
         assertTrue(name in catalog.enabled(listOf(name)))
-        assertFalse(name in plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE).registry)
         val live = voice()
         assertTrue(name in live)
         trace += "V01=Offered"

@@ -223,7 +223,6 @@ class ComputerUseProductPathTest {
                     plugins, { Unit },
                 )
             },
-            cardsThroughWorkspace = true,
         )
         try {
             assembly.open()

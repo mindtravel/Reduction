@@ -261,25 +261,18 @@ tasks.withType<Test>().configureEach {
     val sshEvidence = layout.buildDirectory.file("reports/ssh-transport/$name/observed.json")
     val connectionEvidence = layout.buildDirectory.file("reports/computer-connection/$name/observed.json")
     val workspaceEvidence = layout.buildDirectory.dir("reports/phone-workspaces/$name")
-    val workspaceTraces = listOf("saved-ack","cleared-ack","receipt-unrecorded","receipt-busy","changed-ack-peer","paired-models")
+    val workspaceTraces = listOf("paired-models")
         .map { workspaceEvidence.get().file("traces/$it.json").asFile }
     systemProperty("reduction.phoneWorkspaceEvidence", workspaceEvidence.get().dir("traces").asFile.absolutePath)
-    val retryEvidence = providers.gradleProperty("phoneControlRetryEvidence").orNull?.let(::File)
-        ?: layout.buildDirectory.file("reports/phone-control-retry/$name/observed.json").get().asFile
     systemProperty("reduction.sshTransportEvidence", sshEvidence.get().asFile.absolutePath)
     systemProperty("reduction.pcConnectionEvidence", connectionEvidence.get().asFile.absolutePath)
     systemProperty("reduction.pcConnectionSourceRoot", rootProject.projectDir.absolutePath)
-    systemProperty("reduction.phoneControlRetryEvidence", retryEvidence.absolutePath)
-    systemProperty("reduction.phoneControlRetryDoubleEffect",
-        providers.gradleProperty("phoneControlRetryDoubleEffect").getOrElse("false"))
     inputs.files(rootProject.file("docs/platform/android/ssh-transport.md"),
         rootProject.file("dev/checks/platform/android/ssh-transport.mjs"),
         rootProject.file("dev/checks/support/model/documented-machine.mjs"),
         rootProject.file("dev/checks/support/model/model.mjs"))
     inputs.files(rootProject.file("docs/platform/android/computer-connection.md"),
         rootProject.file("dev/checks/platform/android/computer-connection-contract.mjs"))
-    inputs.files(rootProject.file("docs/platform/android/phone-control-retry.md"),
-        rootProject.file("dev/checks/integration/phone-control-retry.mjs"))
     inputs.files(rootProject.file("docs/platform/android/assistant-workspaces.md"),
         rootProject.file("dev/checks/platform/android/phone-workspaces.mjs"),
         rootProject.file("dev/checks/platform/android/phone-task-authority.mjs"))
@@ -290,7 +283,6 @@ tasks.withType<Test>().configureEach {
     outputs.files(updateReceipts)
     outputs.file(sshEvidence)
     outputs.file(connectionEvidence)
-    outputs.file(retryEvidence)
     outputs.files(workspaceTraces)
     doFirst {
         for (file in workspaceTraces) {
@@ -304,14 +296,10 @@ tasks.withType<Test>().configureEach {
         check(!pairedRelayReceipt.exists() || pairedRelayReceipt.isFile && pairedRelayReceipt.delete()) {
             "Cannot replace test receipt: $pairedRelayReceipt"
         }
-        systemProperty("reduction.phoneControlRetryClasspath", classpath.asPath)
         systemProperty("reduction.fullTestClasspath", classpath.asPath)
         for (receipt in listOf(sshEvidence, connectionEvidence)) {
             val file = receipt.get().asFile
             check(!file.exists() || file.isFile && file.delete()) { "Cannot replace test receipt: $file" }
-        }
-        check(!retryEvidence.exists() || retryEvidence.isFile && retryEvidence.delete()) {
-            "Cannot replace test receipt: $retryEvidence"
         }
     }
 }
@@ -339,11 +327,6 @@ tasks.register("verifyConnectionContracts") {
                 commandLine("node", rootProject.file("dev/checks/platform/android/$script"),
                     "--trace", layout.buildDirectory.file("reports/$directory/testReleaseUnitTest/observed.json").get().asFile)
             }
-        }
-        project.exec {
-            workingDir(rootProject.projectDir)
-            commandLine("node", rootProject.file("dev/checks/integration/phone-control-retry.mjs"),
-                "--trace", layout.buildDirectory.file("reports/phone-control-retry/testReleaseUnitTest/observed.json").get().asFile)
         }
         project.exec {
             workingDir(rootProject.projectDir)

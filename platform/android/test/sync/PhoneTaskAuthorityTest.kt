@@ -132,19 +132,12 @@ class PhoneTaskAuthorityTest {
             if(action=="tasks")assertEquals(0,f.mutations) else assertEquals(1,f.mutations)
         }
     }
-    @Test fun questionScopeMappingAndHostAnswerValidationStillRunThroughTheirOriginalPaths() = Fixture(temporary.newFolder()).use { f ->
-        val scope=f.direct("chief-question-scope",JSONObject().put("project","lab")).getString("value")
-        val question=JSONObject().put("project","lab").put("scope",f.binding).put("turn","turn").put("question","A real host question")
-        assertTrue(f.direct("register-question",question).has("error"));assertNull(f.personal.transaction {meta("registered")})
-        assertFalse(f.direct("register-question",question.put("scope",scope)).has("error"))
-        assertEquals(f.binding,JSONObject(f.personal.transaction {requireNotNull(meta("registered"))}).getString("scope"))
+    @Test fun hostAnswerValidationStillRunsThroughItsOriginalPath() = Fixture(temporary.newFolder()).use { f ->
         val answer=JSONObject().put("project","lab").put("version","question-version").put("note","invalid")
         assertNotNull(runCatching {f.control.readTasks("answer",answer)}.exceptionOrNull());assertNull(f.personal.transaction {meta("answer")})
         answer.put("note","host-validated")
         assertTrue((f.control.readTasks("answer",answer) as JSONObject).getBoolean("ok"))
         assertTrue(answer.similar(JSONObject(f.personal.transaction {requireNotNull(meta("answer"))})))
-        f.endpoint.revoke();f.endpoint.grant(f.peer)
-        assertTrue(f.direct("register-question",question).has("error"))
     }
 
     private class Core(root:File,val label:String):AutoCloseable {
@@ -217,7 +210,7 @@ class PhoneTaskAuthorityTest {
                     afterWork();result
                 },queue).get(5,TimeUnit.SECONDS)
             })
-        val control=PhoneWorkspaceControl(client,this,{profile},File(root,"questions"),{true},{},connectionGeneration={generation})
+        val control=PhoneWorkspaceControl(client,this,{profile},connectionGeneration={generation})
         init {endpoint.grant(peer)}
         fun args()=JSONObject().put("project","lab").put("id",selected.id).put("scope",binding)
         fun snapshot()=JSONObject().put("selected",selected.read()).put("replacement",replacement.read())

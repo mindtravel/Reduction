@@ -22,8 +22,7 @@ class PhoneTaskOperationsTest {
         assertEquals(
             "The desktop and phone operation lists drifted apart. Keep each side's current set " +
                 "until both sides change, then update this expectation and the report.",
-            setOf("workspaces", "list", "receipt", "report", "read-result",
-                "chief-question-scope", "register-question"),
+            setOf("workspaces", "list", "receipt", "report", "read-result"),
             PhoneTaskOperations.desktopAccepts - PhoneTaskOperations.phoneSends
         )
     }

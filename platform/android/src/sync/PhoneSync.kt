@@ -30,13 +30,14 @@ class PhoneSync internal constructor(
     private val settings: SettingsGateway,
     private val scope: CoroutineScope,
     private val onApplied: (PersonalExchange.Applied) -> Unit = {},
-    private val onControlReady: (PcProfile) -> Unit = {},
     private val reconnect: (PcProfile) -> Unit = {},
     private val profileRevision: () -> Long = { 0L },
     private val onLibraryStateChanged: () -> Unit = {},
     private val onLibraryProgressChanged: () -> Unit = {},
     private val endpoints: PhoneBackendSelection? = null,
-    private val computer: ComputerGateway? = null
+    private val computer: ComputerGateway? = null,
+    /** A message waits for the computer's answer: look again soon instead of at the usual interval. */
+    private val awaitingReply: () -> Boolean = { false },
 ) {
     private enum class LibraryState(val wire: String) {
         WAITING("waiting"), PAIRING_REQUIRED("pairing-required"), SYNCING("syncing"), SYNCED("synced"), RETRY("retry")
@@ -65,6 +66,10 @@ class PhoneSync internal constructor(
     }
 
     fun libraryState(): String = currentLibraryStatus().state.wire
+
+    /** The personal library is exchanging with a connected computer: the conversation goes there. */
+    fun reachable(): Boolean = currentLibraryStatus().state.let { it == LibraryState.SYNCED || it == LibraryState.SYNCING } &&
+        pcGateway.isConnectedTo(configuredProfile())
 
     fun libraryStatusJson(): String = currentLibraryStatus().let { status ->
         JSONObject().put("state", status.state.wire).apply {
@@ -114,6 +119,7 @@ class PhoneSync internal constructor(
                     when {
                         more -> SETTLE_MS
                         lost -> RECONNECT_MS
+                        runCatching(awaitingReply).getOrDefault(false) -> SETTLE_MS
                         else -> EVERY_MS
                     }
                 } catch (cancelled: CancellationException) {
@@ -142,11 +148,6 @@ class PhoneSync internal constructor(
         } catch (t: Exception) {
             Logs.add("Sync failed: ${t.message}")
             false
-        }
-        // Already-paired workspace controls can make progress even while a personal transfer needs retry.
-        if (configuredProfile()==profile && pcGateway.isConnectedTo(profile)) {
-            try { onControlReady(profile) } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Logs.add("工作区交付将在下次连接重试："+e.javaClass.simpleName) }
         }
         return more
     }

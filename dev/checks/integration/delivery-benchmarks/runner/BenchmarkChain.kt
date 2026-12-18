@@ -129,7 +129,6 @@ internal class BenchmarkChain(
                 integrationConfig, toolPlugins, {},
             )
         },
-        cardsThroughWorkspace = true,
     )
 
     lateinit var conversation: Conversation

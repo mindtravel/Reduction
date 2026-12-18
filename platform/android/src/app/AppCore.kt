@@ -13,20 +13,20 @@ import android.os.Looper
 import com.mindtravel.reduction.R
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.events.EventSink
-import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.platform.android.sync.PhoneSync
 import com.mindtravel.reduction.platform.android.sync.PhoneWorkspaceControl
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
+import com.mindtravel.reduction.plugin.standard.chat.conversation.HeardOnce
 import com.mindtravel.reduction.runtime.model.openModelSession
 import com.mindtravel.reduction.platform.android.mika.MikaPhoneSettings
 import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
@@ -349,21 +349,14 @@ class AppCore private constructor(private val context: Context) {
         }
     }
 
+    // The phone's own model answers only as the branch, while the computer cannot be reached.
     private val chatController:ChatController = ChatController(
-        nativeWorkspaces = true,
-        capabilities = { cfg,turn,text,origin,signal ->
-            val available = workspaceControl.assistantCapabilities(cfg.pcProfile(),turn,text,origin,signal) { packages.tools(packages.installed()) }
+        capabilities = { _,_,_,_,_ ->
             val local = mika.tools()
             val names = local.map { it.spec.name }.toSet()
-            available.copy(extensions = available.extensions.filterNot { it.spec.name in names } + local)
-        },
-        consultation = { cfg,workspace,question -> workspaceControl.workspaceBriefing(cfg.pcProfile(),workspace,question) },
-        onWorkspaceQuestion = { cfg,workspace,binding,turn,question,request ->
-            workspaceControl.rememberWorkspaceQuestion(cfg.pcProfile(),workspace,binding,turn,question,request)
+            AssistantTurnCapabilities(packages.tools(packages.installed()).filterNot { it.spec.name in names } + local)
         },
         settingsRepository = settingsRepository,
-        pairedApi = { cfg, model -> workspaceControl.apiGateway(cfg.pcProfile(),model)?.let { ChatSession(com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(it)) } },
-        pairedModelAvailability = { workspaceControl.modelAvailability() },
         chatEngine = chatEngine,
         speech = speech,
         say = ackCue::say,
@@ -378,8 +371,14 @@ class AppCore private constructor(private val context: Context) {
         chat = chatController,
         emitter = ui,
         today = { LocalDate.now().toString() },
-        journal = personalLog
+        journal = personalLog,
+        mainLine = object : Conversation.MainLine {
+            override fun reachable() = phoneSync.reachable()
+            override fun handedOff() = phoneSync.changed()
+        }
     )
+    /** Replies that came from the computer are read aloud once on this phone. */
+    private val heard by lazy { HeardOnce(File(context.filesDir, "heard-replies.json")) }
 
     private val installedSkins by lazy {
         context.assets.open("skin-catalog.json").use(com.mindtravel.reduction.plugin.standard.settings.InstalledSkins::read)
@@ -507,24 +506,8 @@ class AppCore private constructor(private val context: Context) {
     val appearance = com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance(personalStore)
     private val workspaceControl: PhoneWorkspaceControl = PhoneWorkspaceControl(
         sealedExchange, pcGateway, { settingsRepository.load().pcProfile() },
-        File(context.filesDir,"workspace-questions"),
-        { event ->
-            if (event.optString("protocol") == ConversationDeliveryProtocol.PROTOCOL &&
-                event.optString("conversationId") != com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION) false
-            else conversation.acceptWorkspaceNotification(event)
-        }, { phoneSync.changed() },
         connectionGeneration = pc::generation, connectionFailed = pc::requestFailed,
         taskModelsChanged = ui::onPcTaskModelsChanged,
-        notificationReceipt = { event ->
-            if (event.optString("protocol") != ConversationDeliveryProtocol.PROTOCOL) null
-            else historyRepository.workspaceDeliveryReceipt(event.getString("id"), event.getString("originMessageId"),
-                event.getLong("originAt"), event.getString("targetSource"), event.getString("recipientSource"), event.getString("libraryId"))
-        },
-        synchronizeOriginal = { profile, hostKey, peer, origin, signal ->
-            com.mindtravel.reduction.plugin.standard.chat.history.synchronizeWorkspaceOriginal(personalStore, origin, signal) {
-                phoneSync.synchronizeAttachments(profile, hostKey, peer, signal)
-            }
-        }
     )
     val updateSource = PairedUpdateSource(pcGateway, workspaceControl.endpoints,
         { settingsRepository.load().pcProfile() }, computer::currentPairing)
@@ -542,7 +525,8 @@ class AppCore private constructor(private val context: Context) {
             appearance.onChange()
             if (result.conflicts.isNotEmpty()) ui.onPersonalConflict(result.conflicts.size)
         },
-        onControlReady = workspaceControl::drain, reconnect = pc::retryPairedConnection,
+        reconnect = pc::retryPairedConnection,
+        awaitingReply = conversation::awaitingMainLine,
         profileRevision = settingsRepository::pcProfileRevision,
         onLibraryStateChanged = {
             ui.onPcLibraryState()
@@ -606,8 +590,10 @@ class AppCore private constructor(private val context: Context) {
         }
         launcherSkinIcon.apply(installedSkins.resolve(personalStore.preferences().skin))
         conversation.onWorkspaceDeliveryReady = phoneSync::changed
-        conversation.onWorkspaceDelivery = { id, text ->
-            mainHandler.post { speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id)) }
+        conversation.onRepliesArrived = { replies ->
+            val unread = heard.take(replies.map { it.id to it.at }).toSet()
+            for (reply in replies.filter { it.id in unread })
+                mainHandler.post { speech.autoReadIfIdle(reply.id, reply.text, conversation.diagnosticContextForMessage(reply.id)) }
         }
         settingsRepository.onPcProfileChanged = { pc.profileChanged(); phoneSync.pcProfileChanged() }
         personalStore.observe(phoneSync::changed)

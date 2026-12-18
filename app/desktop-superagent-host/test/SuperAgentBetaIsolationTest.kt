@@ -130,9 +130,7 @@ class SuperAgentBetaIsolationTest {
             val engine = requireNotNull(harness.conversation()) { "the beta harness supplied no engine" }
             chat = ChatController(
                 settingsGateway, engine,
-                capabilities = { _, _, _, _, _ -> AssistantTurnCapabilities(cardsThroughWorkspace = true) },
-                consultation = { _, _, _ -> error("No consultation") },
-                onWorkspaceQuestion = { _, _, _, _, _, _ -> error("No workspace question") },
+                capabilities = { _, _, _, _, _ -> AssistantTurnCapabilities() },
                 speech = speech, say = {}, emitter = emitter, scope = scope)
             conversation = Conversation(settingsGateway, history, cards,
                 com.mindtravel.reduction.plugin.skill.PromptPack, chat, emitter, { "2026-12-10" })

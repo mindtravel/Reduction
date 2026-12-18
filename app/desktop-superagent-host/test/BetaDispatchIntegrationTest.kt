@@ -485,9 +485,7 @@ class BetaDispatchIntegrationTest {
             }
             val chat = ChatController(
                 settingsGateway, engine,
-                capabilities = { _, _, _, _, _ -> AssistantTurnCapabilities(cardsThroughWorkspace = true) },
-                consultation = { _, _, _ -> error("No consultation") },
-                onWorkspaceQuestion = { _, _, _, _, _, _ -> error("No workspace question") },
+                capabilities = { _, _, _, _, _ -> AssistantTurnCapabilities() },
                 speech = speech, say = {}, emitter = emitter, scope = scope)
             conversation = Conversation(settingsGateway, history, cards,
                 com.mindtravel.reduction.plugin.skill.PromptPack, chat, emitter, { "2026-12-10" }).also {
@@ -527,9 +525,6 @@ class BetaDispatchIntegrationTest {
                 runtime.store.saveSettings(settings.copy(executor = settings.executor.copy(prepare = command)))
             }.join()
         }
-
-        fun assistantBinding() = harness.value.bindAssistant(null, "binding",
-            AssistantWorkspaceAccess(false, false, emptyList()), ConversationDeliveryProtocol.DESKTOP)
 
         fun submit(text: String) { assertTrue("message was not accepted", conversation.submit(text)) }
 
@@ -1475,14 +1470,6 @@ class BetaDispatchIntegrationTest {
             materialiseWorkerInputs(h, ticket.id, destination)
             assertTrue("worker input directory should stay empty",
                 destination.walkTopDown().none { it.isFile })
-        }
-    }
-
-    @Test fun betaHandsTheAssistantNoOldWorkspaceTools() {
-        fixture("binding").use { h ->
-            val binding = h.assistantBinding()
-            assertTrue(binding.tools.isEmpty())
-            assertEquals("正文", binding.completeReply("正文"))
         }
     }
 

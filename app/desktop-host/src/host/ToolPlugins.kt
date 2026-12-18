@@ -4,7 +4,6 @@ import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotationAccess
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
-import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
@@ -50,18 +49,15 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
         }
     }
 
-    /** One assembly path; the paired transport does not expose local classpath tools. */
-    fun assistantTools(exposure: AssistantToolExposure): AssistantToolBinding {
-        val installed = packages.installed().filter { it.kind == "tool" }
-        val entries = if (exposure == AssistantToolExposure.PAIRED_PHONE) installed.sortedBy { it.id } else installed
+    /** The desktop assistant's tools: installed packages, native tools, MCP and search. */
+    fun assistantTools(): AssistantToolBinding {
+        val entries = packages.installed().filter { it.kind == "tool" }
         val signal = CancelSignal()
         val tools = buildList {
             addAll(packages.tools(entries))
-            if (exposure == AssistantToolExposure.LOCAL) {
-                addAll(nativeTools())
-                addAll(mcpTools(signal,true).filter { permits(it.spec.name) })
-                if (search?.enabled() == true && permits("web_search")) add(search.binding(signal).tool)
-            }
+            addAll(nativeTools())
+            addAll(mcpTools(signal,true).filter { permits(it.spec.name) })
+            if (search?.enabled() == true && permits("web_search")) add(search.binding(signal).tool)
         }
         return AssistantToolBinding(tools, entries.map { it.id to it.epoch }) { mcp?.closeTask(signal) }
     }

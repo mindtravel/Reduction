@@ -5,7 +5,6 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
@@ -61,60 +60,6 @@ import java.util.concurrent.TimeUnit
 
 class ConversationHistoryTest {
     @get:Rule val temp = TemporaryFolder()
-
-    @Test
-    fun orchestratorDeliveryCommitsOnceUnderItsOriginalQuestion() {
-        val dir = temp.newFolder()
-        seed(dir, JSONArray().put(line("origin", "核对资料")).put(line("later", "后来问的事").put("at", 10)))
-        val conversation = open(dir)
-        val notifications = mutableListOf<String>()
-        val onWorkspaceDelivery: (String, String) -> Unit = { id, _ -> notifications += id }
-        conversation.onWorkspaceDelivery = onWorkspaceDelivery
-        val blockedSave = blockPersonalWrites(dir, "content_parts")
-        assertFalse(conversation.acceptWorkspaceDelivery("notice", "origin", 1, "已核对。"))
-        assertEquals(2, JSONArray(conversation.historyJson()).length())
-        assertTrue(notifications.isEmpty())
-        blockedSave.close()
-        assertTrue(conversation.acceptWorkspaceDelivery("notice", "origin", 1, "已核对。", "采用第一份吗？"))
-
-        val reopened = open(dir)
-        reopened.onWorkspaceDelivery = onWorkspaceDelivery
-        assertTrue(reopened.acceptWorkspaceDelivery("notice", "origin", 1, "已核对。", "采用第一份吗？"))
-        assertTrue(testLibrary(dir).messages().none { it.id.value.startsWith("workspace-result-") })
-        val lines = JSONArray(reopened.historyJson())
-        assertEquals(3, lines.length())
-        assertEquals("origin", lines.getJSONObject(0).getString("id"))
-        assertEquals("assistant", lines.getJSONObject(1).getString("role"))
-        assertEquals("已核对。\n\n采用第一份吗？", lines.getJSONObject(1).getString("content"))
-        assertEquals("later", lines.getJSONObject(2).getString("id"))
-        assertEquals(listOf(lines.getJSONObject(1).getString("id")), notifications)
-    }
-
-    @Test
-    fun orchestratorDeliveryAppendsAfterRetentionWithoutRepeatingAfterItsOwnLineAgesOut() {
-        val dir = temp.newFolder()
-        val rows = JSONArray()
-        repeat(105) { index -> rows.put(line("question-$index", "问题").put("at", index + 1)) }
-        seed(dir, rows)
-        val conversation = open(dir)
-        assertTrue(conversation.acceptWorkspaceDelivery("old", "question-0", 1, "长期任务的结果"))
-        assertEquals("长期任务的结果", JSONArray(conversation.historyJson()).getJSONObject(99).getString("content"))
-
-        val laterAt = System.currentTimeMillis() + 1000
-        testLibrary(dir).transaction {
-            repeat(105) { index -> put(PersonalMessage(MessageId("later-" + index), "user", "新问题", laterAt + index)) }
-        }
-        conversation.reloadPersonalMessages()
-        assertEquals(210, testLibrary(dir).messages().size)
-        val reopened = open(dir)
-        assertFalse(reopened.historyJson().contains("长期任务的结果"))
-        assertTrue(reopened.acceptWorkspaceDelivery("old", "question-0", 1, "长期任务的结果"))
-        assertFalse(reopened.historyJson().contains("长期任务的结果"))
-
-        reopened.clear()
-        assertTrue(reopened.acceptWorkspaceDelivery("cleared", "question-104", 105, "清空前的结果"))
-        assertEquals(0, JSONArray(reopened.historyJson()).length())
-    }
 
     @Test fun replyRecordsExposeTheSameCardLinksToChatAndThePet() {
         val dir = temp.newFolder()
@@ -284,75 +229,6 @@ class ConversationHistoryTest {
         assertEquals(cards.toString(), reopened.getJSONArray("cards").toString())
     }
 
-    @Test fun deliverySummarizesOnceAndPreservesOriginalLinksAndQuestion() {
-        val dir = temp.newFolder()
-        seed(dir, JSONArray().put(line("source", "比较论文")))
-        var calls = 0
-        val conversation = open(dir, summarize = { request, reply ->
-            calls++
-            assertEquals("比较论文", request)
-            assertEquals("完成核对\n\n[论文](#card=paper)", reply)
-            "两页的图表一致。"
-        })
-        val event = JSONObject().put("id", "finished").put("originMessageId", "source").put("originAt", 1)
-            .put("kind", "delivery").put("summary", "完成核对\n\n[论文](#card=paper)").put("question", "要导出吗？")
-        assertTrue(conversation.acceptWorkspaceNotification(event))
-        assertTrue(conversation.acceptWorkspaceNotification(event))
-        assertEquals(1, calls)
-        val row = JSONArray(conversation.historyJson()).getJSONObject(1)
-        assertEquals("两页的图表一致。\n\n要导出吗？", row.getString("content"))
-        assertFalse(row.has("cards"))
-    }
-
-    @Test fun modelWrittenBodyLinksAreProcessedButDoNotBecomeTheCardRow() {
-        val dir = temp.newFolder()
-        seed(dir, JSONArray().put(line("source","整理财务三卡")))
-        val summary = "已核实[汇总](#card=summary)。示例：`[明细](#card=base)`"
-        val chat = open(dir,summarize = { _,_ -> summary })
-        val event = JSONObject().put("id","links").put("originMessageId","source").put("originAt",1)
-            .put("kind","delivery").put("summary","请读[汇总](#card=summary)，并查[九章](#card=base)与[算力](#card=gpu)。\n\n[原汇总](#card=summary)")
-        assertTrue(chat.acceptWorkspaceNotification(event))
-        val row = JSONArray(chat.historyJson()).getJSONObject(1)
-        val content = row.getString("content")
-        assertTrue(content.contains("已核实汇总"))
-        assertFalse(content.contains("(#card=summary)"))
-        assertTrue(content.contains("`[明细](#card=base)`"))
-        assertFalse(content.contains("[九章]"))
-        assertFalse(row.has("cards"))
-    }
-
-    @Test fun notificationUsesOnlyItsFrozenCardTargetsAfterSummarization() {
-        val dir = temp.newFolder()
-        seed(dir, JSONArray().put(line("source","读取测试结果")))
-        val chat = open(dir,summarize = { _,_ -> "结果来自[虚构标签](#card=invented)。" })
-        val event = JSONObject().put("id","typed-links").put("originMessageId","source").put("originAt",1)
-            .put("kind","delivery").put("summary","结果已就绪。示例：`[额外](#card=example)`\n\n[原件](#card=known)")
-            .put("cardLinks",JSONArray().put(JSONObject().put("title","原件").put("href","#card=known")))
-        assertTrue(chat.acceptWorkspaceNotification(event))
-        val row = JSONArray(chat.historyJson()).getJSONObject(1)
-        val content = row.getString("content")
-        assertEquals("结果来自虚构标签。", content)
-        assertEquals(1, row.getJSONArray("cards").length())
-        assertEquals("原件", row.getJSONArray("cards").getJSONObject(0).getString("title"))
-        assertEquals("#card=known", row.getJSONArray("cards").getJSONObject(0).getString("href"))
-    }
-
-    @Test fun deliveryPersistsItsFullReportLinkAcrossSummaryAndRestart() {
-        val dir = temp.newFolder()
-        seed(dir, JSONArray().put(line("source","列出全部发票")))
-        val chat = open(dir,summarize = { _,_ -> "已完成盘点。" })
-        val href = "#chief-report=06b2c7bd-1548-4994-9430-b0ac62141f00&project=lab&revision=" + "a".repeat(64)
-        val event = JSONObject().put("id","full-report").put("originMessageId","source").put("originAt",1)
-            .put("kind","delivery").put("summary","原汇报摘要").put("reportHref",href).put("cardLinks",JSONArray())
-        assertTrue(chat.acceptWorkspaceNotification(event))
-        val expected = "已完成盘点。\n\n[查看完整结果]($href)"
-        assertEquals(expected,JSONArray(chat.historyJson()).getJSONObject(1).getString("content"))
-        val reopened = open(dir,summarize = { _,_ -> error("A delivered report must not be summarized again") })
-        assertTrue(reopened.acceptWorkspaceNotification(event))
-        assertEquals(expected,JSONArray(reopened.historyJson()).getJSONObject(1).getString("content"))
-        assertEquals(2,JSONArray(reopened.historyJson()).length())
-    }
-
     @Test fun savingAnotherMessagePreservesAnAlreadyMergedEdit() {
         val dir = temp.newFolder()
         seed(dir, JSONArray().put(line("first", "original")))
@@ -426,23 +302,6 @@ class ConversationHistoryTest {
         assertEquals(Record.Deleted, testLibrary(dir).snapshot().messages[MessageId("old")])
     }
 
-    @Test fun unreadableHistoryCannotBeReplacedAndRecoversInSameSession() {
-        val dir = temp.newFolder()
-        seed(dir, JSONArray().put(line("old", "keep me")))
-        val store = testLibrary(dir)
-        store.transaction { setMeta("history.header", "{") }
-        val chat = open(dir)
-        assertFalse(chat.acceptWorkspaceDelivery("late","old",1,"new reply"))
-        assertFalse(chat.clear())
-        assertTrue(runCatching { chat.historyJson() }.isFailure)
-        assertEquals("keep me",store.messages().single().content)
-        store.transaction { setMeta("history.header", "{}") }
-        assertTrue(chat.acceptWorkspaceDelivery("late","old",1,"new reply"))
-        val saved = JSONArray(open(dir).historyJson())
-        assertTrue((0 until saved.length()).any { saved.getJSONObject(it).optString("content") == "keep me" })
-        assertTrue((0 until saved.length()).any { saved.getJSONObject(it).optString("content") == "new reply" })
-    }
-
     @Test fun unavailableDatabaseRecoversBeforeNextWrite() {
         val dir = temp.newFolder()
         seed(dir, JSONArray().put(line("old", "original")))
@@ -463,18 +322,6 @@ class ConversationHistoryTest {
         assertTrue(chat.submit("after"))
         val saved = JSONArray(open(dir).historyJson())
         assertEquals(listOf("original","after"),(0 until saved.length()).map(saved::getJSONObject).map { it.getString("content") })
-    }
-
-    @Test fun malformedHistoryMetadataDoesNotGrantWriteAccess() {
-        val dir = temp.newFolder()
-        seed(dir, JSONArray().put(line("old", "original")))
-        val store = testLibrary(dir)
-        store.transaction { setMeta("history.header", "[{") }
-        val chat = open(dir)
-        assertFalse(chat.clear())
-        assertFalse(chat.acceptWorkspaceDelivery("reply","old",1,"after"))
-        assertEquals("[{",store.transaction { meta("history.header") })
-        assertEquals("original",store.messages().single().content)
     }
 
     @Test fun mixedUploadsSurviveHistoryAndPersonalSync() {
@@ -719,123 +566,6 @@ class ConversationHistoryTest {
         }
     }
 
-    @Test fun assistantAndOrchestratorConsultationCanSearchThenReadWithoutCompanyDispatch() {
-        val dir = temp.newFolder()
-        val cards = CardRepository(testLibrary(dir), File(dir, ".cards-render"))
-        val selected = cards.create("项目/需求·近期", "READ_BY_STABLE_ID", "当前开发需求").value
-        val before = testLibrary(dir).cards()
-        val reads = LinkedBlockingQueue<String>()
-        val configured = AppSettings(autoSpeak = false).let { cfg ->
-            cfg.copy(roleModels = cfg.roleModels.copy(
-                assistant = cfg.roleModels.assistant.copy(plugin = "deepseek", apis = cfg.roleModels.assistant.apis +
-                    ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1", "fixture-model", "fixture-key"))),
-                orchestrator = cfg.roleModels.orchestrator.copy(plugin = "deepseek", apis = cfg.roleModels.orchestrator.apis +
-                    ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1", "fixture-model", "fixture-key")))))
-        }
-        val engine = object : ChatEngine {
-            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
-                val expectedTools = setOf("search_cards", "read_card") +
-                    if (request.tools.any { it.name == "submit_reply" }) setOf("submit_reply") else emptySet()
-                assertEquals(expectedTools, request.tools.map { it.name }.toSet())
-                val result = JSONObject(tools.execute("search_cards", """{"query":"近期"}"""))
-                val id = result.getJSONArray("cards").getJSONObject(0).getString("id")
-                assertEquals(selected, id)
-                val body = JSONObject(tools.execute("read_card", JSONObject().put("card_ref", id).toString()))
-                reads.add(body.getString("text"))
-                callbacks.onCompleted("已读取需求。")
-            }
-        }
-        val conversation = open(dir, configured = configured, engineOverride = engine,
-            consult = { _, _, _ -> JSONObject().put("scope", "test-workspace") })
-        assertTrue(conversation.submit("查一下近期需求"))
-        assertEquals("READ_BY_STABLE_ID", reads.poll(5, TimeUnit.SECONDS))
-        assertTrue(conversation.submit("@demo 查一下近期需求"))
-        assertEquals("READ_BY_STABLE_ID", reads.poll(5, TimeUnit.SECONDS))
-        assertEquals(before, testLibrary(dir).cards())
-    }
-
-    @Test fun ordinaryPhoneTurnUsesTheSelectedRoleAndPrefersCompleteLocalSettings() {
-        val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("deepseek",mapOf("deepseek" to
-            com.mindtravel.reduction.runtime.api.settings.ModelApi(model="shared")))
-        val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile,orchestrator=profile)) }
-        val responses = LinkedBlockingQueue<String>()
-        fun remote(cfg: AppSettings, model: com.mindtravel.reduction.runtime.model.PairedApiModel): ChatEngine? {
-            check(model.model == "shared")
-            val hostProfile = profile.copy(apis=mapOf("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
-                "http://fixture.invalid/v1","shared","desktop-only")))
-            val hostRoles = cfg.roleModels.copy(assistant=hostProfile,orchestrator=hostProfile)
-            return com.mindtravel.reduction.runtime.chat.ChatSession(model.gateway { bytes, signal, _, emit ->
-                val body = JSONObject(String(bytes,Charsets.UTF_8))
-                check(!body.toString().contains("desktop-only") && !body.toString().contains("fixture.invalid"))
-                val inference = body.getJSONObject("inference")
-                val upstream = object : com.mindtravel.reduction.runtime.model.TestChatGateway() {
-                    override fun stream(request: ChatRequest, onEvent: (com.mindtravel.reduction.runtime.api.model.ChatStreamEvent) -> Unit) {
-                        check(request.apiKey == "desktop-only" && request.model == "shared")
-                        // An assistant turn answers through its reply tool; a consultation answers in text.
-                        if (request.tools.any { it.name == "submit_reply" }) {
-                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.ToolCallDelta(0, "reply", "submit_reply",
-                                JSONObject().put("summary", "收到。").put("spoken", "收到。").toString()))
-                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("tool_calls"))
-                        } else {
-                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Content("收到。"))
-                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("stop"))
-                        }
-                        onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Done)
-                        responses.add(inference.getString("role"))
-                    }
-                }
-                com.mindtravel.reduction.runtime.chat.protocol.HarnessProtocol.respond(inference,hostRoles,upstream,signal,emit).toString()
-            },networkAttempts=1)
-        }
-        val chat = open(temp.newFolder(), configured=base, pairedApi=::remote, pairedAvailability={ JSONObject() },
-            consult={ _, _, _ -> JSONObject().put("scope","fixture-scope") }) { _, _ -> error("unexpected local inference") }
-        assertTrue(chat.submit("普通手机问题"))
-        assertEquals("assistant",responses.poll(5,TimeUnit.SECONDS))
-        val localProfile = profile.copy(apis=mapOf("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
-            baseUrl="http://localhost:9000/v1",model="shared",key="local-fixture")))
-        val local = open(temp.newFolder(), configured=base.copy(roleModels=base.roleModels.copy(assistant=localProfile)),
-            pairedApi={ _, _ -> error("complete local configuration requested a desktop route") }) { request, cb ->
-            cb.onCompleted("本机。"); responses.add(request.apiKey)
-        }
-        assertTrue(local.submit("用本机"))
-        assertEquals("local-fixture",responses.poll(5,TimeUnit.SECONDS))
-        assertFalse(open(temp.newFolder(),configured=base).submit("未配对"))
-    }
-
-    @Test fun pairedDispatchRechecksTheSameRoleFactsUsedByTheSettingsPreview() {
-        val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("deepseek",mapOf("deepseek" to
-            com.mindtravel.reduction.runtime.api.settings.ModelApi(model="shared")))
-        val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile)) }
-        var facts: JSONObject? = JSONObject().put("roles",JSONObject().put("assistant",
-            JSONObject().put("profile","deepseek").put("model","shared")))
-        var gatewayCalls=0
-        val replies=LinkedBlockingQueue<String>()
-        val engine=object:ChatEngine {
-            override fun run(request:ChatRequest,tools:ToolRegistry,callbacks:ChatCallbacks) {
-                callbacks.onCompleted("已发送");replies.add("sent")
-            }
-        }
-        val chat=open(temp.newFolder(),configured=base,pairedAvailability={ facts },
-            pairedApi={ _,_ -> gatewayCalls++;engine })
-        fun preview()=JSONObject(com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.preview(
-            "assistant",profile.toJson().toString(),facts)).getString("route")
-        assertEquals("desktop",preview())
-        assertTrue(chat.submit("匹配的角色"))
-        assertEquals("sent",replies.poll(5,TimeUnit.SECONDS))
-        val before=gatewayCalls
-        facts=JSONObject().put("roles",JSONObject().put("assistant",JSONObject().put("profile","deepseek").put("model","other")))
-        assertEquals("none",preview())
-        assertFalse(chat.submit("电脑已更换模型"))
-        facts=null
-        assertEquals("none",preview())
-        assertFalse(chat.submit("配对已撤销"))
-        assertEquals(before,gatewayCalls)
-        facts=JSONObject()
-        assertEquals("check",preview())
-        assertTrue(chat.submit("发送时核验目录"))
-        assertEquals("sent",replies.poll(5,TimeUnit.SECONDS))
-    }
-
     private fun voiceFiles(markdown: String = "# 原始附件\n第一版", image: String = "iVBORw0KGgo="): String =
         JSONArray().put(JSONObject().put("name","截图.png").put("mediaType","image/png").put("base64",image))
             .put(JSONObject().put("name","资料.md").put("mediaType","text/markdown").put("text",markdown)).toString()
@@ -1038,37 +768,6 @@ class ConversationHistoryTest {
         }
     }
 
-    @Test fun anExplicitHistoryClearClosesLateNotificationUsingAnIndependentCutoffReceipt() {
-        val dir = temp.newFolder()
-        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
-            val history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
-            val completed = java.util.concurrent.CountDownLatch(1)
-            val conversation = open(dir, history = history) { _, callbacks -> callbacks.onCompleted("先前答复"); completed.countDown() }
-            assertTrue(conversation.submit("稍后通知我"))
-            assertTrue(completed.await(5, TimeUnit.SECONDS))
-            val origin = JSONArray(conversation.historyJson()).getJSONObject(0)
-            assertTrue(conversation.clear())
-            assertTrue(conversation.acceptWorkspaceDelivery("late-delivery",origin.getString("id"),origin.getLong("at"),"迟到结果",
-                targetSource = "desktop", recipientSource = "desktop"))
-            assertEquals(0, JSONArray(conversation.historyJson()).length())
-            val rows = log.readTrace(origin.getString("id"))
-            val closures = (0 until rows.length()).map(rows::getJSONObject).filter { it.getString("eventType") == "notification.closed" }
-            val closure = closures.single()
-            val request = JSONObject().put("eventType",closure.getString("eventType")).put("eventId",closure.getString("eventId"))
-                .put("businessRefs",closure.getJSONObject("businessRefs")).put("dataRef",closure.getJSONObject("dataRef"))
-                .put("record",closure).put("data",JSONObject(log.readEvidence(closure.getJSONObject("dataRef")).toString(Charsets.UTF_8)))
-            assertTrue(history.diagnosticEvidence(request).getBoolean("verified"))
-            assertTrue(conversation.acceptWorkspaceDelivery("late-delivery",origin.getString("id"),origin.getLong("at"),"迟到结果",
-                targetSource = "desktop", recipientSource = "desktop"))
-            assertEquals(closures.size, (0 until log.readTrace(origin.getString("id")).length()).count {
-                log.readTrace(origin.getString("id")).getJSONObject(it).getString("eventType") == "notification.closed"
-            })
-            val forged = JSONObject(request.toString())
-            forged.getJSONObject("record").getJSONObject("businessRefs").put("recipientSource", "phone/another")
-            assertFalse(history.diagnosticEvidence(forged).getBoolean("verified"))
-        }
-    }
-
     @Test fun renderedReceiptMustMatchThePersistedAssistantMessageAndVisiblePage() {
         val dir = temp.newFolder()
         com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
@@ -1095,97 +794,6 @@ class ConversationHistoryTest {
             assertTrue(conversation.chatPageState(JSONObject().put("pageInstanceId", "page-a").put("visible", false).put("subscribed", true).toString()))
             assertFalse(conversation.acknowledgeChatRender(identity.toString()))
         }
-    }
-
-    @Test fun orchestratorDeliveryRenderReceiptMatchesThePersistedResult() {
-        val dir = temp.newFolder()
-        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
-            val (conversation, delivery) = prepareOrchestratorRenderDelivery(dir, log)
-            val receipt = orchestratorRenderReceipt(delivery, "orchestrator-visible-page")
-            setRenderPage(conversation, "orchestrator-visible-page", visible = true)
-            assertTrue("docs/logging/diagnostics/README.md DL02: an exact visible Orchestrator result must be acknowledged",
-                conversation.acknowledgeChatRender(receipt.toString()))
-            val recorded = renderedObservations(log, receipt.getString("originMessageId")).single()
-            assertEquals(delivery.getString("id"), recorded.getString("messageId"))
-            assertEquals(receipt.getString("contentDigest"), recorded.getString("contentDigest"))
-            assertEquals("orchestrator-visible-page", recorded.getString("pageInstanceId"))
-            assertEquals("foreground_dom_committed", recorded.getString("observation"))
-            assertEquals(delivery.getString("content"), conversation.displayedWorkspaceResult("render-notice"))
-        }
-    }
-
-    @Test fun orchestratorDeliveryRenderReceiptRejectsChangedFactsAndUnobservingPages() {
-        val dir = temp.newFolder()
-        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
-            val (conversation, delivery) = prepareOrchestratorRenderDelivery(dir, log)
-            val receipt = orchestratorRenderReceipt(delivery, "orchestrator-visible-page")
-            setRenderPage(conversation, "orchestrator-visible-page", visible = true)
-            for ((field, wrong) in listOf("contentDigest" to "0".repeat(64),
-                    "originMessageId" to "another-origin", "conversationId" to "another-conversation",
-                    "messageId" to "workspace-result-missing", "pageInstanceId" to "unknown-page")) {
-                assertFalse("docs/logging/diagnostics/README.md DL02: Orchestrator render must reject changed $field",
-                    conversation.acknowledgeChatRender(JSONObject(receipt.toString()).put(field, wrong).toString()))
-            }
-            setRenderPage(conversation, "orchestrator-visible-page", visible = false)
-            assertFalse("A hidden page cannot acknowledge a Orchestrator result", conversation.acknowledgeChatRender(receipt.toString()))
-            setRenderPage(conversation, "orchestrator-visible-page", visible = true, subscribed = false)
-            assertFalse("An unsubscribed page cannot acknowledge a Orchestrator result", conversation.acknowledgeChatRender(receipt.toString()))
-            assertTrue("Rejected Orchestrator observations must not append conversation.rendered",
-                renderedObservations(log, receipt.getString("originMessageId")).isEmpty())
-            assertEquals(delivery.getString("content"), conversation.displayedWorkspaceResult("render-notice"))
-        }
-    }
-
-    @Test fun orchestratorDeliveryRenderReceiptSurvivesReopenAndRequiresTheNewPage() {
-        val dir = temp.newFolder()
-        val diagnostics = File(dir, "diagnostics")
-        val delivered = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(diagnostics).use { log ->
-            val (conversation, delivery) = prepareOrchestratorRenderDelivery(dir, log)
-            setRenderPage(conversation, "closed-page", visible = true)
-            delivery
-        }
-        val originSegments = File(diagnostics, "v2/traces/render-origin").list().orEmpty().toSet()
-        // Reopen both the business reader and the recorder without replaying the delivery.
-        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(diagnostics).use { log ->
-            val repository = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
-            val reopened = open(dir, history = repository)
-            val rows = JSONArray(reopened.historyJson())
-            val actual = (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == delivered.getString("id") }
-            assertEquals(delivered.getString("content"), actual.getString("content"))
-            for (field in listOf("conversationId", "originMessageId", "contentDigest"))
-                assertEquals(delivered.getJSONObject("diagnostic").getString(field), actual.getJSONObject("diagnostic").getString(field))
-            assertFalse("A restarted host must not reuse a closed page subscription",
-                reopened.acknowledgeChatRender(orchestratorRenderReceipt(delivered, "closed-page").toString()))
-            setRenderPage(reopened, "reopened-page", visible = true)
-            val receipt = orchestratorRenderReceipt(actual, "reopened-page")
-            assertTrue("docs/logging/diagnostics/README.md DL02: the restored Orchestrator result must accept the new visible page",
-                reopened.acknowledgeChatRender(receipt.toString()))
-            val recorded = renderedObservations(log, receipt.getString("originMessageId")).single()
-            assertEquals(actual.getString("id"), recorded.getString("messageId"))
-            assertEquals("reopened-page", recorded.getString("pageInstanceId"))
-            assertTrue(reopened.clear())
-            assertFalse("A result removed by clear must no longer accept a render receipt",
-                reopened.acknowledgeChatRender(receipt.toString()))
-            assertEquals(1, renderedObservations(log, receipt.getString("originMessageId")).size)
-            assertEquals("Re-display after restart must not append to the finished trace",
-                originSegments, File(diagnostics, "v2/traces/render-origin").list().orEmpty().toSet())
-            assertEquals(listOf(log.startupTraceId), log.observingTraces("render-origin"))
-        }
-    }
-
-    private fun prepareOrchestratorRenderDelivery(dir: File, log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog): Pair<Conversation, JSONObject> {
-        seed(dir, JSONArray().put(line("render-origin", "请核对资料并交付结果")))
-        val repository = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
-        val conversation = open(dir, history = repository)
-        assertTrue(conversation.acceptWorkspaceDelivery("render-notice", "render-origin", 1, "主管已核对原件。", "采用这份结果吗？",
-            targetSource = "desktop", recipientSource = "desktop"))
-        val rows = JSONArray(conversation.historyJson())
-        val delivery = (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "workspace-result-render-notice" }
-        assertEquals("主管已核对原件。\n\n采用这份结果吗？", delivery.getString("content"))
-        assertTrue("The displayed Orchestrator result must carry its persisted diagnostic identity", delivery.has("diagnostic"))
-        assertTrue("This fixture must exercise Orchestrator storage, not an ordinary message row",
-            testLibrary(dir).messages().none { it.id.value == delivery.getString("id") })
-        return conversation to delivery
     }
 
     private fun orchestratorRenderReceipt(delivery: JSONObject, page: String): JSONObject =
@@ -1387,47 +995,6 @@ class ConversationHistoryTest {
         return conversation to saved
     }
 
-    @Test fun originalImageFilesSurviveAggregateInlineLimitsInRecentAndOrchestratorRequests() {
-        val dir = temp.newFolder()
-        val originals = (0..2).map { index -> ByteArray(3 * 1024 * 1024) { index.toByte() } }
-        val files = JSONArray(originals.mapIndexed { index, bytes -> JSONObject().put("name","image-$index.png")
-            .put("mediaType","image/png").put("base64",java.util.Base64.getEncoder().encodeToString(bytes)) })
-        val requests = LinkedBlockingQueue<ChatRequest>()
-        val finished = LinkedBlockingQueue<Unit>()
-        val settings = AppSettings(autoSpeak=false).let { cfg -> cfg.copy(roleModels=cfg.roleModels.copy(
-            assistant=cfg.roleModels.assistant.copy(plugin="deepseek",apis=cfg.roleModels.assistant.apis+
-                ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1","fixture-model","fixture-key"))),
-            orchestrator=cfg.roleModels.orchestrator.copy(plugin="deepseek",apis=cfg.roleModels.orchestrator.apis+
-                ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1","fixture-model","fixture-key"))))) }
-        val conversation = open(dir,configured=settings,
-            consult={ _,_,_ -> JSONObject().put("scope","inline-image-workspace") }) { request, callbacks ->
-            requests.add(request); callbacks.onCompleted("原件已保存。")
-        }
-        conversation.onWorkspaceDeliveryReady = { finished.offer(Unit) }
-        fun sent(text: String, payload: JSONArray): ChatRequest {
-            assertTrue(conversation.submitWithPictures(text,payload.toString()))
-            val request = requireNotNull(requests.poll(10,TimeUnit.SECONDS))
-            assertTrue(finished.poll(10,TimeUnit.SECONDS) != null)
-            assertTrue(request.messages.flatMap { it.images }.sumOf { it.base64.length } <=
-                com.mindtravel.reduction.plugin.standard.chat.context.InlineImageBudget.MAX_BASE64_CHARS)
-            assertTrue(request.messages.last().content!!.contains("附件清单"))
-            return request
-        }
-        val first = sent("核对三份图片原件",files)
-        assertEquals(1,first.messages.flatMap { it.images }.size)
-        val next = sent("再看这份图片",JSONArray().put(files.getJSONObject(0)))
-        assertEquals(1,next.messages.flatMap { it.images }.size)
-        assertTrue(next.messages.filter { it.role == Role.USER }.first().images.isEmpty())
-        val consult = sent("@demo 核对全部原件",files)
-        assertEquals(1,consult.messages.flatMap { it.images }.size)
-        val saved = testLibrary(dir).messages().filter { it.role == "user" }.sortedBy { it.at }
-        assertEquals(listOf(3,1,3),saved.map { it.attachments.size })
-        for (message in saved) for (attachment in message.attachments) {
-            val index = attachment.filename.removePrefix("image-").removeSuffix(".png").toInt()
-            assertArrayEquals(originals[index],testLibrary(dir).openOriginal(attachment.id).use { it.readBytes() })
-        }
-    }
-
     @Test fun smallHistoricalPicturesKeepTheExistingRecentGroupLimitAndAllOriginals() {
         val dir = temp.newFolder()
         val requests = LinkedBlockingQueue<ChatRequest>()
@@ -1449,44 +1016,6 @@ class ConversationHistoryTest {
         assertEquals(6,originals.size)
         assertEquals(6,originals.map { it.id }.toSet().size)
         for (original in originals) assertArrayEquals(byteArrayOf(1,2,3),testLibrary(dir).openOriginal(original.id).use { it.readBytes() })
-    }
-
-    @Test fun superAgentDeliveryProvesActualSavedTextAndClearWithoutRepeatingAnnouncement() {
-        val dir = temp.newFolder()
-        val store = testLibrary(dir)
-        store.transaction { put(PersonalMessage(MessageId("source-original"), "user", "核对资料。", 10)) }
-        val history = HistoryRepository(store, File(dir, "context")) { null }
-        val conversation = open(dir, history = history)
-        val announcements = mutableListOf<Pair<String,String>>()
-        conversation.onWorkspaceDelivery = { id, text -> announcements.add(id to text) }
-        val event = JSONObject().put("protocol", ConversationDeliveryProtocol.PROTOCOL)
-            .put("libraryId", store.libraryId.value).put("conversationId", "assistant-main")
-            .put("id", "a".repeat(64)).put("originMessageId", "source-original").put("originAt", 10L)
-            .put("targetSource", "desktop").put("recipientSource", "desktop").put("kind", "reply")
-            .put("summary", "已核对资料，金额为 42。")
-        fun receipt(reader: HistoryRepository) = reader.workspaceDeliveryReceipt(event.getString("id"), "source-original", 10L,
-            "desktop", "desktop", store.libraryId.value)
-        assertNull(receipt(history))
-        assertTrue(conversation.acceptWorkspaceNotification(event))
-        assertEquals("已核对资料，金额为 42。", receipt(history)!!.getString("displayed"))
-        assertEquals(1, announcements.size)
-        assertFalse(store.messages().any { it.id.value.startsWith("workspace-result-") })
-        val freshHistory = HistoryRepository(testLibrary(dir), File(dir, "context")) { null }
-        assertTrue(receipt(freshHistory)!!.similar(receipt(history)))
-        val reopened = open(dir, history = freshHistory)
-        reopened.onWorkspaceDelivery = { id, text -> announcements.add(id to text) }
-        assertTrue(reopened.acceptWorkspaceNotification(event))
-        assertEquals(1, announcements.size)
-        assertFalse(reopened.acceptWorkspaceNotification(JSONObject(event.toString()).put("id", "b".repeat(64)).put("libraryId", "other-library")))
-        assertEquals(2, JSONArray(reopened.historyJson()).length())
-        assertTrue(reopened.clear())
-        assertEquals("cleared", receipt(freshHistory)!!.getString("outcome"))
-        assertFalse(reopened.acceptWorkspaceNotification(JSONObject(event.toString()).put("originMessageId", "another")))
-        assertTrue(reopened.acceptWorkspaceNotification(event))
-        assertEquals("cleared", receipt(freshHistory)!!.getString("outcome"))
-        assertTrue(receipt(freshHistory)!!.getLong("clearedAt") >= 10)
-        assertEquals(1, announcements.size)
-        assertEquals(0, JSONArray(reopened.historyJson()).length())
     }
 
     @Test fun mergedSecondMessageIsPersistedAndReloadsWithItsMarker() {
@@ -1650,14 +1179,10 @@ class ConversationHistoryTest {
         dir: File,
         events: (NativeEvent) -> Unit = {},
         history: HistoryRepository = HistoryRepository(testLibrary(dir), File(dir, "conversation.context")),
-        summarize: ((String, String) -> String)? = null,
         inspectTools: ((ToolRegistry) -> Unit)? = null,
         engineOverride: ChatEngine? = null,
         configured: AppSettings? = null,
-        pairedApi: (AppSettings, com.mindtravel.reduction.runtime.model.PairedApiModel) -> ChatEngine? = { _,_ -> null },
-        pairedAvailability: (AppSettings) -> JSONObject? = { null },
         observeOrigin: (com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin) -> Unit = {},
-        consult: (AppSettings,String,String) -> JSONObject = { _,_,_ -> error("Unexpected consultation") },
         runEngine: (ChatRequest, ChatCallbacks) -> Unit = { _, _ -> error("Unexpected model request") }
     ): Conversation {
         val settings = TestSettingsGateway(configured ?: AppSettings(autoSpeak = false).let {
@@ -1689,10 +1214,9 @@ class ConversationHistoryTest {
                 runEngine(request, target)
             }
         }
-        val chat = ChatController(settings, engine, { _, _, _, origin, _ -> observeOrigin(origin); AssistantTurnCapabilities() }, consult, pairedApi=pairedApi, pairedModelAvailability=pairedAvailability,
-            onWorkspaceQuestion = { _, _, _, _, _, _ -> error("Unexpected question") },
+        val chat = ChatController(settings, engine, { _, _, _, origin, _ -> observeOrigin(origin); AssistantTurnCapabilities() },
             speech = speech, say = {}, emitter = emitter, scope = scope)
         return Conversation(settings, history, CardRepository(testLibrary(dir), File(dir, ".cards-render")),
-            com.mindtravel.reduction.plugin.skill.PromptPack, chat, emitter, { "2026-11-24" }, summarizeDelivery = summarize?.let { handler -> { request, reply, _ -> handler(request,reply) } })
+            com.mindtravel.reduction.plugin.skill.PromptPack, chat, emitter, { "2026-11-24" })
     }
 }

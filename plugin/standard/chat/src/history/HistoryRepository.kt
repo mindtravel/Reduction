@@ -202,65 +202,6 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         true
     } catch (_: Exception) { false }
 
-    /** Clearing is a user business decision. Read the committed cutoff again inside the receipt transaction. */
-    fun recordClearedNotification(deliveryId: String, originMessageId: String, originAt: Long, targetSource: String?,
-                                  recipientSource: String?, expectedLibraryId: String? = null, prepare: (Long) -> List<JSONObject>): Boolean = try {
-        // prepare() stores diagnostic evidence outside SQLite before the first write.
-        val recorded = store.writeTransaction {
-            if (expectedLibraryId != null && expectedLibraryId != libraryId.value) return@writeTransaction false
-            val identity = DeliveryIdentity(deliveryId, originMessageId, originAt, targetSource, recipientSource, expectedLibraryId)
-            val saved = meta(identity.receiptKey)?.let(::JSONObject)
-            if (saved != null && !identity.matches(saved, libraryId.value)) return@writeTransaction false
-            val key = "diagnostics.notification.closed.v2." + com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(
-                JSONArray(listOf(deliveryId, recipientSource)).toString())
-            val prior = meta(key)?.let(::JSONObject)
-            if (prior != null) return@writeTransaction prior.getString("originMessageId") == originMessageId && prior.getLong("originAt") == originAt &&
-                prior.optString("targetSource") == targetSource.orEmpty() && prior.optString("recipientSource") == recipientSource.orEmpty() &&
-                (expectedLibraryId == null || prior.optString("libraryId") == expectedLibraryId)
-            val cutoff = JSONObject(meta("history.header") ?: "{}").optLong("clearedAt")
-            if (originAt <= 0 || originAt > cutoff) false
-            else {
-                val events = prepare(cutoff)
-                require(events.all { it.getString("eventType") == "notification.closed" })
-                queueDiagnostics(events)
-                setMeta(key, JSONObject().put("libraryId",libraryId.value).put("originMessageId",originMessageId).put("originAt",originAt).put("clearedAt",cutoff)
-                    .put("targetSource",targetSource.orEmpty()).put("recipientSource",recipientSource.orEmpty())
-                    .put("eventIds",JSONArray(events.map { it.getString("eventId") })).toString())
-                true
-            }
-        }
-        if (recorded) drainDiagnostics()
-        recorded
-    } catch (_: Exception) { false }
-
-    /** Read committed device facts; never infer a save from a queued event or an in-memory line. */
-    fun workspaceDeliveryReceipt(deliveryId: String, originMessageId: String, originAt: Long, targetSource: String?,
-                                 recipientSource: String?, expectedLibraryId: String? = null): JSONObject? = store.transaction {
-        val identity = DeliveryIdentity(deliveryId, originMessageId, originAt, targetSource, recipientSource, expectedLibraryId)
-        val currentLibrary = libraryId.value
-        if (expectedLibraryId != null && expectedLibraryId != currentLibrary) return@transaction null
-        val header = JSONObject(meta("history.header") ?: "{}")
-        val closedKey = "diagnostics.notification.closed.v2." +
-            com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(JSONArray(listOf(deliveryId, recipientSource)).toString())
-        val closed = meta(closedKey)?.let(::JSONObject)
-        if (closed != null && identity.matches(closed, currentLibrary) &&
-            closed.getLong("clearedAt") >= originAt && header.optLong("clearedAt") >= closed.getLong("clearedAt"))
-            return@transaction JSONObject().put("outcome", "cleared").put("clearedAt", closed.getLong("clearedAt"))
-        val saved = meta(identity.receiptKey)?.let(::JSONObject) ?: return@transaction null
-        if (!identity.matches(saved, currentLibrary)) return@transaction null
-        // A previous exact save plus the committed user cutoff also proves closure.
-        // This lets a paired mirror observe clearing without replaying a desktop delivery.
-        if (originAt <= header.optLong("clearedAt"))
-            return@transaction JSONObject().put("outcome", "cleared").put("clearedAt", header.getLong("clearedAt"))
-        val receipts = WorkspaceDeliveryNaming.receipts(header)
-        val lineId = receipts.firstOrNull { WorkspaceDeliveryNaming.matches(identity.deliveryId, it) } ?: return@transaction null
-        val row = JSONObject(meta("history.results") ?: "{}").optJSONObject(lineId) ?: return@transaction null
-        val text = row.opt("content") as? String ?: return@transaction null
-        if (row.optString("id") != lineId || row.optString("role") != "assistant" ||
-            text.isBlank() || saved.opt("displayed") != text) return@transaction null
-        JSONObject().put("outcome", "saved").put("displayed", text)
-    }
-
     private companion object { const val DIAGNOSTIC_OUTBOX = "diagnostics.outbox.v2" }
 
     private fun PersonalTransaction.voiceEpoch(): Long = meta("history.voice.epoch")?.toLong()?.also { require(it >= 0) } ?: 0L

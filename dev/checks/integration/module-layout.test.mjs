@@ -10,7 +10,6 @@ const chatRoot = 'plugin/standard/chat/src/';
 const requiredMoves = [
   ['conversation/Conversation.kt', 'Conversation.kt', 'Conversation'],
   ['conversation/ChatController.kt', 'ChatController.kt', 'ChatController'],
-  ['conversation/WorkspaceNotification.kt', 'WorkspaceNotification.kt', 'acceptWorkspaceNotification'],
   ['context/ContextBudget.kt', 'model/ContextBudget.kt', 'ContextBudget'],
   ['context/ContextCheckpoint.kt', 'history/ContextCheckpoint.kt', 'ContextCheckpoint'],
   ['prompt/SystemPrompt.kt', 'model/SystemPrompt.kt', 'SystemPrompt'],

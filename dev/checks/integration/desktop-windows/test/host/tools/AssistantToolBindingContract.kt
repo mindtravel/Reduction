@@ -1,17 +1,13 @@
 package com.mindtravel.reduction.checks.desktopwindows.host.tools
 
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
-import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
-import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 internal fun verifyAssistantToolBinding(temp: File) {
     val plugins = ToolPlugins(File(temp, "assistant-binding").apply { mkdirs() })
@@ -22,22 +18,15 @@ internal fun verifyAssistantToolBinding(temp: File) {
             .put("provider",JSONObject().put("tool",id.replace('-','_')).put("before","[").put("after","]")),false)
         packages.enable(id,true)
     }
-    val local = plugins.assistantTools(AssistantToolExposure.LOCAL)
-    val phone = plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)
-    val entries = packages.installed().filter { it.enabled && it.kind == "tool" }.sortedBy { it.id }
+    val local = plugins.assistantTools()
     val localNames = local.registry.specs().map { it.name }.toSet()
-    val phoneNames = phone.registry.specs().map { it.name }.toSet()
-    check(phoneNames == setOf("ext_a_binding", "ext_z_binding"))
-    check(localNames == phoneNames + plugins.nativeTools().map { it.spec.name })
-    val expectedScope = JSONArray(listOf("phone/fixture", "turn", JSONArray(entries.map { JSONArray(listOf(it.id,it.epoch)) }))).toString()
-    val scope = MessageDigest.getInstance("SHA-256").digest(expectedScope.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-    check(phone.scope("phone/fixture", "turn") == scope)
-    check(phone.scope("phone/other", "turn") != scope && phone.scope("phone/fixture", "other") != scope)
-    check(phone.registry.execute("ext_a_binding", """{"text":"same input"}""") == "[same input]")
+    check(localNames == setOf("ext_a_binding", "ext_z_binding") + plugins.nativeTools().map { it.spec.name })
+    val scope = local.scope("realtime", "local")
+    check(local.registry.execute("ext_a_binding", """{"text":"same input"}""") == "[same input]")
     packages.enable("ext-a-binding",false)
     packages.enable("ext-a-binding",true)
-    check(phone.registry.executeWithOutcome("ext_a_binding", """{"text":"stale"}""").status == ToolExecution.Status.FAILED)
-    check(plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE).scope("phone/fixture", "turn") != scope)
+    check(local.registry.executeWithOutcome("ext_a_binding", """{"text":"stale"}""").status == ToolExecution.Status.FAILED)
+    check(plugins.assistantTools().scope("realtime", "local") != scope)
 
     val raw = JSONObject("""{"type":"function","name":"local_fixture","strict":true,"parameters":{
       "type":"object","properties":{"value":{"anyOf":[{"type":"number","minimum":0.25},{"type":"null"}]}},
@@ -50,12 +39,6 @@ internal fun verifyAssistantToolBinding(temp: File) {
     val bound = AssistantToolBinding(listOf(native), emptyList())
     check(bound.tools.single() === native && "local_fixture" in bound.registry)
     check(bound.registry.specs().single().toResponsesJson().similar(raw))
-    check(bound.permitsInferenceTool("local_fixture"))
     check(bound.registry.execute("local_fixture", """{"value":0.5}""") == """{"value":0.5}""" && called == 1)
-    check(!phone.permitsInferenceTool("local_fixture"))
-    check(phone.registry.executeWithOutcome("local_fixture", "{}").status == ToolExecution.Status.FAILED && called == 1)
-    val facadeNames = listOf(WorkspaceAssistantProtocol.SEND_REQUEST, WorkspaceAssistantProtocol.READ_RESULT)
-    check(facadeNames.all(phone::permitsInferenceTool))
-    check(facadeNames.none { it in phone.registry }) // Client-owned façade, not a fabricated host executor.
-    println("PASS shared Assistant binding preserves declarations, executor identity, client façade, exposure and stale-epoch rejection")
+    println("PASS shared Assistant binding preserves declarations, executor identity and stale-epoch rejection")
 }
