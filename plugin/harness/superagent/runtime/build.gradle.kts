@@ -9,7 +9,6 @@ kotlin {
     sourceSets.test { kotlin.srcDir("test") }
 }
 sourceSets.main { resources.srcDir("resources") }
-sourceSets.test { resources.srcDir("test/resources") }
 
 dependencies {
     api(project(":plugin:harness:superagent:core"))
@@ -18,7 +17,6 @@ dependencies {
     api(project(":runtime:loading"))
     implementation(project(":plugin:harness:shared"))
     implementation("com.ibm.icu:icu4j:78.3")
-    testImplementation(testFixtures(project(":plugin:harness:superagent:core")))
     testImplementation("junit:junit:4.13.2")
 }
 

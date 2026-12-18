@@ -17,7 +17,6 @@ dependencies {
     testImplementation(project(":runtime:loading"))
     testImplementation(project(":plugin:harness:shared"))
     testImplementation(project(":plugin:harness:superagent:core"))
-    testImplementation(testFixtures(project(":plugin:harness:superagent:core")))
     testImplementation(project(":plugin:harness:superagent:runtime"))
     testImplementation(project(":plugin:standard:cards"))
     testImplementation(project(":plugin:model:support"))

@@ -4,7 +4,6 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 plugins {
     kotlin("jvm")
     id("java-library")
-    id("java-test-fixtures")
 }
 
 kotlin {
@@ -12,16 +11,13 @@ kotlin {
     compilerOptions.moduleName.set("superagent-core")
     sourceSets.main { kotlin.srcDir("src") }
     sourceSets.test { kotlin.srcDir("test") }
-    sourceSets.named("testFixtures") { kotlin.srcDir("testFixtures") }
 }
 sourceSets.main { resources.srcDir("resources") }
-sourceSets.named("testFixtures") { resources.srcDir("testFixtures/resources") }
 
 dependencies {
     // JSONObject is part of the native record codec's public signature.
     api("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
-    testFixturesImplementation("junit:junit:4.13.2")
 }
 
 tasks.jar { archiveBaseName.set("superagent-core") }

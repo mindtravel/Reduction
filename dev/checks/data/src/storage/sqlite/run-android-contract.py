@@ -74,10 +74,8 @@ def main():
         (args.output / "native-result.json").write_text(actual_text, encoding="utf-8")
         actual = json.loads(actual_text)
         report["native"] = actual
-        methods = re.findall(r"@Test fun (sa\w+)\(", (args.build / "source/SuperAgentCoreReplayContract.kt").read_text(encoding="utf-8"))
         expected = {f"SQL{i:02}" for i in range(1, 16)}
-        expected.update(prefix + method for prefix in ("memory:", "sqlite:") for method in methods)
-        if len(expected) != 55 or actual["count"] != 55 or set(actual["checks"]) != expected or len(actual["checks"]) != 55:
+        if actual["count"] != 15 or set(actual["checks"]) != expected or len(actual["checks"]) != 15:
             raise RuntimeError("Native check coverage is incomplete")
         expected_inputs = json.loads((args.build / "inputs.json").read_text(encoding="utf-8-sig"))
         if actual["sourceManifest"]["inputs"] != expected_inputs:

@@ -17,7 +17,7 @@ runtime/api/resources/prompts/catalog/
 
 目录放在 `runtime:api` 的 resources 里，和 `ToolSpec`、`PromptResource` 这些模型协议放在同一个模块。所有工具插件本来就直接依赖 `runtime:api`，因此不需要给 `plugin/tool/**`、`runtime/tool`、`plugin/standard/chat` 增加新的 Gradle 依赖边，也不需要多一个只在启动时用一次的模块。资源随 `runtime:api` 一起打包，运行时从 classpath 按 id 读取。
 
-`plugin/harness/superagent/**` 是固定版本的上游移植，正文不进入这个目录。
+`plugin/harness/superagent/**` 的提示词正文暂时留在该模块自己的资源里，不进入这个目录。
 
 工作流提示词、技能和用户可在「卡片 → 提示词」里改的正文已经由 `plugin/skill` 的 `PromptPack` 按 id 管理，这里不重复搬一份。这个目录负责此前写死在 Kotlin 里的工具说明、字段说明、失败提示，以及 beta 主提示词。
 
@@ -73,7 +73,7 @@ flowchart TB
 - beta harness 的主提示词、主会话工具清单失败提示、工作区问答工具和后台作业工具的说明、执行者的成品卡片规则；
 - 以后新增的、我们自己写的模型可见文字。
 
-不覆盖：`plugin/harness/superagent/**` 的固定上游提示词；卡片、待办、设备等标准插件的正文（它们目前仍由各自模块和 `PromptPack` 管理）。
+不覆盖：`plugin/harness/superagent/**` 的提示词；卡片、待办、设备等标准插件的正文（它们目前仍由各自模块和 `PromptPack` 管理）。
 
 ## 测试怎么写
 
