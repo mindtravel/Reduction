@@ -22,7 +22,7 @@ private const val DEVICE_SETTINGS = "settings.device.v1"
 /** Run the real upgrade on Android KeyStore, AndroidX encrypted preferences and Android SQLite. */
 @Suppress("DEPRECATION")
 internal fun verifyAndroidSettingsMigration(context: Context): JSONObject {
-    check(context.packageName == "com.mindtravel.deepseekassistant.debug") {
+    check(com.mindtravel.reduction.BuildConfig.DEBUG) {
         "Use the debug APK installed in a test emulator"
     }
     val root = Files.createTempDirectory(context.cacheDir.toPath(), "settings-migration-").toFile()

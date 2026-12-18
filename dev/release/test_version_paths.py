@@ -94,7 +94,7 @@ class VersionPathsTest(unittest.TestCase):
                 for name in ("aapt", "apksigner"):
                     self.write("sdk/build-tools/35.0.0/" + name, b"synthetic tool")
                 with patch.object(builder.subprocess, "check_output", return_value=
-                                  "package: name='com.mindtravel.deepseekassistant.internal' versionCode='73' versionName='1.2.3'\n"), \
+                                  "package: name='com.mindtravel.deepseekassistant.beta' versionCode='73' versionName='1.2.3'\n"), \
                      patch.object(builder.subprocess, "run") as signer:
                     self.assertEqual(builder.verify_android_desktop(self.root, apk, jar, "1.2.3", 73,
                                      {"ANDROID_HOME": str(sdk)}, hashes), source)

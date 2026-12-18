@@ -60,15 +60,9 @@ fun stageEntry(id: String, surface: String): List<String> {
 }
 val gateStageTasks: List<String> = stageRows.mapNotNull { it["gradleTask"] as? String }
 
-// The everyday gate: the SuperAgent suites and both hosts still package. Everything else waits for verifyRelease.
+// The SuperAgent suites the release gate runs.
 val superAgentSuites = listOf(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test",
     ":app:desktop-superagent-host:test", ":dev:checks:integration:superagent-runtime:test")
-tasks.register("verifyDaily") {
-    group = "verification"
-    description = "Run the SuperAgent suites and package the desktop and Android debug builds."
-    dependsOn(superAgentSuites, ":platform:windows:installDist", ":platform:android:assembleDebug")
-}
-
 // Compile every source set without running anything. The release pipeline finds a broken
 // caller (Java fixtures, test helpers) only when a downstream suite builds; this task reports
 // the same breakage in minutes, before a candidate is frozen.

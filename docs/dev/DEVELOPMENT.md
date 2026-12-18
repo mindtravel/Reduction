@@ -48,7 +48,8 @@ JDK 17、Node.js 22 或更新版本，以及构建目标平台的对应工具由
 
 ```sh
 ./gradlew :platform:windows:installDist          # 桌面后端分发包
-./gradlew :platform:android:assembleDebug        # Android 调试包
+./gradlew :platform:android:assembleDebug        # Android 调试包（包名同 beta，不能与 beta 并排安装）
+./gradlew :crossDeviceCheck                      # 跨端测试：电脑和手机在 JVM 里配对、同步、断线恢复
 ```
 
 桌面开发预览使用隔离资料目录启动后端和页面；具体入口见 [桌面宿主](../app/desktop.md)。Android 安装包位于 `platform/android/build/outputs/apk/debug/`。

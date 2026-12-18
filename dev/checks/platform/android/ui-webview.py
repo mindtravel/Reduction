@@ -104,7 +104,7 @@ def main():
     with receipt.open("x", encoding="utf-8") as f:
         json.dump(report, f)
 
-    package = "com.mindtravel.deepseekassistant.debug"
+    package = "com.mindtravel.deepseekassistant.beta"
     voice_state = args.output / "voice-guard.json"
     voice_receipt = report["voiceGuard"] = {"evidence": voice_state.name}
     voice_owned = False

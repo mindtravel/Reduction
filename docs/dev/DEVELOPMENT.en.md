@@ -48,7 +48,8 @@ The same check verifies JDK 17, Node.js 22 or newer, and the target platform too
 
 ```sh
 ./gradlew :platform:windows:installDist          # desktop backend distribution
-./gradlew :platform:android:assembleDebug        # Android debug package
+./gradlew :platform:android:assembleDebug        # Android debug package (beta package name; cannot sit beside beta)
+./gradlew :crossDeviceCheck                      # Cross-device check: computer and phone pair, sync and recover in the JVM
 ```
 
 Desktop development preview starts the backend and page with an isolated profile; see [Desktop host](../app/desktop.md). Android packages are written under `platform/android/build/outputs/apk/debug/`.

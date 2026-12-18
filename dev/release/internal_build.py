@@ -306,7 +306,7 @@ def gradle(snapshot, version, code, env, log, timing=None, verify_gate=True):
     args = ["--console=plain", "--continue", f"-PappVersionName={version}", f"-PappVersionCode={code}", "-PupdateManifestUrl="]
     if verify_gate:
         args.append(GATE_TASK)
-    args.extend([source_layout(snapshot).android_task + ":assembleInternal",
+    args.extend([source_layout(snapshot).android_task + ":assembleDebug",
                  source_layout(snapshot).windows_task + ":installDist"])
     try:
         if timing is None:
@@ -518,8 +518,8 @@ def verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs
     require(tools is not None, "Android build tools are unavailable")
     info = subprocess.check_output([str(tools/"aapt"), "dump", "badging", str(apk)], env=env, text=True)
     header = info.splitlines()[0]
-    require("name='com.mindtravel.deepseekassistant.internal'" in header and f"versionCode='{code}'" in header
-            and f"versionName='{version}'" in header, "Internal APK identity or version differs")
+    require("name='com.mindtravel.deepseekassistant.beta'" in header and f"versionCode='{code}'" in header
+            and f"versionName='{version}'" in header, "Candidate APK identity or version differs")
     subprocess.run([str(tools/"apksigner"), "verify", str(apk)], env=env, check=True)
     return source
 
@@ -860,7 +860,7 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
                     write_gate_receipt(gate_path, candidate, gate_identity, source_identity,
                                        source_hash, time.monotonic() - gate_started, log_path)
                 phase("gradle")
-            apk = source_layout(snapshot).apk(snapshot, "internal")
+            apk = source_layout(snapshot).apk(snapshot, "debug")
             distribution = source_layout(snapshot).distribution(snapshot)
             desktop_distribution = build_once.retain_distribution(publish, distribution, candidate)
             jar = distribution/"lib/desktop.jar"

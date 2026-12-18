@@ -222,27 +222,9 @@
     "class": "A"
   },
   {
-    "glob": "dev/checks/integration/pairing/joint-sync.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/integration/pairing/model-route.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients; send_request tool argument.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/integration/pairing/order-materials.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "served web-bundle filename/selector kept for installed clients.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/integration/pairing/paired-media-sync.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
     "class": "B"
   },
   {

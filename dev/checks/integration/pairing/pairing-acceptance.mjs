@@ -197,13 +197,9 @@ const steps = [
 ];
 
 const deviceOnly = [
-  ['joint-sync.mjs', '真机 USB 反向链路', '需要物理 Android、ADB USB reverse 和已安装的插桩 APK。'],
-  ['paired-media-sync.mjs', '完整模拟器旅程', '需要临时 API 35 AVD、模拟器、构建 APK 和 Android SDK；本入口用替身设备覆盖状态机与同步。'],
   ['card-delete-sync.mjs', '双端删除模拟器回归', '由 paired-media-sync 启动临时 AVD；无真机删除覆盖改由 delete-lifecycle 执行。'],
   ['large-library-transfer.mjs', '15 MiB 双端模拟器回归', '需要模拟器数据库与真实 Android WebView；分块与恢复覆盖改由 large-originals 和 phone-library-transfer 执行。'],
-  ['joint-debug.mjs', 'Windows/USB 真机编排', '读取固定 Windows/ADB 配置，需要真实设备、Windows 宿主和构建产物。'],
   ['phone-dot.mjs', '模型授权断线模拟器检查', '由 paired-media-sync 调用，依赖 Android WebView 与 ADB。'],
-  ['model-route.mjs', '模型路由模拟器检查', '由 paired-media-sync 调用，需要 Android 真机或模拟器。'],
   ['order-materials.mjs', '工单材料模拟器检查', '由 paired-media-sync 调用，需要 Android 真机或模拟器。'],
   ['astra-delegation.mjs', '委派模型模拟器检查', '由 paired-media-sync 调用，需要 Android 真机或模拟器。']
 ];

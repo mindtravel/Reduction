@@ -19,7 +19,7 @@ flowchart LR
 
 | | 预览 | Beta | Stable |
 | --- | --- | --- | --- |
-| Android 包名后缀 | `.internal` | `.beta` | 无 |
+| Android 包名后缀 | 不装到手机 | `.beta` | 无 |
 | Windows 安装目录 | `Reduction-internal` | `Reduction-beta` | `Reduction` |
 | 手机更新目录 | 无 | `updates/beta/` | `updates/stable/` |
 | 个人库 | 从 Beta 复制的快照，不参与同步 | 你的真实个人库 | 同一个个人库，经同步保持一致 |

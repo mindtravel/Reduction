@@ -435,7 +435,7 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
 
             tasks = []
             if "android" in run:
-                tasks.append(layout.android_task + ":assembleInternal")
+                tasks.append(layout.android_task + ":assembleDebug")
             if "desktop" in run:
                 tasks.append(layout.windows_task + ":installDist")
             elif "frontend" in run:
@@ -519,7 +519,7 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                 windows_name, windows_sha, windows_receipt_sha = _copy_previous_windows(state, previous, publish)
 
             if "android" in run:
-                apk = layout.apk(snapshot, "internal")
+                apk = layout.apk(snapshot, "debug")
                 require(apk.is_file(), "Android lane produced no APK")
                 if "desktop" in run:
                     with (timing.phase("quick.android", parent="quick") if timing else _null()):

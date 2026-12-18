@@ -62,7 +62,7 @@ class QuickBuildTest(unittest.TestCase):
         names = ("device/android/build.gradle.kts", "version.properties")
         manifest = "\n".join(builder.sha(snapshot / name) + "  " + name for name in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
-        for relative in ("device/android/build/outputs/apk/internal/app-internal.apk",
+        for relative in ("device/android/build/outputs/apk/debug/app-debug.apk",
                          "device/windows/build/install/reduction/lib/desktop.jar"):
             target = snapshot / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -186,7 +186,7 @@ class QuickBuildTest(unittest.TestCase):
         self.assertIn("frontend", result["reused"])
         tasks = self.calls["tasks"][-1]
         self.assertTrue(any(task.endswith(":installDist") for task in tasks))
-        self.assertFalse(any(task.endswith(":assembleInternal") for task in tasks))
+        self.assertFalse(any(task.endswith(":assembleDebug") for task in tasks))
         self.assertEqual(self.calls["gradle"], before + 1)
 
     def test_ic05_unknown_path_runs_every_lane_instead_of_nothing(self):
@@ -254,7 +254,7 @@ class QuickBuildTest(unittest.TestCase):
         self.assertNotIn("android", result["lanes"])
         self.assertNotIn("android", result["reused"])
         tasks = self.calls["tasks"][-1]
-        self.assertFalse(any(task.endswith(":assembleInternal") for task in tasks))
+        self.assertFalse(any(task.endswith(":assembleDebug") for task in tasks))
         self.assertTrue((self.folder(result) / result["windows"]["name"]).is_file())
         qb.verify_quick_stored(self.folder(result), result)
 

@@ -110,14 +110,10 @@ android {
             applicationIdSuffix = ".beta"
             matchingFallbacks += "release"
         }
+        // Local builds and unit tests. It shares the beta package name, so a debug build can never sit
+        // beside beta on a phone: one Reduction package per phone.
         debug {
-            applicationIdSuffix = ".debug"
-        }
-        create("internal") {
-            initWith(getByName("debug"))
-            applicationIdSuffix = ".internal"
-            signingConfig = signingConfigs.getByName("debug")
-            matchingFallbacks += "debug"
+            applicationIdSuffix = ".beta"
         }
     }
 
@@ -159,7 +155,7 @@ android {
 }
 
 androidComponents.onVariants { variant ->
-    val internalSkins = variant.buildType in setOf("internal", "debug")
+    val internalSkins = variant.buildType == "debug"
     val skinGenerator = if (internalSkins) "buildSkins" else "buildReleaseSkins"
     val assetProducers = listOf("assembleWebAssets", skinGenerator, "buildDocumentCatalog")
         .map { rootProject.tasks.named<GenerateWebAssets>(it) }

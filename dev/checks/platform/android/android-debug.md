@@ -2,34 +2,9 @@
 
 连手机之前先运行 `node dev/device/phone.mjs doctor`；它诊断并修复连接，后续 adb 操作都经它进行。说明见[连接手机调试](../../../../docs/platform/android/phone-link.md)。
 
-## 手机与 Windows 联调
+## 手机与电脑联调
 
-在 Windows 的项目根目录执行一次命令。固定配置位于 `dev/checks/integration/pairing/joint-debug.json`，其中可改 USB 端口、目标手机、Windows 工具路径和要执行的检查。选择 `auto-usb` 时自动使用唯一一台已授权的 USB 真机。配置与调试入口放在一起，修改本机路径不会改变产品包的资源。
-
-```powershell
-node dev/checks/integration/pairing/joint-debug.mjs
-```
-
-已有验证过的构建时，先用 `node dev/checks/integration/pairing/joint-debug.mjs --reuse-build --only usb-link` 测通连接。这个命令启动隔离的电脑后端，直接从手机核对连接，无需启动手机应用或麦克风。
-
-默认命令从同一份工作树构建调试 APK、测试 APK 和 Windows 主程序 JAR，核对两端内置来源与文件摘要，再安装独立的调试包。本机 Windows 的 ADB、aapt2、Java 和 apksigner 已集中在 `%LOCALAPPDATA%/ReductionDebug/tools`。其他机器按各自的 Android SDK、JDK 17、Python（含 Pillow）、Node 及带 WebView2 的 Reduction 安装位置调整配置，WSL 构建需要项目的 Gradle 缓存和 Android SDK。桌宠外观测试需要为「Reduction 调试版」开启悬浮窗。构建工具的离线依赖与签名说明见 `bash dev/checks/integration/pairing/build-joint-debug.sh --help`。
-
-| 配置中的检查 | 直接核对的内容 |
-| --- | --- |
-| `usb-link` | 从真机访问本轮 Windows 后端，核对 HTTP 200、协议和库标识，再验证 USB 映射已回收；此项无需安装测试插件 |
-| `frontend` | 两种屏幕尺寸的交互、控件、连接页、设计和无障碍规则，以及浏览器与桌面后端的交互 |
-| `windows-logo` | 隔离 Windows WPF/WebView2 客户端内实际绘制的顶栏 Logo、切肤和重启 |
-| `android-runtime` | USB 手机冷启动、后台返回、前台页面、帧、内存和本轮崩溃 |
-| `android-logo` | 手机 WebView 顶栏、Android 桌面图标和悬浮桌宠的实际图像，切换、重启和恢复 |
-| `two-way-sync` | 手机和 Windows 通过 USB 反向端口使用应用的加密同步协议；双向传卡片和附件，核对改名、文件摘要、中断重试、去重及重启后持久化 |
-
-Windows 使用一次性测试资料目录，手机同步使用调试包缓存中的临时 SQLite 库。USB 映射只转发本轮临时服务的同步路由。这个用例覆盖同步内容和协议，SSH 的主机指纹、局域网发现等连接过程由各自的测试覆盖。
-
-要复测相同构件，可执行 `node dev/checks/integration/pairing/joint-debug.mjs --reuse-build`。要只跑数据传输，加 `--only two-way-sync`。每轮的 `%LOCALAPPDATA%/ReductionDebug/runs/<run>/report.json` 都列出各项状态、用时、独立证据和日志。构建失败或缺少手机会记录为失败或受阻。设备阶段会保留主调试包并清理本轮新增的测试包。
-
-配置中 `connection.windowsPort` 和 `connection.phonePort` 默认填 0，让系统分配空闲端口；需要固定端口时可填写未使用的端口号。每轮报告记录实际端口，结束时核实 USB 转发已移除。中途可以按 Ctrl+C，也可以在另一个终端执行 `node dev/checks/integration/pairing/joint-debug.mjs --stop`。进程会停止安排后续步骤并完成清理，最终结果见同一份报告。手机正在录音时不会接管当前会话；手机测试结束要从系统侧连续两次确认录音和语音服务均已释放。
-
-要定位某一版的回归，用 `--build <构建目录名>` 选择工作目录下已封存的构建。入口会重新核对构建清单中的包身份与各文件 SHA-256，再把这份构建设为后续 `--reuse-build` 使用的版本。
+不连手机先跑跨端测试 `./gradlew :crossDeviceCheck`，说明见[跨端测试](../../../../docs/dev/release-workflow.md#跨端测试)。原来的 USB 联调脚本（`joint-debug.mjs`、`joint-sync.mjs`、`paired-media-sync.mjs`）装的是与 beta 并排的 `.debug` 包，已随该包删除。
 
 ## 安装和性能采样
 
@@ -54,14 +29,14 @@ $env:ADB_LIBUSB = '1'
 
 ## 皮肤设计验收
 
-构建 `:platform:android:assembleDebug` 和 `:platform:android:assembleDebugAndroidTest`。在独立 AVD 上运行下列命令，指定实际的 AVD 名称和串号。
+构建 `:platform:android:assembleDebug` 和 `:platform:android:assembleDebugAndroidTest`。调试包与 beta 同包名（`com.mindtravel.deepseekassistant.beta`），用调试签名，不能和 beta 并排装在同一台手机上。在独立 AVD 上运行下列命令，指定实际的 AVD 名称和串号。
 
 ```sh
 python3 dev/checks/platform/android/ui-webview.py --case skin-appearance \
   --serial "$serial" --avd-name "$avd" --apk "$apk" --test-apk "$test_apk" --output "$evidence"
 ```
 
-在真机复测时，先安装同一对调试 APK，并在手机设置中允许「Reduction 调试版」显示悬浮窗。使用 `--installed-usb --serial "$serial"` 替换 AVD 参数，按需传 `--adb` 与 `--adb-port`。运行器会校验手机上的两个 APK，把切肤操作限定到该调试包。
+在真机复测时，先卸载手机上的 beta，再安装同一对调试 APK，并在手机设置中允许 Reduction 显示悬浮窗。使用 `--installed-usb --serial "$serial"` 替换 AVD 参数，按需传 `--adb` 与 `--adb-port`。运行器会校验手机上的两个 APK，把切肤操作限定到该调试包。
 
 在空白 AVD 上加 `--previous-apk "$old_debug_apk"` 可测同签名覆盖升级。它会记录旧桌面入口，升级后再次打开该入口并核对应用 UID，再运行切肤测试。
 

@@ -68,10 +68,7 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/work.txt` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/skills/alphaxiv-research/SKILL.md` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/tools.json` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
-| `dev/checks/integration/pairing/joint-sync.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/integration/pairing/model-route.mjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument. |
 | `dev/checks/integration/pairing/order-materials.mjs` | B | served web-bundle filename/selector kept for installed clients. |
-| `dev/checks/integration/pairing/paired-media-sync.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/integration/pairing/phone-dot.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/integration/task-management/README.md` | A | Sealed historical test name recorded as evidence; renaming it would falsify the record. |
 | `dev/checks/integration/workspace-tool-wire.mjs` | B | wire actor/route value mirrored by fixtures. |

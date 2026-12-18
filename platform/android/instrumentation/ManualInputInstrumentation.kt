@@ -23,7 +23,7 @@ class ManualInputInstrumentation : Instrumentation() {
         val result = Bundle()
         val run = runCatching {
             val ctx = targetContext
-            check(ctx.packageName.endsWith(".debug") && android.os.Build.MODEL.contains("sdk", true))
+            check(com.mindtravel.reduction.BuildConfig.DEBUG && android.os.Build.MODEL.contains("sdk", true))
             val screen = startActivitySync(Intent().setClassName(ctx,
                 "com.mindtravel.reduction.platform.android.ui.activity.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             val app = AppCore.get(ctx)

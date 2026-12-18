@@ -15,7 +15,7 @@ import {evaluate,markdown,repetitions,scenarios} from './budgets.mjs';
 const {values:{serial,avd,apk,output,adb='adb'}}=parseArgs({options:Object.fromEntries(
   ['serial','avd','apk','output','adb'].map(key=>[key,{type:'string'}]))});
 assert(/^emulator-\d+$/.test(serial)&&avd&&apk&&output,'Supply --serial emulator-N --avd NAME --apk PATH --output NEW_DIRECTORY');
-const pkg='com.mindtravel.deepseekassistant.debug';
+const pkg='com.mindtravel.deepseekassistant.beta';
 const run=promisify(execFile);
 const rpc=async(...args)=>(await run(adb,['-s',serial,...args],{timeout:90000,maxBuffer:16*1024*1024})).stdout.trim();
 const fixture=fileURLToPath(new URL('./fixture.py',import.meta.url));

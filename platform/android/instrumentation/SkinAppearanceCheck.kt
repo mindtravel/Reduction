@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit
 /** Runs only against the debug app. Captures its top bar and native marks in their own surfaces. */
 internal fun verifySkinAppearance(test: Instrumentation, afterRestart: Boolean): String {
     val context = test.targetContext
-    check(context.packageName.endsWith(".debug") && Settings.canDrawOverlays(context))
+    check(com.mindtravel.reduction.BuildConfig.DEBUG && Settings.canDrawOverlays(context))
     fun <T> ui(block: () -> T): T {
         val result = FutureTask(block)
         test.runOnMainSync(result)

@@ -574,7 +574,7 @@ class InternalBuildTest(unittest.TestCase):
         names = ("device/android/build.gradle.kts", "version.properties")
         manifest = "\n".join(builder.sha(snapshot/n)+"  "+n for n in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
-        for relative in ("device/android/build/outputs/apk/internal/app-internal.apk", "device/windows/build/install/reduction/lib/desktop.jar"):
+        for relative in ("device/android/build/outputs/apk/debug/app-debug.apk", "device/windows/build/install/reduction/lib/desktop.jar"):
             target = snapshot/relative
             target.parent.mkdir(parents=True, exist_ok=True)
             with ZipFile(target, "w") as z:
@@ -621,7 +621,7 @@ class InternalBuildTest(unittest.TestCase):
         names = ("device/android/build.gradle.kts", "version.properties")
         manifest = "\n".join(builder.sha(snapshot/n)+"  "+n for n in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
-        for relative in ("device/android/build/outputs/apk/internal/app-internal.apk",
+        for relative in ("device/android/build/outputs/apk/debug/app-debug.apk",
                          "device/windows/build/install/reduction/lib/desktop.jar"):
             target = snapshot/relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -779,7 +779,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         sdk.mkdir(parents=True)
         for name, data in {
             "apksigner":"#!/bin/sh\nexit 0\n",
-            "aapt":"#!/bin/sh\necho \"package: name='com.mindtravel.deepseekassistant.internal' versionCode='$EXPECTED_INTERNAL_CODE' versionName='1.2.3'\"\n",
+            "aapt":"#!/bin/sh\necho \"package: name='com.mindtravel.deepseekassistant.beta' versionCode='$EXPECTED_INTERNAL_CODE' versionName='1.2.3'\"\n",
         }.items():
             (sdk/name).write_text(data)
             (sdk/name).chmod(0o755)
@@ -1113,7 +1113,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
 
     def test_changed_compiled_manifest_is_rejected(self):
         self.fake_gradle(self.repo,"1.2.3",73,{"REDUCTION_DATA_DIR":"fixture"},None)
-        apk = self.repo/"device/android/build/outputs/apk/internal/app-internal.apk"
+        apk = self.repo/"device/android/build/outputs/apk/debug/app-debug.apk"
         jar = self.repo/"device/windows/build/install/reduction/lib/desktop.jar"
         with self.assertRaisesRegex(ValueError,"Build input missing or excluded"):
             builder.verify_android_desktop(self.repo,apk,jar,"1.2.3",73,{},{})
@@ -1327,7 +1327,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         self.assertNotIn(":verifyRelease", reused)
         self.assertIn("--continue", reused)
         layout = builder.source_layout(self.repo)
-        self.assertIn(layout.android_task + ":assembleInternal", reused)
+        self.assertIn(layout.android_task + ":assembleDebug", reused)
         self.assertIn(layout.windows_task + ":installDist", reused)
         with patch.object(builder.subprocess, "run") as execute:
             builder.gradle(self.repo, "1.2.3", 73, {"PATH": "/bin"}, None, verify_gate=True)

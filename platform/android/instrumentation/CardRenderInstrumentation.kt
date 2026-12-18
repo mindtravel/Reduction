@@ -38,8 +38,6 @@ class CardRenderInstrumentation : Instrumentation() {
     private var webViewReceipt = ""
     private var skinPhase: String? = null
     private var skinReceipt = ""
-    private var jointSyncArgs: Bundle? = null
-    private var jointSyncReceipt = ""
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         deviceTest = arguments?.getString("case") == "capability-devices"
@@ -51,17 +49,12 @@ class CardRenderInstrumentation : Instrumentation() {
         webViewTest = arguments?.getString("case") == "ui-webview"
         exportCommitTest = arguments?.getString("case") == "card-export-commit"
         skinPhase = arguments?.getString("case")?.takeIf { it == "skin-appearance" || it == "skin-appearance-restart" }
-        jointSyncArgs = arguments?.takeIf { it.getString("case") == "joint-desktop-sync" }
         start()
     }
     override fun onStart() {
         val test = runCatching {
             if (typedSqliteTest) {
                 typedSqliteReceipt = verifyTypedSqlite(targetContext)
-                return@runCatching
-            }
-            jointSyncArgs?.let {
-                jointSyncReceipt = checkJointDesktopSync(targetContext, it).toString()
                 return@runCatching
             }
             skinPhase?.let { phase ->
@@ -183,7 +176,6 @@ class CardRenderInstrumentation : Instrumentation() {
         finish(if (test.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply { putString("result", test.exceptionOrNull()?.stackTraceToString() ?: when {
                 typedSqliteTest -> typedSqliteReceipt
-                jointSyncArgs != null -> jointSyncReceipt
                 skinPhase != null -> skinReceipt
                 webViewTest -> webViewReceipt
                 exportCommitTest -> exportCommitReceipt
