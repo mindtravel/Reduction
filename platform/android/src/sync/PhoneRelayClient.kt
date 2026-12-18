@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.platform.android.sync
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -70,13 +71,14 @@ class PhoneRelayClient(
             else -> 17 * 1024 * 1024
         }
         val reply = request(if (route == "health") "GET" else "POST", backend(path), credential, body, null, cancellation, limit)
+        // A gateway error means the desktop tunnel is reconnecting: the same request may be sent again.
+        if (reply.status in RETRYABLE_STATUS) throw NetworkException("电脑暂时不可用")
         check(reply.status == 200) {
             when (reply.status) {
                 426 -> "版本过旧，请同时升级电脑、服务器和手机上的 Reduction"
                 401 -> "电脑配对已失效，请重新扫码连接"
                 403 -> "电脑配对已失效，请重新扫码连接"
                 409 -> "电脑个人库已变化，请重新扫码"
-                503 -> "电脑暂时不可用"
                 else -> "暂时无法连接已配对的电脑"
             }
         }
@@ -132,6 +134,8 @@ class PhoneRelayClient(
     }
 
     companion object {
+        /** Relay or tunnel gateway errors; pairing and version refusals (401/403/409/426) are not retried. */
+        val RETRYABLE_STATUS = setOf(502, 503, 504)
         const val DEFAULT_BASE_URL = "https://ai.7-sunday.com/Reduction/relay"
     }
 }

@@ -187,23 +187,24 @@ const historyLine = fields({
   speech:optional(text),
   spoken:optional(text),
   merged:optional(flag),
+  failed:optional(flag),
   cards:optional(array(replyCard)),
   undos:optional(array(replyUndo)),
   pointer:optional(pointerContext),
 });
-export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken' | 'merged' | 'cards' | 'undos' | 'pointer'> & {
+export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken' | 'merged' | 'failed' | 'cards' | 'undos' | 'pointer'> & {
   attachments?: {id:string;name:string;mime:string}[];
   diagnostic?: {conversationId:string;originMessageId:string;contentDigest:string};
-  speech?: string; spoken?: string; merged?: boolean;
+  speech?: string; spoken?: string; merged?: boolean; failed?: boolean;
   cards?: {title:string;href:string}[];
   undos?: {title:string;href:string;beforeRevision:string}[];
   pointer?: ReturnType<typeof pointerContext>;
 };
 export function decodeHistory(value: unknown): HistoryLine[] {
-  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, merged, cards, undos, pointer, ...line}) => ({
+  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, merged, failed, cards, undos, pointer, ...line}) => ({
     ...line, ...(attachments ? {attachments} : {}),
     ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech}), ...(spoken === undefined ? {} : {spoken}),
-    ...(merged === undefined ? {} : {merged}), ...(cards === undefined ? {} : {cards}),
+    ...(merged === undefined ? {} : {merged}), ...(failed === undefined ? {} : {failed}), ...(cards === undefined ? {} : {cards}),
     ...(undos === undefined ? {} : {undos}),
     ...(pointer === undefined ? {} : {pointer: Object.fromEntries(Object.entries(pointer).filter(([, value]) => value !== undefined)) as ReturnType<typeof pointerContext>})
   }));

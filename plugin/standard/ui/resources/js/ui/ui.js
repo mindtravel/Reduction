@@ -145,7 +145,8 @@ function isDesktopClient() {
   return document.documentElement.classList.contains('desktop-client');
 }
 
-if (isDesktopClient() && els.tabCards) els.tabCards.textContent = '任务';
+// Both ends say 对话 and 任务; the task plugin offers folder opening and binding on the desktop only.
+if (els.tabCards) els.tabCards.textContent = '任务';
 
 /** 'single' is the ordinary tabs, the conversation first; 'split' is the conversation beside the cards. */
 export function effectivePaneLayout() {
@@ -700,7 +701,8 @@ function createMessageNode(message) {
   messageMenu.bind(bubble, message);
   if (message.role === 'assistant') row.appendChild(trace);
   row.appendChild(bubble);
-  if (message.role === 'user' && message.localFailed) {
+  // A send the host refused (localFailed), or a saved message whose turn failed (failed).
+  if (message.role === 'user' && (message.localFailed || message.failed)) {
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'send-retry';

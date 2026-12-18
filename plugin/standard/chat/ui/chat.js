@@ -243,7 +243,16 @@ export function sendText(raw, voiceId = '', options = {}) {
 
 export function retryMessage(message) {
   const retry = retryableMessages.get(message);
-  return retry ? retry() : Promise.resolve(false);
+  if (retry) return retry();
+  // A saved message whose turn failed: the host answers it again through its normal reply path.
+  if (!message?.failed || !message.id || !state.messages.includes(message)) return Promise.resolve(false);
+  delete message.failed;
+  ui.renderAll();
+  const restore = () => {
+    if (state.messages.includes(message)) { message.failed = true; ui.renderAll(); }
+    return false;
+  };
+  return callBridgeAsync('retryMessage', message.id).then(started => started === true || restore(), restore);
 }
 
 /** A new exchange has begun, typed or spoken: draw what was said and a place for the reply. */
@@ -270,7 +279,10 @@ function placeAssistantAfterOrigin(assistant, originMessageId) {
   ui.els.messages.insertBefore(assistant.bubble.parentElement, ui.els.messages.children[origin + 1]);
 }
 
+let replyOriginId = '';
+
 function startAssistantReply(id, originMessageId = '') {
+  replyOriginId = originMessageId;
   state.busy = true;
   ui.updateControls();
 
@@ -467,6 +479,10 @@ export function handleDone(id, full) {
 export function handleError(id, message) {
   if (id !== state.chatId) return;
   closeReply();
+  // The host saved this message as failed; offer the same 「重试」 as after a reload.
+  const origin = state.messages.find(line => line.role === 'user' && replyOriginId && line.id === replyOriginId &&
+    !line.localPending && !line.localSubmission && !line.localFailed && !line.merged);
+  if (origin) { origin.failed = true; ui.renderAll(); }
   ui.setStatus('');
   ui.toast(message || '请求失败');
 }

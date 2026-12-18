@@ -260,7 +260,30 @@ class Conversation(
         val index = lines.indexOfFirst { it.id == messageId && it.role == Role.USER }
         if (index < 0 || lines[index].failed || lines[index].merged) return
         lines[index] = lines[index].copy(failed = true)
-        if (!save()) lines[index] = lines[index].copy(failed = false)
+        if (!save()) { lines[index] = lines[index].copy(failed = false); return }
+        // The page draws the 「重试」 button from the saved flag.
+        runCatching { emitter.onHistoryChanged() }
+    }
+
+    /**
+     * The person asked to answer a saved message whose turn failed (the 「重试」 button). It runs
+     * through the same reply path as a new message, with the conversation up to that message.
+     */
+    fun retry(messageId: String): Boolean {
+        val settings = settingsRepository.load()
+        synchronized(this) {
+            if (!ensureHistory()) return false
+            val index = lines.indexOfFirst { it.id == messageId && it.role == Role.USER }
+            if (index < 0 || !lines[index].failed || lines[index].merged || messageId in activeOrigins) return false
+            val line = lines[index]
+            val id = UUID.randomUUID().toString()
+            chat.configurationError(settings, line.content)?.let { emitter.onError(id, "$it，然后再点重试。"); return false }
+            lines[index] = line.copy(failed = false)
+            if (!save()) { lines[index] = line; return false }
+            val started = reply(id, settings, lines.take(index + 1), (line.shown ?: line.content).trim().ifEmpty { line.content })
+            if (!started) markFailed(messageId)
+            return started
+        }
     }
 
     /**
@@ -834,6 +857,7 @@ class Conversation(
             .put("role", if (line.role == Role.USER) "user" else "assistant")
             .put("content", line.shown ?: line.content).apply {
                 if (line.merged) put("merged", true)
+                if (line.failed && line.role == Role.USER && !line.merged) put("failed", true)
                 line.speech?.let { put("speech", it) }
                 line.spoken?.let { put("spoken", it) }
                 line.pointerContext?.let { put("pointer", it.toJson()) }
