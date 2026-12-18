@@ -4,6 +4,8 @@
 
 Codex 的登录检查、程序查找、版本探测、隔离参数、会话和角色都收在 `plugin/model/codex` 插件里，经 PluginHost 清单注册为 `SubscriptionModelPlugin`。通用模型层和桌面宿主只通过这个接口读取安装、登录、模型和能力，不在源码里写 Codex 分支；`verifyPluginBoundaries` 的 BM15 检查会拒绝通用模块或宿主重新写回 Codex 标识。
 
+Codex 自动更新会换到新的版本目录并删掉旧目录。插件每次读取安装状态和启动 Codex 进程前都重新定位：`REDUCTION_CODEX_EXE` 指向的文件还在就用它；不在了，只在同一安装布局里找最新的同级版本（`OpenAI\Codex\bin\<hash>\codex.exe`，或同一发布者的 `OpenAI.Codex_<版本>_<架构>__<发布者>\app\resources\codex.exe`），不到别处搜索，所以更新后不用重启 Reduction。
+
 ## 登录检查
 
 ```mermaid

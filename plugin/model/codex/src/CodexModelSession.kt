@@ -217,13 +217,15 @@ class CodexModelSession(
         if (wire != null) return
         val catalog = CodexModelCatalog.write(model, capabilities)
         catalogFile = catalog
-        val started = CodexServer.start(executable, lifetime, progressTimeoutMillis, model)
+        // A long-lived session may relaunch after Codex updated itself; follow the new install.
+        val program = CodexLocator.resolve(executable.path) ?: executable
+        val started = CodexServer.start(program, lifetime, progressTimeoutMillis, model)
         server = started
         val connection = CodexWire({ started.readLine() }, started::write)
         wire = connection
         try {
             val identity = connection.initialize()
-            CodexVersion.require(identity.version, executable)
+            CodexVersion.require(identity.version, program)
             if (identity.status != CodexSubscription.Status.Ready) {
                 throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE,
                     if (identity.status == CodexSubscription.Status.WrongAuth) "请使用 ChatGPT 登录，不能用 API 密钥代替订阅"
