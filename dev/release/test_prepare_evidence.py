@@ -42,7 +42,7 @@ class PrepareEvidenceTest(unittest.TestCase):
             path.write_text("fixture")
 
     def test_failed_android_step_keeps_failure_receipt_tests_output_and_logs(self):
-        internal = self.state / "internal" / CANDIDATE
+        internal = self.state / "build" / CANDIDATE
         channels.save(internal / "candidate.json", {
             "candidate": CANDIDATE, "sourceTarSha256": "b" * 64,
             "sourceVersion": SOURCE, "versionCode": 42})

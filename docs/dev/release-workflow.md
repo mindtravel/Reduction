@@ -385,11 +385,11 @@ bash dev/release/release.sh prune
 bash dev/release/release.sh prune --apply
 ```
 
-预演和实际删除共用同一份计划。永久保留：任何渠道、任何版本 `seal.json` 命名的候选；`internal/latest.json` 命名的候选；带 `verified.json` 的已发布版本目录；锁文件；按 `candidate.json` 修改时间最新的 3 个内部候选；24 小时内出现的路径；`superseded/`。删除旧候选时，同候选的 `build-runs/`、`frontend-evidence/` 一起删除。只有候选未被 live `.frozen-*/stage.json` 命名时，才删除对应的 `.resume-*`；渠道 `failures/` 和 `internal-validation-*.log` 只删除超过 14 天的部分。
+预演和实际删除共用同一份计划。Beta 的构建目录是 `~/.local/state/reduction/channels/build/`（旧名 `internal/`，构建或 `release.sh` 首次运行时若只有旧目录就一次性改名）。保留：`beta/latest.json`、最新 Beta 版本 `seal.json`、`build/latest.json`、`build/quick/latest.json` 和 live `.frozen-*/stage.json` 命名的候选；此外封存区和快速区各只留按 `candidate.json` 修改时间最新的 1 个候选。各区 `frontend-evidence/` 只留保留候选的和最新 1 份，`build-runs/` 只留保留候选的和最新 10 份。`.resume-*` 只留最新 1 个和 live 检查点对应的。已发布版本目录、锁文件和 `superseded/` 不动；渠道 `failures/` 和 `internal-validation-*.log` 只删除超过 14 天的部分。
 
-正在发布时入口直接拒绝：它会对 `internal/.build.lock` 和各渠道锁做同样的非阻塞 flock，任意一把锁被持有就列出锁名并退出，不删除任何路径。所有计划路径先解析再检查，符号链接或解析到状态目录之外的路径一律拒绝。删除沿用仓库现有做法：先改名为 `.retired-prune-*`，fsync 父目录，再移除。不要在有发布运行时执行 `--apply`，也不要在真实状态目录上试验删除。
+正在发布时入口直接拒绝：它会对 `build/.build.lock`（及旧名 `internal/.build.lock`）和各渠道锁做同样的非阻塞 flock，任意一把锁被持有就列出锁名并退出，不删除任何路径。所有计划路径先解析再检查，符号链接或解析到状态目录之外的路径一律拒绝。删除沿用仓库现有做法：先改名为 `.retired-prune-*`，fsync 父目录，再移除。不要在有发布运行时执行 `--apply`，也不要在真实状态目录上试验删除。
 
-隔离回归使用临时状态树，覆盖封存、最新、已发布、最新三个、24 小时、失败日志、live/stale resume、被持有锁和符号链接：
+隔离回归使用临时状态树，覆盖封存、最新、只留最新一个、证据与构建日志数量、失败日志、live/stale resume、旧目录名、被持有锁和符号链接：
 
 ```bash
 cd dev/release && python3 -m unittest test_state_retention

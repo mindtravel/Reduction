@@ -24,6 +24,16 @@ def next_release(state):
     return f"{major}.{minor}.{patch + 1}", code + 1
 
 
+def build_dir(state):
+    """The Beta build directory; a legacy internal/ folder is renamed once on first use."""
+    state = Path(state)
+    build, legacy = state / "build", state / "internal"
+    if legacy.is_dir() and not legacy.is_symlink() and not os.path.lexists(build):
+        os.rename(legacy, build)
+        sync_directory(state)
+    return build
+
+
 def sync_directory(path):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:

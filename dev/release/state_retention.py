@@ -10,20 +10,27 @@ import stat
 import sys
 import time
 
-from release_state import sync_directory
+from release_state import VERSION, sync_directory
 
 DIGEST = re.compile(r"[a-f0-9]{64}")
-NEWEST_CANDIDATES = 3
-YOUNG_SECONDS = 24 * 60 * 60
+KEEP_BUILD_RUNS = 10
 FAILURE_SECONDS = 14 * 24 * 60 * 60
 LOG_PATTERN = "internal-validation-*.log"
+# Old and new build-directory names: a lock under either means a build may be running.
 LOCK_PATHS = (
+    Path("build/.build.lock"),
     Path("internal/.build.lock"),
     Path("internal.lock"),
     Path("beta.lock"),
     Path("beta.prepare.lock"),
 )
 RETIRED_PREFIX = ".retired-prune-"
+
+
+def build_root(root):
+    """The Beta build directory, read-only: build/, or internal/ before its one-time rename."""
+    build = root / "build"
+    return build if _lstat(build) is not None or _lstat(root / "internal") is None else root / "internal"
 
 
 class RetentionError(ValueError):
@@ -72,10 +79,15 @@ def _candidate_name(value):
     return value if isinstance(value, str) and DIGEST.fullmatch(value) else None
 
 
+def _version(seal_path):
+    return tuple(int(part) for part in seal_path.parent.name.split("."))
+
+
 def sealed_candidates(root):
-    """Candidates named by Beta's latest record and by any seal, including archived superseded seals."""
+    """Candidates named by Beta's latest record and by its newest version seal; older seals keep only their files."""
+    seals = [path for path in root.glob("beta/*/seal.json") if VERSION.fullmatch(path.parent.name)]
     found = set()
-    for seal_path in [root / "beta/latest.json", *root.glob("*/*/seal.json")]:
+    for seal_path in [root / "beta/latest.json", *sorted(seals, key=_version)[-1:]]:
         seal = _read_json(seal_path, root)
         candidate = _candidate_name(seal.get("candidate")) if isinstance(seal, dict) else None
         if candidate:
@@ -83,37 +95,26 @@ def sealed_candidates(root):
     return found
 
 
-def latest_candidate(root):
-    record = _read_json(root / "internal/latest.json", root)
+def _pointer(path, root):
+    record = _read_json(path, root)
     if record is None:
         return None
+    name = _relative(path, root)
     if not isinstance(record, dict):
-        raise RetentionError("invalid internal/latest.json")
+        raise RetentionError(f"invalid {name}")
     candidate = _candidate_name(record.get("candidate"))
     if record.get("candidate") is not None and candidate is None:
-        raise RetentionError("invalid candidate in internal/latest.json")
-    return candidate
-
-
-def quick_latest_candidate(root):
-    record = _read_json(root / "internal" / "quick" / "latest.json", root)
-    if record is None:
-        return None
-    if not isinstance(record, dict):
-        raise RetentionError("invalid internal/quick/latest.json")
-    candidate = _candidate_name(record.get("candidate"))
-    if record.get("candidate") is not None and candidate is None:
-        raise RetentionError("invalid candidate in internal/quick/latest.json")
+        raise RetentionError(f"invalid candidate in {name}")
     return candidate
 
 
 def live_resume_candidates(root):
     """Candidates whose frozen checkpoint may still resume into a build."""
     found = set()
-    internal = root / "internal"
-    if _check(internal, root) is None:
+    build = build_root(root)
+    if _check(build, root) is None:
         return found
-    for frozen in sorted(internal.glob(".frozen-*")):
+    for frozen in sorted(build.glob(".frozen-*")):
         info = _check(frozen, root)
         if info is None or not stat.S_ISDIR(info.st_mode):
             continue
@@ -158,16 +159,14 @@ class Plan:
         return sum(removal.size for removal in self.removals)
 
 
-def _candidate_mtime(entry):
-    receipt = entry / "candidate.json"
-    info = _lstat(receipt)
-    if info is not None:
-        return info.st_mtime
+def _mtime(entry):
     return entry.lstat().st_mtime
 
 
-def _candidate_age_mtime(entry):
-    return max(_candidate_mtime(entry), entry.lstat().st_mtime)
+def _candidate_mtime(entry):
+    receipt = entry / "candidate.json"
+    info = _lstat(receipt)
+    return info.st_mtime if info is not None else _mtime(entry)
 
 
 def _add_removal(removals, seen, path, kind, root):
@@ -180,77 +179,66 @@ def _add_removal(removals, seen, path, kind, root):
     removals.append(Removal(path, kind, _path_size(path, root)))
 
 
+def _children(folder, root, digest_only=True):
+    info = _check(folder, root)
+    if info is None or not stat.S_ISDIR(info.st_mode):
+        return []
+    found = []
+    for entry in sorted(folder.iterdir()):
+        if digest_only and not DIGEST.fullmatch(entry.name):
+            continue
+        entry_info = _check(entry, root)
+        if entry_info is not None and stat.S_ISDIR(entry_info.st_mode):
+            found.append(entry)
+    return found
+
+
+def _newest(entries, count, key=_mtime):
+    return set(sorted(entries, key=key, reverse=True)[:count])
+
+
+def _prune_area(area, prefix, protected, removals, seen, root):
+    """Keep the newest candidate with a receipt, every protected one, their evidence and logs,
+    the newest frontend evidence and the newest build-run logs; plan to remove the rest."""
+    candidates = _children(area, root)
+    with_receipt = [entry for entry in candidates if _lstat(entry / "candidate.json") is not None]
+    kept = protected | {entry.name for entry in _newest(with_receipt, 1, _candidate_mtime)}
+    for entry in candidates:
+        if entry.name not in kept:
+            _add_removal(removals, seen, entry, prefix + "candidate", root)
+    for name, count in (("frontend-evidence", 1), ("build-runs", KEEP_BUILD_RUNS)):
+        entries = _children(area / name, root)
+        newest = _newest(entries, count)
+        for entry in entries:
+            if entry.name not in kept and entry not in newest:
+                _add_removal(removals, seen, entry, prefix + name, root)
+    return candidates
+
+
 def build_plan(root, now=None):
     if now is None:
         now = time.time()
     root = Path(root)
-    internal = root / "internal"
-    protected = sealed_candidates(root)
-    latest = latest_candidate(root)
-    if latest:
-        protected.add(latest)
+    build = build_root(root)
+    quick = build / "quick"
     live_resume = live_resume_candidates(root)
-
-    candidates = []
-    if _check(internal, root) is not None:
-        for entry in sorted(internal.iterdir()):
-            if not DIGEST.fullmatch(entry.name):
-                continue
-            info = _check(entry, root)
-            if info is None or not stat.S_ISDIR(info.st_mode):
-                continue
-            candidates.append(entry)
-    with_receipt = [entry for entry in candidates if _lstat(entry / "candidate.json") is not None]
-    newest = {entry.name for entry in sorted(with_receipt, key=_candidate_mtime, reverse=True)[:NEWEST_CANDIDATES]}
+    protected = sealed_candidates(root) | live_resume
+    protected |= {name for name in (_pointer(build / "latest.json", root),
+                                    _pointer(quick / "latest.json", root)) if name}
 
     removals = []
     seen = set()
-    for entry in candidates:
-        if entry.name in protected or entry.name in newest:
-            continue
-        if now - _candidate_age_mtime(entry) < YOUNG_SECONDS:
-            continue
-        _add_removal(removals, seen, entry, "candidate", root)
-        for name in ("build-runs", "frontend-evidence"):
-            _add_removal(removals, seen, internal / name / entry.name, name, root)
+    candidates = _prune_area(build, "", protected, removals, seen, root)
+    _prune_area(quick, "quick-", protected, removals, seen, root)
 
-    quick = internal / "quick"
-    quick_latest = quick_latest_candidate(root)
-    if quick_latest:
-        protected.add(quick_latest)
-    quick_candidates = []
-    if _check(quick, root) is not None:
-        for entry in sorted(quick.iterdir()):
-            if not DIGEST.fullmatch(entry.name):
-                continue
-            info = _check(entry, root)
-            if info is None or not stat.S_ISDIR(info.st_mode):
-                continue
-            quick_candidates.append(entry)
-        quick_with_receipt = [entry for entry in quick_candidates
-                              if _lstat(entry / "candidate.json") is not None]
-        quick_newest = {entry.name for entry in sorted(quick_with_receipt, key=_candidate_mtime,
-                                                       reverse=True)[:NEWEST_CANDIDATES]}
-        for entry in quick_candidates:
-            if entry.name in protected or entry.name in quick_newest:
-                continue
-            if now - _candidate_age_mtime(entry) < YOUNG_SECONDS:
-                continue
-            _add_removal(removals, seen, entry, "quick-candidate", root)
-            for name in ("build-runs", "frontend-evidence"):
-                _add_removal(removals, seen, quick / name / entry.name, "quick-" + name, root)
-
-    if _check(internal, root) is not None:
-        for entry in sorted(internal.glob(".resume-*")):
-            info = _check(entry, root)
-            if info is None:
-                continue
-            kept = entry.name[len(".resume-"):]
-            if any(candidate.startswith(kept) for candidate in live_resume):
-                continue
-            if now - info.st_mtime < YOUNG_SECONDS:
-                continue
-            _add_removal(removals, seen, entry, "resume", root)
+    resumes = [entry for entry in sorted(build.glob(".resume-*")) if _check(entry, root) is not None] \
+        if _check(build, root) is not None else []
+    newest_resume = _newest(resumes, 1)
+    for entry in resumes:
+        kept = entry.name[len(".resume-"):]
+        if entry in newest_resume or any(candidate.startswith(kept) for candidate in live_resume):
+            continue
+        _add_removal(removals, seen, entry, "resume", root)
 
     for failures in sorted(root.glob("*/failures")):
         info = _check(failures, root)
@@ -302,9 +290,9 @@ def _retire_and_remove(path, root):
 
 
 def _cleanup_retired(root):
-    parents = [root, root / "internal", root / "internal/build-runs", root / "internal/frontend-evidence",
-               root / "internal/quick", root / "internal/quick/build-runs",
-               root / "internal/quick/frontend-evidence",
+    build = build_root(root)
+    parents = [root, build, build / "build-runs", build / "frontend-evidence",
+               build / "quick", build / "quick/build-runs", build / "quick/frontend-evidence",
                root / "beta/failures"]
     for parent in parents:
         info = _check(parent, root)

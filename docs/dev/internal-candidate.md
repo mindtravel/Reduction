@@ -19,7 +19,7 @@ bash dev/release/release.sh quick --desktop-only
 | 回执 | `gate.outcome = not-run`，列出跑过的道 | `gate.outcome = passed` |
 | 能装本机 | 能 | 能 |
 | 能 prepare | 拒绝，提示运行 `ship` | 允许 |
-| 记录位置 | `~/.local/state/reduction/channels/internal/quick/` | `~/.local/state/reduction/channels/internal/<候选摘要>/` |
+| 记录位置 | `~/.local/state/reduction/channels/build/quick/` | `~/.local/state/reduction/channels/build/<候选摘要>/` |
 
 ## 总图
 
@@ -104,7 +104,7 @@ flowchart TD
 
 - Gradle 各道（`desktop`、`android`）合并成**一次** Gradle 调用，任务的并集一次跑完，避免两个 Gradle 进程争同一个 daemon。
 - `frontend` 和 `windows-package` 各自在独立线程/子进程中运行，彼此并行；它们都不再启动第二个 Gradle。
-- 每条道有自己的日志：`internal/quick/build-runs/<候选摘要>/<运行ID>/<道>.log`。
+- 每条道有自己的日志：`build/quick/build-runs/<候选摘要>/<运行ID>/<道>.log`。
 - 每条道有自己的 `timing.phase("quick.<道>")`。失败信息包含道名和日志路径。
 
 ## 哪些道会复用
