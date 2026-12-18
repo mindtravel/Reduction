@@ -48,7 +48,11 @@ class DoubaoRealtime(
 
     /** One press-to-talk utterance. Send microphone frames, read partials, then [Listen.finish] for the final text. */
     fun listen(apiKey: String, onPartial: (finalized: String, tentative: String) -> Unit): Listen =
-        Listen(apiKey, onPartial).also { it.begin() }
+        Listen(apiKey, false, onPartial).also { it.begin() }
+
+    /** Like [listen], but on a connection of its own even when a prepared one is waiting. */
+    fun listenFresh(apiKey: String, onPartial: (finalized: String, tentative: String) -> Unit): Listen =
+        Listen(apiKey, true, onPartial).also { it.begin() }
 
     /**
      * Opens the next listen connection ahead of the key press, so the press itself waits for nothing.
@@ -56,7 +60,7 @@ class DoubaoRealtime(
      */
     fun prewarm(apiKey: String) {
         if (apiKey.isBlank()) return
-        spare.get()?.let { if (it.usable(apiKey)) return }
+        spare.get()?.let { if (it.unusable(apiKey) == null) return }
         if (!warming.compareAndSet(false, true)) return
         Thread({
             val wire = Wire(apiKey, transcriptionEndpoint, "豆包听写")
@@ -72,18 +76,19 @@ class DoubaoRealtime(
     }
 
     private inner class Spare(val key: String, val wire: Wire, val openedNs: Long) {
-        fun usable(apiKey: String) = key == apiKey && !wire.dead &&
-            System.nanoTime() - openedNs < TimeUnit.MILLISECONDS.toNanos(SPARE_MAX_AGE_MILLIS)
+        fun ageMillis() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - openedNs)
+
+        /** Why this spare must not carry a press, or null when it can. */
+        fun unusable(apiKey: String): String? = when {
+            key != apiKey -> "key"
+            wire.dead -> "closed"
+            ageMillis() >= SPARE_MAX_AGE_MILLIS -> "age"
+            else -> wire.queuedEnd()
+        }
     }
     private val spare = java.util.concurrent.atomic.AtomicReference<Spare?>()
     private val warming = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    private fun takeSpare(apiKey: String): Wire? {
-        val held = spare.getAndSet(null) ?: return null
-        if (held.usable(apiKey)) return held.wire
-        held.wire.close()
-        return null
-    }
 
     private fun listenCreate(): JSONObject {
         val input = JSONObject()
@@ -139,6 +144,19 @@ class DoubaoRealtime(
         }
 
         fun send(event: JSONObject): Boolean = socket?.send(event.toString()) ?: false
+
+        /**
+         * Nobody reads a spare while it waits, so an end the service already sent (an error, a failed
+         * or closed session) sits unread in [incoming]; a press must not inherit it.
+         */
+        fun queuedEnd(): String? = incoming.firstNotNullOfOrNull { event ->
+            when (event) {
+                is Event.Failure -> "failure"
+                Event.Closed -> "closed"
+                is Event.Text -> runCatching { JSONObject(event.json).optString("type") }.getOrNull()
+                    ?.takeIf { it in ENDING_EVENTS }
+            }
+        }
 
         protected fun onText(text: String) {
             incoming.offer(Event.Text(text))
@@ -202,11 +220,26 @@ class DoubaoRealtime(
     /** Microphone-in, text-out. Partials are the current sentence's whole tentative text. */
     inner class Listen internal constructor(
         private val apiKey: String,
+        fresh: Boolean,
         private val onPartial: (finalized: String, tentative: String) -> Unit
     ) {
-        private val adopted = takeSpare(apiKey)
+        private val offered = if (fresh) null else spare.getAndSet(null)
+        /** Why the prepared connection on offer was thrown away, or null when none was or it was used. */
+        val spareDiscarded: String? = offered?.unusable(apiKey)
+        /** Age of the prepared connection on offer when this press took it, or null when none was. */
+        val spareAgeMillis: Long? = offered?.ageMillis()
+        private val adopted = offered?.takeIf { spareDiscarded == null }?.wire
         private val wire = adopted ?: Wire(apiKey, transcriptionEndpoint, "豆包听写")
         private val prepared = adopted != null
+        /** True when this press runs on the connection prepared after the previous one. */
+        val usedSpare: Boolean get() = prepared
+        /** True when the session had already ended (closed or failed) before [finish] was asked for. */
+        @Volatile var endedBeforeFinish = false
+            private set
+        /** True when the press was cancelled; its outcome is not a failure to recover from. */
+        val cancelled: Boolean get() = turn.cancelled.get()
+        /** True when the connection never became ready. */
+        val connectFailed: Boolean get() = openFailure != null
         /** Frames spoken before the connection is ready; sent first, in order, once it is. */
         private val waiting = ArrayDeque<ByteArray>()
         private var waitingBytes = 0
@@ -226,6 +259,10 @@ class DoubaoRealtime(
 
         init {
             reader = Thread({ read() }, "doubao-listen").apply { isDaemon = true }
+            if (offered != null && spareDiscarded != null) {
+                offered.wire.close()
+                diagnostics("听写备用连接作废：$spareDiscarded ${spareAgeMillis} 毫秒")
+            }
         }
 
         /** Returns at once. The microphone can start now; what it hears is kept until the connection is ready. */
@@ -295,6 +332,7 @@ class DoubaoRealtime(
                 throw ApiException("豆包连接超时")
             }
             openFailure?.let { throw ApiException(it) }
+            endedBeforeFinish = turn.result.isCompleted
             turn.finishing.set(true)
             val sent = wire.send(JSONObject().put("type", "session.close").put("event_id", eventId()))
             val outcome = try {
@@ -625,5 +663,8 @@ class DoubaoRealtime(
         /** Half a minute of 16 kHz speech: more than any connection wait that still succeeds. */
         const val MAX_WAITING_BYTES = 960_000
         const val DEFAULT_TIMEOUT_MILLIS = 30_000L
+        /** Service events that end a listen session; one already queued makes a spare unusable. */
+        private val ENDING_EVENTS = setOf("error", "session.failed", "session.closed",
+            "conversation.item.input_audio_transcription.failed")
     }
 }

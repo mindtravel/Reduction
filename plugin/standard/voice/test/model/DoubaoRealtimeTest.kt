@@ -611,6 +611,56 @@ class DoubaoRealtimeTest {
         }
     }
 
+    @Test
+    fun aPreparedConnectionWithAQueuedErrorIsThrownAwayAndThePressOpensItsOwn() {
+        val connections = AtomicInteger()
+        DoubaoFixtureServer { event, client ->
+            when (event.optString("type")) {
+                "session.create" -> {
+                    client.send(event("session.created"))
+                    // The service reports the spare's end while nobody reads it, but keeps the socket open.
+                    if (connections.incrementAndGet() == 1)
+                        client.send(event("error").put("error", JSONObject().put("message", "session idle")))
+                }
+                "session.close" -> { client.send(completed("item_1", "新连接。")); client.send(event("session.closed")) }
+            }
+        }.use { server ->
+            val api = api(server)
+            api.prewarm(SECRET)
+            val deadline = System.nanoTime() + 2_000_000_000L
+            while (server.sentEvents("error").isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+            Thread.sleep(100)
+            val listen = api.listen(SECRET) { _, _ -> }
+            assertFalse("the press must not inherit the queued error", listen.usedSpare)
+            assertEquals("error", listen.spareDiscarded)
+            assertNotNull(listen.spareAgeMillis)
+            listen.send(frame())
+            assertEquals("新连接。", listen.finish())
+            assertEquals(2, server.requests.size)
+        }
+    }
+
+    @Test
+    fun aHealthyPreparedConnectionIsReportedAsUsed() {
+        DoubaoFixtureServer { event, client ->
+            when (event.optString("type")) {
+                "session.create" -> client.send(event("session.created"))
+                "session.close" -> { client.send(completed("item_1", "好。")); client.send(event("session.closed")) }
+            }
+        }.use { server ->
+            val api = api(server)
+            api.prewarm(SECRET)
+            val deadline = System.nanoTime() + 2_000_000_000L
+            while (server.events("session.create").isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+            Thread.sleep(50)
+            val listen = api.listen(SECRET) { _, _ -> }
+            assertTrue(listen.usedSpare)
+            assertEquals(null, listen.spareDiscarded)
+            listen.send(frame())
+            assertEquals("好。", listen.finish())
+        }
+    }
+
     private fun api(server: DoubaoFixtureServer, timeoutMillis: Long = 2_000) = DoubaoRealtime(
         transcriptionEndpoint = server.endpoint(TRANSCRIPTION_PATH),
         dialogueEndpoint = server.endpoint(DIALOGUE_PATH),
