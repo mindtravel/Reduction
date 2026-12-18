@@ -773,6 +773,21 @@ test('vendor-specific Codex identifiers stay inside the Codex plugin', t => {
   assert.equal(verifyReport(plugin).status, 'passed');
 });
 
+test('Orca identifiers stay inside the Orca plugin, matched as a word', t => {
+  const report = fixture(t);
+  sourceOwner(report, ':runtime:model', 'runtime/model');
+  fs.writeFileSync(report.sourceOwners.at(-1).sourceFiles[0], 'package com.mindtravel.reduction.boundaryfixture.runtime.model\nval OrcaSession = "x"\n');
+  assert.throws(() => verifyReport(report), /BM15.*Orca/);
+  const word = fixture(t);
+  sourceOwner(word, ':runtime:model', 'runtime/model');
+  fs.writeFileSync(word.sourceOwners.at(-1).sourceFiles[0], 'package com.mindtravel.reduction.boundaryfixture.runtime.model\nval orchestratorCalls = 1\n');
+  assert.equal(verifyReport(word).status, 'passed');
+  const plugin = fixture(t);
+  sourceOwner(plugin, ':plugin:model:orca', 'plugin/model/orca');
+  fs.writeFileSync(plugin.sourceOwners.at(-1).sourceFiles[0], 'package com.mindtravel.reduction.plugin.model.orca\nclass OrcaPlugin\n');
+  assert.equal(verifyReport(plugin).status, 'passed');
+});
+
 test('only listed files may name the external Codex desktop app window', t => {
   for (const reason of codexReferenceExceptions.values()) assert.ok(reason.trim().length > 0);
   const allowed = fixture(t);

@@ -6,13 +6,16 @@ import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 
 data class DiscoveredModels(
     val login: String = "unknown", val models: Map<String, ModelCapabilities> = emptyMap(),
     val account: String = "", val version: String = "",
-    val available: Boolean = login == "ready", val reason: String = ""
+    val available: Boolean = login == "ready", val reason: String = "",
+    /** Optional display names by model id, for programs whose ids are not readable names. */
+    val labels: Map<String, String> = emptyMap()
 )
 class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
     private data class Snapshot(val key: String, val data: DiscoveredModels)
@@ -26,6 +29,7 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
     val unavailable get() = access.unavailable
     val available get() = installed && usable()?.data?.available == true
     val keepsSessionAcrossTurns get() = access.keepsSessionAcrossTurns
+    val runsWholeTask get() = access.runsWholeTask
     private fun key(data: DiscoveredModels) = listOf(access.programKey, data.account, data.version).joinToString("\u0000")
     private fun usable(): Snapshot? {
         val value = snapshot ?: return null
@@ -44,7 +48,7 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
         val name = if (id == provider && model != null) model else access.defaultModel
         return RoleModelProfile(provider, mapOf(provider to ModelApi(model = name)))
     }
-    fun open(model: String): ModelSession = access.open(model, capabilities(model)).let { session ->
+    fun open(model: String, directory: File? = null): ModelSession = access.open(model, capabilities(model), directory).let { session ->
         if (!access.keepsSessionAcrossTurns) session else object : ModelSession by session {
             override val reusableAcrossTurns = true
         }
@@ -64,6 +68,9 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
                 .put("login", data.login).put("capabilities", capabilities(model).toJson())
                 .apply {
                     if (current != null) put("available", data.available).put("reason", data.reason)
+                    data.labels[model]?.let { put("label", it) }
+                    // Whole-task programs cannot call host tools, so they are offered to the worker only.
+                    if (access.runsWholeTask) put("roles", JSONArray().put("worker"))
                 }
         })
     }
@@ -88,4 +95,19 @@ class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
         }
         return future
     }
+}
+
+/** Every installed subscription program of one workspace; a role selection names one by provider id. */
+class LocalModelCatalogs(val catalogs: List<LocalModelCatalog>) {
+    constructor(single: LocalModelCatalog) : this(listOf(single))
+    /** A workspace pinned to one program by its environment uses only that program. */
+    val locked: LocalModelCatalog? get() = catalogs.firstOrNull { it.locked }
+    fun of(provider: String?): LocalModelCatalog? = catalogs.firstOrNull { provider != null && it.provider == provider }
+    fun selected(id: String?): LocalModelCatalog? = locked ?: of(id)
+    fun forAgent(agent: String?): LocalModelCatalog? = catalogs.firstOrNull { agent != null && it.agent == agent }
+    fun choices(): JSONArray = JSONArray().also { all ->
+        for (catalog in catalogs) catalog.choices().let { for (i in 0 until it.length()) all.put(it.get(i)) }
+    }
+    fun refresh(executor: Executor, signal: CancelSignal): CompletableFuture<Unit> =
+        CompletableFuture.allOf(*catalogs.map { it.refresh(executor, signal) }.toTypedArray()).thenApply { }
 }

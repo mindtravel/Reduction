@@ -288,6 +288,9 @@ export function desktopHostHarnessImports(report) {
 // Subscription vendors report their own identity; generic modules and hosts must stay vendor-neutral.
 export const codexPluginOwner = ':plugin:model:codex';
 export const vendorIdentifierPattern = /codex/i;
+// Orca is matched as a word, so identifiers such as orchestratorCalls do not count.
+export const orcaPluginOwner = ':plugin:model:orca';
+export const orcaIdentifierPattern = /(?<![a-z])(?:orca|Orca|ORCA)(?![a-z])/;
 // Per-file exceptions: each entry names one identifier for an existing external desktop app window.
 // A new exception requires a reason here; do not rename the identifier to get around the rule.
 export const codexReferenceExceptions = new Map([
@@ -298,13 +301,13 @@ export function codexReferenceProblems(report) {
   const root = portable(fs.realpathSync(report.repository));
   const issues = [];
   for (const owner of report.sourceOwners ?? []) {
-    if (owner.id === codexPluginOwner) continue;
     for (const source of owner.sourceFiles ?? []) {
       const file = portable(path.relative(root, source));
-      if (codexReferenceExceptions.has(file)) continue;
       const code = kotlinCode(fs.readFileSync(source, 'utf8'), true);
-      if (vendorIdentifierPattern.test(code))
+      if (owner.id !== codexPluginOwner && !codexReferenceExceptions.has(file) && vendorIdentifierPattern.test(code))
         issues.push({owner:owner.id, file, reference:'Codex'});
+      else if (owner.id !== orcaPluginOwner && orcaIdentifierPattern.test(code))
+        issues.push({owner:owner.id, file, reference:'Orca'});
     }
   }
   return issues;
@@ -785,7 +788,7 @@ export function verifyReport(report) {
   const toolNames = toolNameAuthorizationProblems(report);
   if (toolNames.length) fail('BM14', toolNames[0].file + ' declares ' + toolNames[0].declaration + ' as a second tool-name authorization list');
   const vendorReferences = codexReferenceProblems(report);
-  if (vendorReferences.length) fail('BM15', vendorReferences[0].owner + ' references a Codex identifier in ' + vendorReferences[0].file);
+  if (vendorReferences.length) fail('BM15', vendorReferences[0].owner + ' references a ' + vendorReferences[0].reference + ' identifier in ' + vendorReferences[0].file);
   const toolFailures = toolFailureTextProblems(report);
   if (toolFailures.length) fail('BM16', toolFailures[0].file + ' ' + toolFailures[0].reason);
   return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length+applicationClasses.length,

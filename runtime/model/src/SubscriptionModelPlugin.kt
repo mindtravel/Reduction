@@ -29,11 +29,18 @@ interface SubscriptionModelPlugin : Plugin {
     val programKey: String get() = ""
     /** A role may keep one opened session (and its local process) until it is closed. */
     val keepsSessionAcrossTurns: Boolean get() = false
+    /**
+     * The program does a whole worker turn itself, with its own tools, in the ticket's folder, and
+     * answers with its final message. It never calls host tools, so no role that must call one may use it.
+     */
+    val runsWholeTask: Boolean get() = false
     /** Binds the plugin to one workspace project and its environment switches. */
     fun bind(project: String, environment: Map<String,String> = System.getenv()): SubscriptionModelPlugin = this
     fun discover(signal: CancelSignal): DiscoveredModels
     fun validate(model: String, effort: String?)
     fun open(model: String, capabilities: ModelCapabilities): ModelSession
+    /** A program that runs whole tasks needs the folder the ticket works in; others ignore it. */
+    fun open(model: String, capabilities: ModelCapabilities, directory: File?): ModelSession = open(model, capabilities)
     fun localAgentArguments(task: String): List<String> = emptyList()
     fun localAgentReady(executable: File): Boolean = false
 }

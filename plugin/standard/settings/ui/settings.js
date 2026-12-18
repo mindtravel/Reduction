@@ -33,7 +33,8 @@ function taskOption(select,role) {
   for(const option of select.querySelectorAll('[data-task]'))option.remove();
   for(const entry of taskConfig?.models||[]){
     if(!entry.installed||!entry.provider||!entry.model||ids.has(taskId(entry)))continue;
-    const option=new Option(entry.name+' · '+entry.model,taskId(entry));
+    if(entry.roles&&!entry.roles.includes(role))continue;
+    const option=new Option(entry.label||entry.name+' · '+entry.model,taskId(entry));
     ids.add(option.value);
     option.dataset.task=entry.provider;
     option.dataset.model=entry.model;
