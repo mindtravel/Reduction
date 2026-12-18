@@ -45,7 +45,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                      val attachments: List<OriginAttachment> = emptyList(), val merged: Boolean = false,
                      val cards: List<CardLinks.Link> = emptyList(),
                      val undos: List<CardLinks.Undo> = emptyList(),
-                     val pointerContext: String? = null) {
+                     val pointerContext: String? = null, val failed: Boolean = false) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
         }
@@ -317,6 +317,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         setMeta("history.speech." + row.id, row.speech)
         setMeta("history.spoken." + row.id, row.spoken)
         setMeta("history.merged." + row.id, if (row.merged) "1" else null)
+        setMeta("history.failed." + row.id, if (row.failed) "1" else null)
         setMeta("history.cards." + row.id, if (row.cards.isEmpty()) null else CardLinks.linksJson(row.cards).toString())
         setMeta("history.undos." + row.id, if (row.undos.isEmpty()) null else CardLinks.undosJson(row.undos).toString())
         val attachments = existing?.attachments?.takeIf { it.isNotEmpty() } ?: row.originals.map { original ->
@@ -424,7 +425,8 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                     merged = meta("history.merged." + message.id.value) == "1",
                     cards = cards,
                     undos = undos,
-                    pointerContext = message.pointerContext)
+                    pointerContext = message.pointerContext,
+                    failed = meta("history.failed." + message.id.value) == "1")
             }.toMutableList()
             val results = JSONObject(meta("history.results") ?: "{}")
             for (key in results.keys()) {
@@ -472,6 +474,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                         setMeta("history.speech." + id, null)
                         setMeta("history.spoken." + id, null)
                         setMeta("history.merged." + id, null)
+                        setMeta("history.failed." + id, null)
                         setMeta("history.cards." + id, null)
                         setMeta("history.undos." + id, null)
                     }

@@ -64,6 +64,7 @@ class Conversation(
     private var previous: ContextBudget.Snapshot? = null
     private var generation = 0L
     private val activeOrigins = HashSet<String>()
+    private var recovered = false
     private val workspaceDeliveryReceipts = HashSet<String>()
     private val speechFor = HashMap<String, String>()
     private val summaryFor = HashMap<String, String>()
@@ -115,7 +116,8 @@ class Conversation(
             }.getOrNull()
             restoredLines += ContextLine(item.id, role, content, item.at, shown = item.shown,
                 attachmentManifest = files, authoredText = item.authoredText, speech = item.speech,
-                spoken = item.spoken, merged = item.merged, cards = item.cards, undos = item.undos, pointerContext = pointer)
+                spoken = item.spoken, merged = item.merged, cards = item.cards, undos = item.undos, pointerContext = pointer,
+                failed = item.failed)
         }
         lines.addAll(restoredLines)
         workspaceDeliveryReceipts.addAll(restoredReceipts)
@@ -253,6 +255,45 @@ class Conversation(
         return true
     }
 
+    @Synchronized
+    private fun markFailed(messageId: String) {
+        val index = lines.indexOfFirst { it.id == messageId && it.role == Role.USER }
+        if (index < 0 || lines[index].failed || lines[index].merged) return
+        lines[index] = lines[index].copy(failed = true)
+        if (!save()) lines[index] = lines[index].copy(failed = false)
+    }
+
+    /**
+     * After a restart, saved user messages at the end of the conversation that have no reply, no
+     * merge and no recorded failure were lost with the in-memory chat queue. A message the host
+     * already holds is answered by the host itself; a recent one runs again; any other one is
+     * marked failed and the person is told to send it again. Runs once per process.
+     */
+    fun recoverUnanswered(now: Long = System.currentTimeMillis()): Int {
+        val settings = settingsRepository.load()
+        val pending = synchronized(this) {
+            if (recovered || !ensureHistory()) return 0
+            recovered = true
+            val lastReply = lines.indexOfLast { it.role == Role.ASSISTANT }
+            lines.drop(lastReply + 1).filter { it.role == Role.USER && !it.merged && !it.failed && it.id !in activeOrigins }
+        }
+        var resumed = 0
+        for (line in pending) {
+            val origin = runCatching { history.dispatchOrigin(line.id, line.at) }.getOrNull()
+            if (origin != null && chat.holds(settings, origin) == true) continue
+            val started = origin != null && now - line.at <= RECOVERY_WINDOW_MS &&
+                chat.configurationError(settings, line.content) == null && synchronized(this) {
+                    val index = lines.indexOfFirst { it.id == line.id }
+                    index >= 0 && reply(UUID.randomUUID().toString(), settings, lines.take(index + 1),
+                        (line.shown ?: line.content).trim().ifEmpty { line.content })
+                }
+            if (started) { resumed++; continue }
+            markFailed(line.id)
+            acceptStandingReply("restart-unhandled:" + line.id, RESTART_UNHANDLED, RESTART_UNHANDLED, now)
+        }
+        return resumed
+    }
+
     /** The page reports what the pointer is over; every submission attaches this one snapshot. */
     @Synchronized
     fun setPointerContext(raw: String) {
@@ -366,7 +407,12 @@ class Conversation(
                     turn == generation
                 }
             },
-            record = { stage, detail -> journal?.action(stage, detail, id) },
+            record = { stage, detail ->
+                journal?.action(stage, detail, id)
+                // A failed or user-interrupted turn is final: a restart must not run it again. A
+                // cancellation by shutdown keeps the generation, so that message is recovered.
+                if (stage == "chat.failed" || stage == "chat.cancelled" && turn != generation) markFailed(input.id)
+            },
             onJoined = { if (turn == generation) markMerged(input.id) },
             onCompleted = { reply, cards, undos ->
                 val (summary, spoken) = synchronized(this) { summaryFor[id] to speechFor[id] }
@@ -596,6 +642,10 @@ class Conversation(
         return true
     }
 
+    /** The line a standing reply with this delivery id is (or will be) saved under. */
+    @Synchronized fun standingReplyLineId(deliveryId: String): String =
+        existingDeliveryLineId(deliveryId) ?: WORKSPACE_RESULT_PREFIX + deliveryId
+
     @Synchronized fun displayedWorkspaceResult(deliveryId: String): String? =
         lines.find { WorkspaceDeliveryNaming.matches(deliveryId, it.id) && it.role == Role.ASSISTANT }?.content
 
@@ -775,7 +825,7 @@ class Conversation(
             HistoryRepository.Entry(line.id, if (line.role == Role.USER) "user" else "assistant", line.content,
                 line.at, shown = line.shown, originals = originals,
                 speech = line.speech, spoken = line.spoken, merged = line.merged, cards = line.cards, undos = line.undos,
-                pointerContext = line.pointerContext?.toJson()?.toString())
+                pointerContext = line.pointerContext?.toJson()?.toString(), failed = line.failed)
         }, clearTime, receipts.toSet())
 
     /** JSON is only the host-to-Web transcript format; storage uses typed snapshots. */
@@ -909,6 +959,9 @@ class Conversation(
     }
 
     private companion object {
+        /** A message saved this recently is still worth answering after a restart. */
+        const val RECOVERY_WINDOW_MS = 6 * 60 * 60 * 1000L
+        const val RESTART_UNHANDLED = "上面这条消息在重启时没有处理，请重新发送。"
         val PAGE_ID = Regex("[A-Za-z0-9._-]{1,160}")
         val EVENT_ID = Regex("[A-Za-z0-9._-]{1,120}")
         val SHA256_HEX = Regex("[a-f0-9]{64}")

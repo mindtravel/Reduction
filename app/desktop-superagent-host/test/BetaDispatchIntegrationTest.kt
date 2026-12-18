@@ -1791,6 +1791,32 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    @Test fun workerUndeclaredToolIsCorrectedNotRetriedOrAnnounced() {
+        fixture("worker-undeclared-tool").use { h ->
+            // The real worker hallucinated orchestrator_ack, which a desktop task never declares.
+            h.gateway.workerCall = { round -> if (round == 1) "orchestrator_ack" to "{}" else null }
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("worker result line") { h.resultRows().size == 1 }
+            assertEquals("整理完成：第一张卡可以合并。", h.resultRows().single().getString("content"))
+
+            val runtime = h.runtime()
+            val ticket = h.tickets().single()
+            assertEquals("one rejected round, one corrected round", 2, h.gateway.workerRounds.get())
+            val history = runtime.inbox.messages(workerSessionId(ticket.id), SessionBox.history).map { it.message() }
+            assertTrue("the model is told the tool does not exist", history.any { it.optString("role") == "user" &&
+                it.optString("content").contains("orchestrator_ack") && it.optString("content").contains("不存在") })
+            assertFalse("an undeclared tool is never executed", history.any { row ->
+                val calls = row.optJSONArray("toolCalls") ?: return@any false
+                (0 until calls.length()).any { calls.getJSONObject(it).optString("name") == "orchestrator_ack" } })
+            assertFalse("no model failure reaches the conversation",
+                h.rows().any { it.optString("content").contains("模型请求失败") })
+            assertNull("no failure cause is stored on the ticket", runtime.store.get("host-failure:" + ticket.id))
+            assertEquals("completed", JSONObject(runtime.inbox.state(workerSessionId(ticket.id), "turn-status")!!).getString("state"))
+        }
+    }
+
     @Test fun launcherFailureReachesTheConversationWithItsOwnCause() {
         fixture("launcher-failure").use { h ->
             h.setPrepare("fail-preparation")
@@ -2409,6 +2435,44 @@ class BetaDispatchIntegrationTest {
             assertFalse("a canceled turn must not mark the queued message merged", second.optBoolean("merged", false))
             assertTrue(h.assistantRows().isEmpty())
             assertEquals(0, h.tickets().size)
+        }
+    }
+
+    @Test fun queuedSecondMessageIsAnsweredOnItsOwnWhenTheRunningTurnFailsBeforeReadingIt() {
+        fixture("queued-running-fails").use { h ->
+            val firstSeen = CompletableFuture<Unit>()
+            val release = CompletableFuture<Unit>()
+            h.gateway.masterTurn = master@{ request, onEvent ->
+                val prompt = promptOf(request) ?: return@master false
+                if (prompt.optString("kind") != "message") return@master false
+                when (prompt.optString("text")) {
+                    "第一句" -> {
+                        firstSeen.complete(Unit)
+                        release.get(15, TimeUnit.SECONDS)
+                        throw com.mindtravel.reduction.runtime.api.model.ModelFailure(
+                            com.mindtravel.reduction.runtime.api.model.ModelFailureKind.PROVIDER_FAILURE, "上游断开")
+                    }
+                    "第二句" -> { emitReply(onEvent, "第二句单独答。"); true }
+                    else -> false
+                }
+            }
+            h.submit("第一句")
+            firstSeen.get(15, TimeUnit.SECONDS)
+            h.submit("第二句")
+            val runtime = h.runtime()
+            h.await("second message reached the running turn inbox") {
+                runtime.inbox.messages(runtime.masterId, SessionBox.nextStep)
+                    .any { it.message().optString("content").contains("\"text\":\"第二句\"") }
+            }
+            release.complete(Unit)
+            // The failed turn never read the follow-up and left the master stopped: it must still be answered.
+            h.await("second message answered on its own", timeoutMs = 15_000) {
+                h.assistantRows().any { it.getString("content") == "第二句单独答。" }
+            }
+            h.await("chat idle", timeoutMs = 10_000) { !h.conversation.isBusy() }
+            val second = h.rows().single { it.getString("role") == "user" && it.getString("content") == "第二句" }
+            assertFalse(second.optBoolean("merged", false))
+            assertEquals(1, h.assistantRows().count { it.getString("content") == "第二句单独答。" })
         }
     }
 

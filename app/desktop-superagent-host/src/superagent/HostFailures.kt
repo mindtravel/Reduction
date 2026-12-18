@@ -82,6 +82,8 @@ class HostFailures(
      */
     fun model(runtime: WorkspaceRuntime, ticketId: String, failure: Throwable, detail: String): Throwable {
         if (failure is CancellationException) return failure
+        // The model loop corrects an undeclared tool itself; it is neither a ticket failure nor a request retry.
+        if (failure is com.mindtravel.reduction.runtime.api.model.ModelFailure && failure.undeclaredTool != null) return failure
         val reason = if (failure is ApiException) detail.take(180).takeIf(String::isNotBlank) else null
         val host = HostFailure.model(detail, reason)
         record(runtime, ticketId, host)

@@ -54,12 +54,18 @@ class ModelFailure private constructor(
     message: String,
     cause: Throwable?,
     /** The provider confirmed completion and supplied neither visible content nor a tool call. */
-    val completedWithoutOutput: Boolean
+    val completedWithoutOutput: Boolean,
+    /** The tool name the model called although this request did not declare it. */
+    val undeclaredTool: String? = null
 ) : ApiException(message, cause) {
     constructor(kind: ModelFailureKind, message: String, cause: Throwable? = null) : this(kind, message, cause, false)
 
     companion object {
         fun confirmedEmptyOutput(message: String): ModelFailure =
             ModelFailure(ModelFailureKind.INVALID_OUTPUT, message, null, true)
+
+        /** Typed, so a loop can tell the model the tool does not exist instead of retrying blindly. */
+        fun undeclaredTool(name: String, message: String): ModelFailure =
+            ModelFailure(ModelFailureKind.INVALID_OUTPUT, message, null, false, name)
     }
 }

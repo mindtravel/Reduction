@@ -68,7 +68,11 @@ internal class BetaConversationRelay(
     private var inbox: SessionInbox? = null
     private var reportReply: (String) -> CardLinks.Reply = { CardLinks.Reply() }
     private val inputs = linkedSetOf<String>()
-    private val joins = LinkedHashMap<String, () -> Unit>()
+    /** A follow-up waiting on the master; carried once a turn ended with it still unread in the inbox. */
+    private class Join(val joined: () -> Unit, val notJoined: (String?) -> Unit) {
+        var carried = false
+    }
+    private val joins = LinkedHashMap<String, Join>()
     private val changedCards = ArrayList<CardLinks.Link>()
     private val callNames = HashMap<String, String>()
     private var sessions: WorkerSessions? = null
@@ -111,7 +115,11 @@ internal class BetaConversationRelay(
                 clearCards()
                 emptySet<String>() to CardLinks.Reply()
             } else takeReply()
-            finishJoins(taken.first)
+            // A carried follow-up answered by an output no chat turn claims is answered by that standing line.
+            finishJoins(taken.first) {
+                if (turn != null) "" else lastAssistantDelivery(sessionId)
+                    ?.let { runCatching { conversation().standingReplyLineId(it) }.getOrNull() }.orEmpty()
+            }
             // The host's sentence stands in for the master's words in the same reply shape, so a
             // live turn accepts it exactly as a standing reply does.
             val content = cause?.let { JSONObject().put("summary", it).put("spoken", it).toString() } ?: text
@@ -121,7 +129,8 @@ internal class BetaConversationRelay(
 
         override fun error(sessionId: String, failure: Throwable) {
             if (sessionId != masterId) return
-            synchronized(lock) { changedCards.clear(); callNames.clear(); joins.clear() }
+            synchronized(lock) { changedCards.clear(); callNames.clear() }
+            dropJoins()
             val turn = synchronized(lock) { turns.removeFirstOrNull() } ?: return
             failPending(turn)
             turn.fail(failure)
@@ -133,8 +142,10 @@ internal class BetaConversationRelay(
                 inputs.clear()
                 changedCards.clear()
                 callNames.clear()
-                joins.clear()
             }
+            // A cancelled master is suspended and reads nothing more; otherwise it starts again
+            // for any message still in its inbox.
+            if (cancelled) dropJoins() else carryOrDrop()
             val turn = synchronized(lock) { turns.removeFirstOrNull() } ?: return
             failPending(turn)
             turn.fail(
@@ -154,22 +165,48 @@ internal class BetaConversationRelay(
     }
 
     /** Registers the follow-up that may be answered by the running master turn. */
-    fun awaitJoin(deliveryId: String, onJoined: () -> Unit) {
-        synchronized(lock) { joins[deliveryId] = onJoined }
+    fun awaitJoin(deliveryId: String, onJoined: () -> Unit, onNotJoined: (String?) -> Unit = {}) {
+        synchronized(lock) { joins[deliveryId] = Join(onJoined, onNotJoined) }
     }
 
     fun forgetJoin(deliveryId: String) {
         synchronized(lock) { joins.remove(deliveryId) }
     }
 
-    /** A join is confirmed only by the message id this answer actually read. */
-    private fun finishJoins(read: Set<String>) {
-        val confirmed = synchronized(lock) {
-            val callbacks = joins.filterKeys { it in read }.values.toList()
-            joins.clear()
-            callbacks
+    /**
+     * A join is confirmed only by the message id this answer actually read. A carried follow-up
+     * read now was answered by a later turn of its own, which is not a merge.
+     */
+    private fun finishJoins(read: Set<String>, answerLine: () -> String) {
+        val answered = synchronized(lock) {
+            joins.filterKeys { it in read }.also { joins.keys.removeAll(it.keys) }.values.toList()
         }
-        for (callback in confirmed) runCatching { callback() }
+        val line by lazy(answerLine)
+        for (join in answered) runCatching { if (join.carried) join.notJoined(line) else join.joined() }
+        carryOrDrop()
+    }
+
+    /**
+     * An unread follow-up still in the master inbox is read by the master's next turn, which the
+     * session starts by itself. Any other one will never be read: its sender must run it.
+     */
+    private fun carryOrDrop() {
+        val (master, box) = synchronized(lock) { if (joins.isEmpty()) return; masterId to inbox }
+        val waiting = runCatching {
+            if (master == null || box == null) emptySet()
+            else (box.messages(master, SessionBox.nextStep) + box.messages(master, SessionBox.nextTurn)).mapTo(HashSet()) { it.id }
+        }.getOrDefault(emptySet())
+        val missed = synchronized(lock) {
+            joins.forEach { (id, join) -> if (id in waiting) join.carried = true }
+            joins.filterKeys { it !in waiting }.also { joins.keys.removeAll(it.keys) }.values.toList()
+        }
+        for (join in missed) runCatching { join.notJoined(null) }
+    }
+
+    /** The master failed, was cancelled or lost its runtime: no waiting follow-up will be read. */
+    private fun dropJoins() {
+        val missed = synchronized(lock) { joins.values.toList().also { joins.clear() } }
+        for (join in missed) runCatching { join.notJoined(null) }
     }
 
     private fun clearCards() = synchronized(lock) { changedCards.clear(); inputs.clear() }
@@ -187,10 +224,10 @@ internal class BetaConversationRelay(
             inputs.clear()
             changedCards.clear()
             callNames.clear()
-            joins.clear()
             this.sessions = sessions
             subscription = sessions.subscribe(listener)
         }
+        dropJoins()
         previous?.close()
         lifetime?.onCancel { detach(sessions) }
     }
@@ -208,10 +245,10 @@ internal class BetaConversationRelay(
             inputs.clear()
             changedCards.clear()
             callNames.clear()
-            joins.clear()
             causes.clear()
             turns.toList().also { turns.clear() }
         }
+        dropJoins()
         waiting.forEach { failPending(it); it.fail(CancellationException("工作区已停止")) }
     }
 
@@ -220,7 +257,8 @@ internal class BetaConversationRelay(
         Turn(sessionId, callbacks).also { synchronized(lock) { turns.addLast(it) } }
 
     fun cancelTurn(turn: Turn) {
-        synchronized(lock) { turns.remove(turn); changedCards.clear(); joins.clear() }
+        synchronized(lock) { turns.remove(turn); changedCards.clear() }
+        dropJoins()
         failPending(turn)
         turn.fail(CancellationException("回复已取消"))
     }
@@ -305,16 +343,19 @@ internal class BetaConversationRelay(
         val reply = StructuredReply.parse(text)
         val summary = reply?.summary ?: text.trim()
         if (summary.isEmpty()) return
-        val deliveryId = synchronized(lock) { inbox }
-            ?.messages(sessionId, SessionBox.history)
-            ?.lastOrNull { it.message().optString("role") == "assistant" }
-            ?.id ?: return
+        val deliveryId = lastAssistantDelivery(sessionId) ?: return
         synchronized(lock) {
             pending.putIfAbsent(deliveryId, Standing(deliveryId, summary, reply?.spoken ?: summary,
                 reply?.fullReply, System.currentTimeMillis(), facts.cards, facts.undos))
         }
         schedule()
     }
+
+    /** The master's last answer in its history: the delivery id its standing line is written under. */
+    private fun lastAssistantDelivery(sessionId: String): String? = synchronized(lock) { inbox }
+        ?.messages(sessionId, SessionBox.history)
+        ?.lastOrNull { it.message().optString("role") == "assistant" }
+        ?.id
 
     private fun schedule() {
         if (closed.get() || scheduler.isShutdown) return
@@ -354,10 +395,10 @@ internal class BetaConversationRelay(
             inputs.clear()
             changedCards.clear()
             callNames.clear()
-            joins.clear()
             causes.clear()
             turns.toList().also { turns.clear() }
         }
+        dropJoins()
         waiting.forEach { failPending(it); it.fail(CancellationException("工作区已停止")) }
         scheduler.shutdownNow()
     }

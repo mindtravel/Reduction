@@ -94,7 +94,9 @@ internal data class ContextLine(
     val speech: String? = null, val spoken: String? = null, val merged: Boolean = false,
     val cards: List<CardLinks.Link> = emptyList(),
     val undos: List<CardLinks.Undo> = emptyList(),
-    val pointerContext: PointerContext? = null
+    val pointerContext: PointerContext? = null,
+    /** This user message ended without a reply (failed or cancelled); a restart must not run it again. */
+    val failed: Boolean = false
 ) {
     val modelContent: String get() = buildString {
         append(content)

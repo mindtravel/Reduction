@@ -32,6 +32,7 @@ import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +100,10 @@ class ChatController(
         return pairedApi(settings, PairedApiModel(role, selected.plugin, resolution.model, capabilities))
     }
 
+    /** Whether the assistant's engine already holds this saved message; null when it cannot tell. */
+    internal fun holds(settings: AppSettings, origin: DispatchOrigin): Boolean? =
+        runCatching { selectedEngine(settings, PairedModelRole.ASSISTANT)?.holds(origin) }.getOrNull()
+
     internal fun configurationError(settings: AppSettings, text: String, assistantOnly: Boolean = false): String? {
         if (selectedEngine(settings, PairedModelRole.ASSISTANT) != null) return null
         return "请先配置助手的对话模型"
@@ -109,15 +114,23 @@ class ChatController(
     private val waiting = linkedSetOf<Reply>()
     private var tail: Job? = null
 
-    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin, () -> Unit) -> Boolean, onJoined: () -> Unit = {}, run: suspend CoroutineScope.() -> Unit) {
+    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin, (String?) -> Unit, () -> Unit) -> Boolean, onJoined: () -> Unit = {}, run: suspend CoroutineScope.() -> Unit) {
         val job = synchronized(lock) {
             val previous = tail
             val ahead = (waiting.lastOrNull() ?: current)?.origin
             waiting.add(reply)
             scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
                 var accepted = false
+                // How the host settled a follow-up it accepted into the running turn.
+                val settled = CompletableDeferred<JoinOutcome>()
+                var answeredBy = ""
                 if (previous != null && ahead != null && reply.authorized()) {
+                    val notJoined: (String?) -> Unit = { line ->
+                        if (line != null) answeredBy = line
+                        settled.complete(if (line != null) JoinOutcome.ANSWERED else JoinOutcome.DROPPED); Unit
+                    }
                     val confirmJoined: () -> Unit = {
+                        settled.complete(JoinOutcome.JOINED)
                         scope.launch(Dispatchers.IO) {
                             if (!reply.cancellationRequested && !reply.cancellation.isCancelled && reply.authorized()) {
                                 try { onJoined() } catch (error: Exception) { reply.recordFailure(error, "queued") }
@@ -125,10 +138,17 @@ class ChatController(
                         }
                         Unit
                     }
-                    try { accepted = queued(ahead, confirmJoined) } catch (error: Exception) { reply.recordFailure(error,"queued") }
+                    try { accepted = queued(ahead, notJoined, confirmJoined) } catch (error: Exception) { reply.recordFailure(error,"queued") }
                 }
                 previous?.join()
-                if (accepted) return@launch
+                // Accepted only hands the message to the running turn. If nothing answered it, run
+                // it as a turn of its own so it is answered or fails visibly, never left waiting.
+                when (if (accepted) settled.await() else JoinOutcome.DROPPED) {
+                    JoinOutcome.JOINED -> { reply.record("chat.merged", ""); return@launch }
+                    // The detail names the standing reply line, so the trace links this message to its answer.
+                    JoinOutcome.ANSWERED -> { reply.record("chat.completed", "answered_by:$answeredBy"); return@launch }
+                    JoinOutcome.DROPPED -> Unit
+                }
                 synchronized(lock) {
                     if (!waiting.remove(reply)) return@launch
                     current = reply
@@ -205,7 +225,7 @@ class ChatController(
                     .put("evidence", org.json.JSONObject().put("kind", "coroutine_completion").put("requestId", requestId))
             }
             diagnostic?.event(stage, data, when (stage) {
-                "chat.completed" -> "ok"; "chat.failed" -> "failed"; "chat.cancelled" -> "cancelled"; else -> ""
+                "chat.completed", "chat.merged" -> "ok"; "chat.failed" -> "failed"; "chat.cancelled" -> "cancelled"; else -> ""
             })
             record(stage, detail)
         }, authorized, { error, phase ->
@@ -213,7 +233,8 @@ class ChatController(
                 outcome = if (error is CancellationException) "cancelled" else "failed") }
         })
 
-        enqueue(reply, onFinished, { previous, confirm -> engine?.queued(previous, origin, userText, images, confirm) == true }, onJoined) {
+        enqueue(reply, onFinished, { previous, notJoined, confirm ->
+            engine?.queued(previous, origin, userText, images, notJoined, confirm) == true }, onJoined) {
             var receivedReply = false
             try {
                 reply.cancellation.ensureActive()
@@ -469,6 +490,8 @@ class ChatController(
     }
 
     private fun isCurrent(reply: Reply): Boolean = synchronized(lock) { current === reply && !reply.closed }
+
+    private enum class JoinOutcome { JOINED, ANSWERED, DROPPED }
 
     companion object {
         /** How much of a tool result the tool card can show. */

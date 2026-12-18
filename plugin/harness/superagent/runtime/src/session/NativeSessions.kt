@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolBatchControl
+import com.mindtravel.reduction.runtime.lifecycle.loop.UndeclaredToolCorrection
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
@@ -436,6 +437,9 @@ class NativeSessions(
                     }
                 }
                 val policy=object:HarnessPolicy by tools.delivery {
+                    // Every session role tells a model its undeclared tool does not exist, so it retries with a declared one.
+                    override val correctionLimit=maxOf(tools.delivery.correctionLimit,UndeclaredToolCorrection.LIMIT)
+                    override fun correction(failure:Exception)=tools.delivery.correction(failure) ?: UndeclaredToolCorrection.instruction(failure)
                     override val propagateFailures=true
                     override fun acceptEmptyCompletion()=binding.info.role==SessionRole.orchestrator && cleanRoutingBatch
                 }

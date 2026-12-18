@@ -64,7 +64,7 @@ internal class BetaConversationEngine(
     private val open: () -> BetaConversationRuntime,
 ) : ChatEngine {
     override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String,
-                        images: List<ChatImage>, onJoined: () -> Unit): Boolean {
+                        images: List<ChatImage>, onNotJoined: (String?) -> Unit, onJoined: () -> Unit): Boolean {
         if (relay == null || origin.libraryId != previous.libraryId ||
             origin.conversationId != previous.conversationId) return false
         val runtime = try { open() } catch (failure: Throwable) {
@@ -72,18 +72,24 @@ internal class BetaConversationEngine(
             return false
         }
         val workspace = runtime.workspace ?: return false
-        if (runtime.problem != null || !runtime.sessions.exists(runtime.masterId) ||
-            !runtime.sessions.running(runtime.masterId)) return false
+        if (runtime.problem != null || !runtime.sessions.exists(runtime.masterId)) return false
+        relay.attach(runtime.masterId, runtime.sessions, workspace.inbox, workspace.lifetime)
+        val requestId = deliveryRequestId(origin, "")
+        val deliveryId = runtime.sessions.promptedId(requestId)
+        // Wait before checking that the turn runs: a turn ending after the check still reports
+        // this follow-up, instead of leaving it with no one to answer for it.
+        relay.awaitJoin(deliveryId, onJoined, onNotJoined)
+        if (!runtime.sessions.running(runtime.masterId)) {
+            relay.forgetJoin(deliveryId)
+            return false
+        }
         val prompt = try {
             preparePrompt(runtime, workspace, origin, text.trim())
         } catch (failure: Throwable) {
             Logs.add("queued message could not be recorded: ${failure.javaClass.simpleName}: ${failure.message.orEmpty()}")
+            relay.forgetJoin(deliveryId)
             return false
         }
-        relay.attach(runtime.masterId, runtime.sessions, workspace.inbox, workspace.lifetime)
-        val requestId = deliveryRequestId(origin, "")
-        val deliveryId = runtime.sessions.promptedId(requestId)
-        relay.awaitJoin(deliveryId, onJoined)
         return when (val outcome = deliverAndObserve(runtime, requestId, prompt, images)) {
             is DeliveryOutcome.Stored -> {
                 outcome.wakeFailure?.let { Logs.add("queued message stored but wake failed: ${it.message.orEmpty()}") }
@@ -99,6 +105,15 @@ internal class BetaConversationEngine(
                 true
             }
         }
+    }
+
+    override fun holds(origin: DispatchOrigin): Boolean? {
+        val runtime = try { open() } catch (_: Throwable) { return null }
+        if (runtime.problem != null || !runtime.sessions.exists(runtime.masterId)) return null
+        return try {
+            runtime.sessions.holds(runtime.masterId, deliveryRequestId(origin, ""))
+                .toCompletableFuture().get(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) { null }
     }
 
     private fun deliveryRequestId(origin: DispatchOrigin?, fallback: String): String =
@@ -202,7 +217,7 @@ internal class BetaConversationEngine(
     }
 
     private sealed interface DeliveryOutcome {
-        data class Stored(val wakeFailure: Throwable? = null) : DeliveryOutcome
+        data class Stored(val wakeFailure: Throwable? = null, val resumed: Boolean = false) : DeliveryOutcome
         data class Rejected(val failure: Throwable? = null) : DeliveryOutcome
         data class Unclear(val failure: Throwable? = null) : DeliveryOutcome
     }
@@ -222,7 +237,7 @@ internal class BetaConversationEngine(
             null
         }
         return when (held) {
-            true -> DeliveryOutcome.Stored(if (failure != null) restoreWake(runtime) else null)
+            true -> if (failure != null) DeliveryOutcome.Stored(restoreWake(runtime), resumed = true) else DeliveryOutcome.Stored()
             false -> DeliveryOutcome.Rejected(failure)
             null -> DeliveryOutcome.Unclear(failure)
         }
@@ -230,8 +245,17 @@ internal class BetaConversationEngine(
 
     private fun deliverForRun(runtime: BetaConversationRuntime, requestId: String, prompt: String,
                               images: List<ChatImage>) {
+        // A follow-up handed back by an ended turn is already stored. Storing it again wakes
+        // nothing, so a master stopped by that turn's failure must be resumed explicitly.
+        val redelivery = try {
+            runtime.sessions.holds(runtime.masterId, requestId).toCompletableFuture().get(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) { false }
         when (val outcome = deliverAndObserve(runtime, requestId, prompt, images)) {
-            is DeliveryOutcome.Stored -> outcome.wakeFailure?.let { throw it }
+            is DeliveryOutcome.Stored -> {
+                outcome.wakeFailure?.let { throw it }
+                if (redelivery && !outcome.resumed && !runtime.sessions.running(runtime.masterId))
+                    restoreWake(runtime)?.let { throw it }
+            }
             is DeliveryOutcome.Rejected -> throw outcome.failure ?: IllegalStateException("无法确认消息已送达，请稍后重试")
             is DeliveryOutcome.Unclear -> throw outcome.failure ?: IllegalStateException("无法确认消息已送达，请稍后重试")
         }

@@ -55,7 +55,7 @@ fun validateModelCallEnvelope(calls: List<ToolCall>, tools: List<ToolSpec>, requ
     val seen = previousMessages.flatMap { it.toolCalls }.mapTo(mutableSetOf()) { it.id }
     for (call in calls) {
         if (!seen.add(call.id)) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型返回重复的工具调用 ID")
-        if (call.name !in declarations) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型调用了未声明的工具：${call.name}")
+        if (call.name !in declarations) throw ModelFailure.undeclaredTool(call.name, "模型调用了未声明的工具：${call.name}")
     }
 }
 
