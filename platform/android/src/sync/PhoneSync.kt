@@ -304,6 +304,7 @@ class PhoneSync internal constructor(
                     val route = if (part) PhoneBackendRoute.PARTS else PhoneBackendRoute.EXCHANGE
                     send(profile, hostKey, route, packet.toString().toByteArray(Charsets.UTF_8), cancellation)
                 }
+                applied.traffic?.let { Logs.add(it.toString()) }
                 cancellation?.ensureActive()
                 check(stillPaired()) { "附件同步完成前配对已变化" }
                 if (applied.changed) runCatching { onApplied(applied) }.onFailure {
