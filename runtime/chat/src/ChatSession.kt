@@ -49,6 +49,7 @@ class ChatSession(
         override val correctionLimit get() = MISSING_TOOL_RETRIES
         override fun correction(failure: Exception) =
             MISSING_TOOL_CALL.takeIf { (failure as? ModelFailure)?.kind == ModelFailureKind.MISSING_REQUIRED_TOOL }
+                ?: com.mindtravel.reduction.runtime.lifecycle.loop.UndeclaredToolCorrection.instruction(failure)
     }
 
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) = runWithTools(request, tools, callbacks)

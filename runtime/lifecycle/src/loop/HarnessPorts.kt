@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.runtime.lifecycle.loop
 
 import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ToolCall
@@ -45,6 +46,16 @@ interface HarnessPolicy {
     fun acceptEmptyCompletion(): Boolean = false
     fun correction(failure: Exception): String? = null
     fun onCorrection(failure: Exception) = Unit
+}
+
+/** The one correction every role gives a model that called a tool this request did not declare. */
+object UndeclaredToolCorrection {
+    /** How often one turn may be told so before it fails. */
+    const val LIMIT = 2
+
+    fun instruction(failure: Exception): String? = (failure as? ModelFailure)?.undeclaredTool?.let { name ->
+        "错误：工具 $name 在这一轮不存在，没有执行。请只调用这一轮声明的工具重新完成这一步。"
+    }
 }
 
 /** Retry only the current inference before any visible output, never an executed tool batch. */

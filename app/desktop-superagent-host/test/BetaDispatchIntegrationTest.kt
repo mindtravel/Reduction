@@ -1791,6 +1791,32 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    @Test fun workerUndeclaredToolIsCorrectedNotRetriedOrAnnounced() {
+        fixture("worker-undeclared-tool").use { h ->
+            // The real worker hallucinated orchestrator_ack, which a desktop task never declares.
+            h.gateway.workerCall = { round -> if (round == 1) "orchestrator_ack" to "{}" else null }
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("worker result line") { h.resultRows().size == 1 }
+            assertEquals("整理完成：第一张卡可以合并。", h.resultRows().single().getString("content"))
+
+            val runtime = h.runtime()
+            val ticket = h.tickets().single()
+            assertEquals("one rejected round, one corrected round", 2, h.gateway.workerRounds.get())
+            val history = runtime.inbox.messages(workerSessionId(ticket.id), SessionBox.history).map { it.message() }
+            assertTrue("the model is told the tool does not exist", history.any { it.optString("role") == "user" &&
+                it.optString("content").contains("orchestrator_ack") && it.optString("content").contains("不存在") })
+            assertFalse("an undeclared tool is never executed", history.any { row ->
+                val calls = row.optJSONArray("toolCalls") ?: return@any false
+                (0 until calls.length()).any { calls.getJSONObject(it).optString("name") == "orchestrator_ack" } })
+            assertFalse("no model failure reaches the conversation",
+                h.rows().any { it.optString("content").contains("模型请求失败") })
+            assertNull("no failure cause is stored on the ticket", runtime.store.get("host-failure:" + ticket.id))
+            assertEquals("completed", JSONObject(runtime.inbox.state(workerSessionId(ticket.id), "turn-status")!!).getString("state"))
+        }
+    }
+
     @Test fun launcherFailureReachesTheConversationWithItsOwnCause() {
         fixture("launcher-failure").use { h ->
             h.setPrepare("fail-preparation")
