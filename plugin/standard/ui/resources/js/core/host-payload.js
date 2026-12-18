@@ -50,12 +50,24 @@ const modelUrl = (value, path) => {
     }
     return address;
 };
-const modelApiFields = fields({ baseUrl: modelUrl, model: text, key: text, pluginOptions: optional(object),
-    protocol: optional(text), headers: optional(object), sessionHeader: optional(text) });
+const modelApiSchema = { baseUrl: modelUrl, model: text, key: text, pluginOptions: optional(object),
+    protocol: optional(text), headers: optional(object), sessionHeader: optional(text) };
+const modelApiFields = fields(modelApiSchema);
+// Fields a newer release wrote are passed on untouched, so reading never fails and saving keeps them.
+function unknownFields(input, known) {
+    const kept = Object.entries(input).filter(([key]) => !known(key));
+    for (const [key] of kept)
+        if (['__proto__', 'constructor', 'prototype'].includes(key))
+            invalid(key, 'a field name');
+    return Object.fromEntries(kept);
+}
+const knownApiField = (key) => Object.prototype.hasOwnProperty.call(modelApiSchema, key);
 // An absent optional field stays absent, so an entry that uses none is passed on key for key.
 const modelApi = (value, path) => {
-    const { baseUrl, model, key, ...extra } = modelApiFields(value, path);
-    return { baseUrl, model, key, ...Object.fromEntries(Object.entries(extra).filter(([, field]) => field !== undefined)) };
+    const input = object(value, path);
+    const { baseUrl, model, key, ...extra } = modelApiFields(unknownFields(input, key => !knownApiField(key)), path);
+    return { ...unknownFields(input, knownApiField), baseUrl, model, key,
+        ...Object.fromEntries(Object.entries(extra).filter(([, field]) => field !== undefined)) };
 };
 function modelId(value, path) {
     const id = text(value, path);
@@ -63,18 +75,26 @@ function modelId(value, path) {
         invalid(path, 'a model profile ID');
     return id;
 }
+// An entry is an object under a profile ID with an entry field; any other key came from a newer release.
+function isModelEntry(key, entry) {
+    return key !== 'plugin' && /^[a-z][a-z0-9-]{0,95}$/.test(key) && !['constructor', 'prototype'].includes(key) &&
+        entry !== null && typeof entry === 'object' && !Array.isArray(entry) &&
+        ['baseUrl', 'model', 'key'].some(field => Object.prototype.hasOwnProperty.call(entry, field));
+}
 function roleModel(value, path, defaults = true) {
     const input = object(value, path);
     const apis = {};
     for (const [key, entry] of Object.entries(input)) {
-        if (key !== 'plugin')
+        if (isModelEntry(key, entry))
             apis[modelId(key, path)] = modelApi(entry, path + '.' + key);
     }
+    // Kept opaque and passed back unchanged; the settings form reads only entries and plugin.
+    const kept = unknownFields(input, key => key === 'plugin' || isModelEntry(key, input[key]));
     for (const profile of defaults ? Object.values(MODEL_PROFILES) : []) {
         if (!profile.model && !Object.prototype.hasOwnProperty.call(apis, profile.id))
             apis[profile.id] = { baseUrl: '', model: '', key: '' };
     }
-    return { ...apis, plugin: modelId(input.plugin, path + '.plugin') };
+    return { ...kept, ...apis, plugin: modelId(input.plugin, path + '.plugin') };
 }
 const nonempty = (v, p) => { const value = text(v, p); return value.trim() ? value : invalid(p, 'a nonempty string'); };
 const roleName = choice('assistant', 'orchestrator', 'worker');
@@ -91,7 +111,11 @@ const sharedModels = fields({ scope: choice('personal_library'), roles: fields({
         assistant: modelStatus, orchestrator: modelStatus, worker: modelStatus
     }) });
 const settings = fields({
-    roleModels: fields({ assistant: roleModel, orchestrator: roleModel, worker: roleModel }),
+    roleModels: (value, path) => {
+        // A role added by a newer release is left out here; the host keeps it when this form saves.
+        const input = object(value, path);
+        return fields({ assistant: roleModel, orchestrator: roleModel, worker: roleModel })(Object.fromEntries(['assistant', 'orchestrator', 'worker'].map(role => [role, input[role]])), path);
+    },
     assistantName: text, wakePhrase: text, apiKey: text,
     voice: choice('stella', 'tide', 'android-system'), autoSpeak: flag,
     pcHost: text, pcPort: integer(1, 65535), pcUser: text, webSearchEnabled: flag,

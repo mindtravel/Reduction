@@ -196,6 +196,29 @@ test('a custom entry keeps its detected interface and headers, and an entry with
   role[role.plugin].protocol = 1;
   assert.throws(() => decodeSettings(settings));
 });
+test('model settings from a newer release decode and keep fields this release does not know', () => {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  const role = settings.roleModels.assistant;
+  role.plugin = 'offline-provider';
+  role[role.plugin] = {baseUrl:'https://example.invalid/v1',model:'saved',key:'fixture-only',
+    protocol:'messages',retryPolicy:{attempts:3},region:'eu'};
+  role.fallback = 'deepseek';
+  role.Limits = {tokens:4096};
+  settings.roleModels.reviewer = structuredClone(settings.roleModels.worker);
+  const decoded = decodeSettings(structuredClone(settings));
+  assert.deepEqual(decoded.roleModels.assistant[role.plugin], role[role.plugin]);
+  assert.equal(decoded.roleModels.assistant.fallback, 'deepseek');
+  assert.deepEqual(decoded.roleModels.assistant.Limits, {tokens:4096});
+  // The host keeps a role this form does not know when it saves.
+  assert.equal(Object.hasOwn(decoded.roleModels, 'reviewer'), false);
+  const hostile = structuredClone(settings);
+  hostile.roleModels.assistant[role.plugin] = JSON.parse('{"baseUrl":"","model":"","key":"","__proto__":{"polluted":true}}');
+  assert.throws(() => decodeSettings(hostile), TypeError);
+  assert.throws(() => decodeSettings({...settings, roleModels:{...settings.roleModels,
+    worker:{...settings.roleModels.worker, constructor:{}}}}), TypeError);
+  role[role.plugin].model = 3;
+  assert.throws(() => decodeSettings(settings), /settings.roleModels.assistant.offline-provider.model/);
+});
 test('three roles retain separate model configurations for the same provider and address', () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
   for (const [name, role] of Object.entries(settings.roleModels)) {

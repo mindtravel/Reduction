@@ -229,7 +229,10 @@ export function createCardPointer(cardPath) {
     doc.addEventListener('mouseover', update, {passive: true});
     doc.addEventListener('mouseleave', () => { if (pointerDoc === doc) clearPointerContext(); });
     doc.addEventListener('mouseout', event => { if (!event.relatedTarget && pointerDoc === doc) clearPointerContext(); });
-    doc.defaultView?.addEventListener('pagehide', () => { if (pointerDoc === doc) clearPointerContext(); }, {once: true});
+    // Clear after the frame is gone: Chromium refuses a synchronous bridge call during its dismissal.
+    doc.defaultView?.addEventListener('pagehide', () => {
+      setTimeout(() => { if (pointerDoc === doc) clearPointerContext(); }, 0);
+    }, {once: true});
   }
 
   window.addEventListener('reduction-pointer-hold', event => {

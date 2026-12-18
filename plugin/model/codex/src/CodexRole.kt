@@ -17,7 +17,8 @@ class CodexRole(project: String, private val path: String?, target: String?) : S
     override val agentLabel = "Codex CLI"
     override val defaultModel get() = DEFAULT_MODEL
     override val locked = project.isNotBlank() && project == target && project != "*"
-    private val exe get() = CodexSubscription.executable(path)
+    // Resolved on every read so a Codex auto-update is picked up without restarting.
+    private val exe get() = CodexLocator.resolve(path)
     private val allowed = target.isNullOrBlank() || locked
     override val executable: File? get() = exe
     override val programKey get() = exe?.let { "${it.path}:${it.length()}:${it.lastModified()}" }.orEmpty()

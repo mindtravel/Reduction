@@ -56,7 +56,8 @@ data class ModelEndpoint(val protocol: String = DEFAULT_PROTOCOL, val headers: M
 
 data class ModelApi(val baseUrl: String = "", val model: String = "", val key: String = "",
                     val pluginOptions: ModelPluginOptions = ModelPluginOptions(),
-                    val endpoint: ModelEndpoint = ModelEndpoint()) {
+                    val endpoint: ModelEndpoint = ModelEndpoint(),
+                    val unknown: UnknownFields = UnknownFields.NONE) {
     // A default endpoint field is left out, so an entry that uses none stays readable by a release
     // that predates these fields.
     fun toJson() = JSONObject().put("baseUrl", baseUrl).put("model", model).put("key", key).apply {
@@ -64,15 +65,18 @@ data class ModelApi(val baseUrl: String = "", val model: String = "", val key: S
         if (endpoint.protocol != ModelEndpoint.DEFAULT_PROTOCOL) put("protocol", endpoint.protocol)
         if (endpoint.headers.isNotEmpty()) put("headers", JSONObject().apply { endpoint.headers.forEach { (name, value) -> put(name, value) } })
         if (endpoint.sessionHeader.isNotEmpty()) put("sessionHeader", endpoint.sessionHeader)
+        unknown.writeTo(this)
     }
     override fun toString() = "ModelApi(model=$model)"
 
     companion object {
+        private val KEYS = setOf("baseUrl", "model", "key", "pluginOptions") + ModelEndpoint.KEYS
+
         fun read(json: JSONObject, provider: String): ModelApi {
-            require(json.keys().asSequence().all { it in setOf("baseUrl", "model", "key", "pluginOptions") || it in ModelEndpoint.KEYS })
+            // A field from a newer release is kept, not refused: refusing it made the whole configuration unreadable.
             val options = if (json.has("pluginOptions")) ModelPluginOptions(provider, json.getJSONObject("pluginOptions")) else ModelPluginOptions()
-            return ModelApi(json.modelText("baseUrl"), json.modelText("model"), json.modelText("key"), options, ModelEndpoint.read(json))
-                .also { validateBase(it.baseUrl) }
+            return ModelApi(json.modelText("baseUrl"), json.modelText("model"), json.modelText("key"), options, ModelEndpoint.read(json),
+                UnknownFields.of(json) { it in KEYS }).also { validateBase(it.baseUrl) }
         }
         fun validateBase(base: String) {
             if (base.isBlank()) return
@@ -83,7 +87,8 @@ data class ModelApi(val baseUrl: String = "", val model: String = "", val key: S
     }
 }
 
-data class RoleModelProfile(val plugin: String, val apis: Map<String, ModelApi>) {
+data class RoleModelProfile(val plugin: String, val apis: Map<String, ModelApi>,
+                            val unknown: UnknownFields = UnknownFields.NONE) {
     init {
         require(validId(plugin)) { "模型插件标识无效" }
         for ((id, api) in apis) {
@@ -106,6 +111,7 @@ data class RoleModelProfile(val plugin: String, val apis: Map<String, ModelApi>)
 
     fun toJson() = JSONObject().put("plugin", plugin).apply {
         for (id in apis.keys + ModelPlugins.configurable) put(id, (apis[id] ?: ModelApi()).toJson())
+        unknown.writeTo(this)
     }
 
     companion object {
@@ -114,26 +120,31 @@ data class RoleModelProfile(val plugin: String, val apis: Map<String, ModelApi>)
 
         fun read(json: JSONObject): RoleModelProfile {
             // Keep local credentials for an uninstalled provider. Only registered profiles can route a request.
-            val saved = json.keys().asSequence().filter { it != "plugin" }.toSet()
+            // An entry is an object under a profile ID with an entry field; anything else came from a newer release and is kept.
+            fun entry(key: String) = key != "plugin" && validId(key) &&
+                (json.opt(key) as? JSONObject)?.let { value -> listOf("baseUrl", "model", "key").any(value::has) } == true
+            val saved = json.keys().asSequence().filter(::entry).toSet()
             val apis = (saved + ModelPlugins.configurable).associateWith { id ->
                 if (id in saved) ModelApi.read(json.getJSONObject(id), ModelPlugins.profile(id)?.provider?.id ?: id)
                 else ModelApi()
             }
-            return RoleModelProfile(json.modelText("plugin"), apis)
+            return RoleModelProfile(json.modelText("plugin"), apis, UnknownFields.of(json) { it == "plugin" || entry(it) })
         }
     }
 }
 
-data class RoleModels(val assistant: RoleModelProfile, val orchestrator: RoleModelProfile, val worker: RoleModelProfile) {
+data class RoleModels(val assistant: RoleModelProfile, val orchestrator: RoleModelProfile, val worker: RoleModelProfile,
+                      val unknown: UnknownFields = UnknownFields.NONE) {
     fun toJson() = JSONObject().put("assistant", assistant.toJson()).put("orchestrator", orchestrator.toJson())
-        .put("worker", worker.toJson())
+        .put("worker", worker.toJson()).also { unknown.writeTo(it) }
 
     companion object {
         fun read(json: JSONObject): RoleModels {
-            require(json.keys().asSequence().toSet() == setOf("assistant", "orchestrator", "worker"))
+            val roles = setOf("assistant", "orchestrator", "worker")
+            require(json.keys().asSequence().toSet().containsAll(roles))
             return RoleModels(RoleModelProfile.read(json.getJSONObject("assistant")),
                 RoleModelProfile.read(json.getJSONObject("orchestrator")),
-                RoleModelProfile.read(json.getJSONObject("worker")))
+                RoleModelProfile.read(json.getJSONObject("worker")), UnknownFields.of(json) { it in roles })
         }
     }
 }

@@ -11,6 +11,7 @@ import com.mindtravel.reduction.data.sync.PersonalExchange
 import com.mindtravel.reduction.data.sync.PersonalWire
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONObject
@@ -170,6 +171,36 @@ class ModelSettingsSyncTest {
         assertEquals(before, f.pc.encrypted()); assertEquals(1, f.phone.transaction { modelSettings.conflicts("orchestrator").size })
         f.assertNoCleartext()
         evidence("conflict", "SM01" to "Sending", "SM06" to "Synced", "SM08" to "Synced")
+    }
+
+    /** A newer peer's fields travel, merge and survive an edit by this release without being dropped. */
+    @Test fun unknownFieldsFromANewerPeerSyncMergeAndSurviveAnEditHere() {
+        fun newer(suffix: String) = profile("assistant", suffix).also { role ->
+            role.getJSONObject("deepseek").put("futureField", JSONObject().put("depth", 2)).put("protocolHint", "x-$suffix")
+            role.put("futureRoleField", JSONArray(listOf("a", suffix)))
+        }
+        val f = Fixture(); f.transfer()
+        f.phone.write("assistant", newer("phone"))
+        f.transfer()
+        assertEquals(modelJson(newer("phone")), f.pc.read("assistant"))
+        // This release reads the role, edits one known field and saves it back.
+        val read = RoleModelProfile.read(JSONObject(f.pc.read("assistant")!!))
+        val edited = read.copy(apis = read.apis + ("deepseek" to read.apis.getValue("deepseek").copy(model = "edited-here")))
+        f.pc.write("assistant", edited.toJson())
+        f.transfer()
+        val synced = JSONObject(f.phone.read("assistant")!!)
+        assertEquals("edited-here", synced.getJSONObject("deepseek").getString("model"))
+        assertEquals("x-phone", synced.getJSONObject("deepseek").getString("protocolHint"))
+        assertEquals(2, synced.getJSONObject("deepseek").getJSONObject("futureField").getInt("depth"))
+        assertEquals("phone", synced.getJSONArray("futureRoleField").getString(1))
+        // Concurrent edits keep both complete roles, unknown fields included.
+        f.pc.write("assistant", newer("desktop")); f.phone.write("assistant", newer("phone-again"))
+        f.transfer()
+        assertTrue(f.equalRoles())
+        assertEquals(modelJson(newer("desktop")), f.phone.read("assistant"))
+        assertEquals(listOf(modelJson(newer("phone-again"))),
+            f.pc.transaction { modelSettings.conflicts("assistant").map { modelJson(it.configuration()) } })
+        f.assertNoCleartext()
     }
 
     @Test fun lossBeforeCommitAndAfterCommitRemainsRetryableAcrossRestart() {
