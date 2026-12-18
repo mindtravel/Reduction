@@ -135,7 +135,7 @@ class RuntimePromptResources(private val read: (String) -> String?) {
     }
     fun builtInParts(): Map<String, BuiltInPromptPart> = parts
     companion object {
-        /** The pinned upstream prompts, kept byte-identical as the archive and the fallback. */
+        /** The prompts that originally came from upstream, now maintained by Reduction; used where Reduction has no own file. */
         const val ROOT = "superagent/upstream/"
         /** Reduction's general-purpose prompts, which take the place of the upstream ones file for file. */
         const val REDUCTION_ROOT = "superagent/reduction/"

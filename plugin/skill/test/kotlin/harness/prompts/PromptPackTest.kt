@@ -24,7 +24,7 @@ class PromptPackTest {
         val edited = selected.withSource(text + "用户编辑")
         assertTrue(edited.reference != selected.reference)
         assertEquals(text + "用户编辑",edited.body)
-        assertEquals(PromptKind.WORKFLOW,PromptPack.resource("workflow/plan").kind)
+        assertEquals(PromptKind.WORKFLOW,PromptPack.resource("workflow/consult").kind)
         assertTrue(PromptPack.resource("skill/alphaxiv-research").source.trimStart().startsWith("---"))
         assertFailsWith<IllegalArgumentException> { PromptPack.resource("workflow/absent") }
     }

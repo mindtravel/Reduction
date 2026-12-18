@@ -60,12 +60,6 @@
     "class": "A"
   },
   {
-    "glob": "dev/build/prompts/build-prompt-pack.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under.",
-    "class": "B"
-  },
-  {
     "glob": "dev/build/web-layout.json",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "served web-bundle filename/selector kept for installed clients.",
@@ -142,12 +136,6 @@
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Migration or policy reader; the old names are the input it must recognise and convert.",
     "class": "A"
-  },
-  {
-    "glob": "dev/checks/integration/desktop-windows/test/integration/workflow/WorkflowPromptCardContract.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under.",
-    "class": "B"
   },
   {
     "glob": "dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/assistant-dialogue.txt",
@@ -321,18 +309,6 @@
     "glob": "dev/checks/plugin/model/model-combinations.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/skill/prompt-pack.test.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/skill/workflow-policy.test.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Reads the bundled version-1 tools.json keys this release still writes.",
     "class": "B"
   },
   {
@@ -510,70 +486,10 @@
     "class": "A"
   },
   {
-    "glob": "plugin/skill/prompt-pack.json",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under.",
-    "class": "B"
-  },
-  {
-    "glob": "plugin/skill/prompts/roles/staff.md",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",
-    "class": "A"
-  },
-  {
-    "glob": "plugin/skill/prompts/workflow/handoff.txt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",
-    "class": "A"
-  },
-  {
-    "glob": "plugin/skill/prompts/workflow/organize.txt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",
-    "class": "A"
-  },
-  {
-    "glob": "plugin/skill/prompts/workflow/plan.txt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",
-    "class": "A"
-  },
-  {
-    "glob": "plugin/skill/prompts/workflow/question-wording.txt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; the field name is not edited.",
-    "class": "A"
-  },
-  {
-    "glob": "plugin/skill/prompts/workflow/staff-skills.txt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",
-    "class": "A"
-  },
-  {
-    "glob": "plugin/skill/prompts/workflow/work.txt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",
-    "class": "A"
-  },
-  {
     "glob": "plugin/skill/src/common/PromptPack.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under.",
     "class": "B"
-  },
-  {
-    "glob": "plugin/skill/src/jvm/PromptSources.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "prompt lookup key.",
-    "class": "B"
-  },
-  {
-    "glob": "plugin/skill/test/kotlin/harness/prompts/PromptSourcesConfigureTest.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Migration or policy reader; the old names are the input it must recognise and convert.",
-    "class": "A"
   },
   {
     "glob": "plugin/standard/cards/ui/card-reading.js",

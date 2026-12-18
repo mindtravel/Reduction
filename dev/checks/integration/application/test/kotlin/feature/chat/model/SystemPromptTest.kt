@@ -192,7 +192,7 @@ class SystemPromptTest {
     @Test fun enabledAssistantUsesTheShortDialogueInstructions() {
         val prompt = SystemPrompt.build(PromptPack, AppSettings(),"2026-01-02","电脑",canDelegate=true)
         // The dialogue instructions state goals; which tool does what is in the tool declarations.
-        assertTrue(prompt.contains("把用户的完整需求整理好交给对应的工作区"))
+        assertTrue(prompt.contains("需要电脑去做的事，用 leave_for_computer 记下来"))
         assertFalse("The list of things that must be handed over is gone", prompt.contains("必须派工"))
         assertFalse(prompt.contains("Chief"))
         assertFalse(prompt.contains("delegate_task"))

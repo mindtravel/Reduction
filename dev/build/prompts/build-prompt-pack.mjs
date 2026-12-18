@@ -14,7 +14,7 @@ function skillDescription(source, name, path) {
 export function readPack(root) {
   const skillRoot = join(root, 'plugin/skill');
   const manifest = JSON.parse(readFileSync(join(skillRoot, 'prompt-pack.json'), 'utf8'));
-  if (manifest.schemaVersion !== 1 || !manifest.promptSources || !Array.isArray(manifest.workflowPrompts))
+  if (manifest.schemaVersion !== 1 || !Array.isArray(manifest.workflowPrompts))
     throw new Error('Invalid prompt source manifest');
   function sourcePath(relative) {
     if (typeof relative !== 'string' || relative.startsWith('/') || relative.includes('\\') ||
@@ -24,27 +24,16 @@ export function readPack(root) {
   }
   const resources = new Map();
   const skills = [...manifest.skills, ...(manifest.featureSkills ?? [])];
-  for (const [type, names] of [['prompt', manifest.prompts], ['skill', skills]]) {
-    for (const name of names) {
-      if (!identifier.test(name) || (type === 'skill' && name.includes('/'))) throw new Error(`Invalid ${type} name: ${name}`);
-      const id = type === 'prompt' ? name : 'skill/' + name;
-      if (resources.has(id)) throw new Error('Duplicate resource: ' + id);
-      const path = type === 'prompt' ? sourcePath(manifest.promptSources[name]) : join(skillRoot, name, 'SKILL.md');
-      const source = readFileSync(path, 'utf8').replace(/\r\n?/g, '\n').trimEnd();
-      if (!source.trim()) throw new Error('Empty resource: ' + path);
-      const description = type === 'skill' ? skillDescription(source,name,path) : '';
-      const hash = createHash('sha256').update(source).digest('hex');
-      resources.set(id, { id, kind:type === 'skill' ? 'SKILL' : 'TEXT', description, source, hash, configPath:null });
-    }
-  }
-  const roles = ['staff', 'reviewer'];
-  if (Object.keys(manifest.profiles).some(role => !roles.includes(role))) throw new Error('Unknown execution profile');
-  for (const role of roles) {
-    const ids = manifest.profiles[role];
-    if (!Array.isArray(ids) || ids.length === 0 || new Set(ids).size !== ids.length) throw new Error('Invalid profile: ' + role);
-    for (const id of ids) {
-      if (!resources.has(id) || resources.get(id).kind !== 'TEXT') throw new Error(`Unknown prompt for ${role}: ${id}`);
-    }
+  for (const name of skills) {
+    if (!identifier.test(name) || name.includes('/')) throw new Error(`Invalid skill name: ${name}`);
+    const id = 'skill/' + name;
+    if (resources.has(id)) throw new Error('Duplicate resource: ' + id);
+    const path = join(skillRoot, name, 'SKILL.md');
+    const source = readFileSync(path, 'utf8').replace(/\r\n?/g, '\n').trimEnd();
+    if (!source.trim()) throw new Error('Empty resource: ' + path);
+    const description = skillDescription(source,name,path);
+    const hash = createHash('sha256').update(source).digest('hex');
+    resources.set(id, { id, kind:'SKILL', description, source, hash, configPath:null });
   }
   // Existing workflow files are already their declaration; do not duplicate or rewrite their text.
   function workflowResource(id, kind, configPath, source, description = '') {
@@ -69,23 +58,21 @@ export function readPack(root) {
   const researchSource = readFileSync(join(skillRoot,'alphaxiv-research/SKILL.md'),'utf8');
   workflowResource('skill/alphaxiv-research','SKILL',researchPath,researchSource,
     skillDescription(researchSource,'alphaxiv-research',researchPath));
-  return { resources, profiles: manifest.profiles, skills:manifest.skills.map(name=>'skill/'+name) };
+  return { resources, skills:manifest.skills.map(name=>'skill/'+name) };
 }
 
 // JSON string syntax is also valid for this Kotlin input subset after quoting dollar signs.
 const literal = value => JSON.stringify(value).replaceAll('$', '\\$');
 export function generate(root, outputDirectory) {
-  const { resources, profiles, skills } = readPack(root);
+  const { resources, skills } = readPack(root);
   const objects = [...resources.values()].map(r => '    PromptResource(' + literal(r.id) + ', PromptKind.' + r.kind + ', ' +
     [r.description, r.hash, r.source].map(literal).join(', ') + ', ' + (r.configPath === null ? 'null' : literal(r.configPath)) + '),');
-  const routes = Object.entries(profiles).map(([role, ids]) => '    ' + literal(role) + ' to listOf(' + ids.map(literal).join(', ') + '),');
   const output = [
     '// Generated from the unchanged prompt pack and workflow source files.',
     'package com.mindtravel.reduction.plugin.skill', '',
     'import com.mindtravel.reduction.runtime.api.prompt.PromptKind',
     'import com.mindtravel.reduction.runtime.api.prompt.PromptResource', '',
     'internal val packagedResources = listOf(', ...objects, ')', '',
-    'internal val packagedProfiles = mapOf(', ...routes, ')', '',
     'internal val packagedSkillIds = listOf(' + skills.map(literal).join(', ') + ')', '',
   ].join('\n');
   mkdirSync(outputDirectory, { recursive: true });
