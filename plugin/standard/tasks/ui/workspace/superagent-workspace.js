@@ -42,7 +42,7 @@ function ensureStyles(target){
 }
 
 /** Native Core records and real Session facts; no legacy Plan or review inference. */
-export function renderSuperAgentWorkspace(target, data, {read, change, page, back, fail, waiting, desktop=false}) {
+export function renderSuperAgentWorkspace(target, data, {read, change, page, back, fail, waiting, session, desktop=false}) {
   ensureStyles(target);
   target.classList.add('native-workspace');
   target.replaceChildren();
@@ -108,6 +108,7 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
       actions.append(act('重试',()=>change('retry',ticket.ticket_id)));
     item.append(actions);target.append(item);
   }
+  if(data.agentSessions)renderAgentSessions(target,data.agentSessions,tickets,{session,fail});
   if(!tickets.length)target.append(node('p',desktop?
     '暂无任务。可以在对话中点名这个文件夹并说明需求。':
     '暂无任务。可以在对话中点名这个工作区并说明需求。'));
@@ -189,4 +190,92 @@ export function renderWaitingQuestions(target, data, {draftOf, statusOf, onDraft
     }
     target.append(item);
   }
+}
+
+const sessionStates = {working:'进行中', blocked:'等人处理', waiting:'等人处理', done:'已结束'};
+/** What the person opened or typed for each session survives the panel's periodic re-render. */
+const sessionView = {reads:new Map(), drafts:new Map(), targets:new Map(), notes:new Map()};
+
+/**
+ * Every coding-assistant session on this computer, the ones tasks use and the person's own, in one
+ * list with one set of actions. The program that runs them is their only record; nothing is kept here
+ * beyond what this panel is showing.
+ */
+function renderAgentSessions(target, data, tickets, {session, fail}) {
+  const sessions=Array.isArray(data.sessions)?data.sessions:[];
+  const owners=new Map(tickets.filter(t=>t.worker?.agentSession).map(t=>[t.worker.agentSession,t.title]));
+  const section=node('section',undefined,'agent-sessions');
+  section.dataset.agentSessions='';
+  section.append(node('h3','编程助手会话'));
+  for(const missing of data.unavailable || [])section.append(node('p',missing.reason,'chief-error'));
+  if(!sessions.length && !(data.unavailable || []).length)section.append(node('p','电脑上没有编程助手会话','waiting-status'));
+  for(const item of sessions){
+    const row=node('article',undefined,'chief-space');
+    row.dataset.agentSession=item.id;
+    const header=node('div',undefined,'chief-row-name');
+    header.append(node('strong',item.title || item.agent),node('span',sessionStates[item.state] || item.state || '未知','chief-count'));
+    row.append(header);
+    const when=item.updatedAt?new Date(item.updatedAt):null;
+    const place=[item.agent,item.folder,when && Number.isFinite(when.getTime())?when.toLocaleString():''].filter(Boolean).join(' · ');
+    row.append(node('p',place,'waiting-status'));
+    if(owners.has(item.id))row.append(node('p','任务：'+owners.get(item.id),'waiting-status'));
+    if(item.latest)row.append(node('p',item.latest));
+    const actions=new Set(item.actions || []);
+    if(!actions.size)row.append(node('p','这个会话还没有向运行它的程序报到，只能在那边查看','waiting-status'));
+    const run=async(args,after)=>{
+      try{const result=await session({...args,id:item.id});sessionView.notes.set(item.id,after(result));}
+      catch(error){sessionView.notes.set(item.id,'');fail(error);}
+    };
+    const bar=node('div',undefined,'chief-actions');
+    if(actions.has('read')){
+      const view=button(sessionView.reads.has(item.id)?'收起':'查看',async()=>{
+        if(sessionView.reads.has(item.id)){
+          sessionView.reads.delete(item.id);row.querySelector('.agent-session-read')?.remove();view.textContent='查看';return;
+        }
+        try{sessionView.reads.set(item.id,await session({action:'read',id:item.id,limit:20}));}catch(error){fail(error);return;}
+        showRead(row,sessionView.reads.get(item.id));view.textContent='收起';
+      });
+      bar.append(view);
+    }
+    if(actions.has('stop') && item.state==='working')bar.append(button('停止',()=>run({action:'stop'},()=>'已请它停下')));
+    row.append(bar);
+    if(actions.has('send')){
+      const input=node('textarea',undefined,'waiting-answer');
+      input.rows=1;input.placeholder='发一句话给这个会话';input.value=sessionView.drafts.get(item.id) || '';
+      input.addEventListener('input',()=>sessionView.drafts.set(item.id,input.value));
+      const line=node('div',undefined,'waiting-question-actions');
+      line.append(button('发送',()=>{
+        const text=input.value.trim();if(!text)return;
+        return run({action:'send',text},()=>{sessionView.drafts.delete(item.id);input.value='';return '已发送';});
+      }));
+      row.append(input,line);
+    }
+    // A session is handed to another assistant of the same program, as that program lists them.
+    const takers=(data.agents?.[item.id.split('/')[0]] || []).filter(agent=>agent!==item.agent);
+    if(actions.has('hand_off') && takers.length){
+      const line=node('div',undefined,'waiting-question-actions');
+      const choice=node('select');choice.setAttribute('aria-label','接手的助手');
+      for(const agent of takers)choice.append(new Option(agent,agent));
+      if(sessionView.targets.has(item.id))choice.value=sessionView.targets.get(item.id);
+      choice.addEventListener('change',()=>sessionView.targets.set(item.id,choice.value));
+      line.append(choice,button('转交',()=>run({action:'hand_off',agent:choice.value},result=>'已交给 '+choice.value+'：'+result.session)));
+      row.append(line);
+    }
+    const note=sessionView.notes.get(item.id);
+    if(note){const status=node('p',note,'waiting-status');status.setAttribute('role','status');row.append(status);}
+    if(sessionView.reads.has(item.id))showRead(row,sessionView.reads.get(item.id));
+    section.append(row);
+  }
+  target.append(section);
+}
+
+function showRead(row, data) {
+  row.querySelector('.agent-session-read')?.remove();
+  const body=node('div',undefined,'agent-session-read chief-detail');
+  for(const entry of data?.entries || []){
+    body.append(entry.kind==='tool' ? node('p','［'+entry.name+' · '+entry.state+'］','waiting-status') :
+      node('p',(entry.role==='assistant'?'助手：':'用户：')+entry.text));
+  }
+  if(!body.children.length)body.append(node('p','没有内容','waiting-status'));
+  row.append(body);
 }

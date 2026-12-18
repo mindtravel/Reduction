@@ -19,7 +19,8 @@ def load(path, default):
 
 
 cfg = load(CONFIG, {})
-state = load(STATE, {"repos": cfg.get("repos", []), "sessions": {}, "launches": 0, "requests": 0})
+# "sessions" in the scenario are agents the person opened in Orca themselves; "terminals" have not reported yet.
+state = load(STATE, {"repos": cfg.get("repos", []), "sessions": dict(cfg.get("sessions", {})), "launches": 0, "requests": 0})
 args = sys.argv[1:]
 with open(TRACE, "a", encoding="utf-8") as out:
     out.write(json.dumps({"args": args, "cwd": os.getcwd()}, ensure_ascii=False) + "\n")
@@ -56,7 +57,10 @@ if command != "status" and not running:
 def new_session(agent, prompt, title):
     state["launches"] += 1
     sid = "sess-%d" % (len(state["sessions"]) + 1)
+    selector = flag("--worktree") or ""
     state["sessions"][sid] = {"agent": agent, "title": title, "state": "working", "turn": 0, "step": 0,
+                              "worktreeId": selector[3:] if selector.startswith("id:") else None,
+                              "model": flag("--model"),
                               "entries": [{"kind": "message", "role": "user", "text": prompt}]}
     return sid
 
@@ -81,8 +85,12 @@ elif command == "repo add":
     state["repos"].append(repo)
     ok({"repo": repo})
 elif command == "agent list":
-    ok({"agents": [{"orcaSessionId": sid, "kind": "chat", "agent": s["agent"], "state": s["state"], "title": s["title"]}
-                   for sid, s in state["sessions"].items()]})
+    rows = [{"orcaSessionId": sid, "kind": s.get("kind", "chat"), "agent": s["agent"], "state": s["state"], "title": s["title"],
+             "worktreeId": s.get("worktreeId"), "updatedAt": s.get("updatedAt", 1000),
+             "lastAssistantMessage": next((e["text"] for e in reversed(s["entries"]) if e.get("role") == "assistant"), None)}
+            for sid, s in state["sessions"].items()]
+    rows += [dict(t, orcaSessionId=None) for t in cfg.get("terminals", [])]
+    ok({"agents": rows})
 elif command == "agent launch":
     selector = flag("--worktree") or ""
     if not any(selector == "id:%s::%s" % (r["id"], r["path"]) for r in state["repos"]):
@@ -121,7 +129,11 @@ elif command == "agent read":
     ok({"orcaSessionId": sid, "kind": "chat", "agent": s["agent"], "entries": s["entries"][-limit:], "state": s["state"]})
 elif command == "agent send":
     sid = flag("--id").split(":", 1)[1]
+    if sid not in state["sessions"]:
+        fail("session_not_found", "No agent has this Orca session ID")
     s = state["sessions"][sid]
+    if s.get("kind", "chat") != "chat":
+        fail("terminal_refused", "Terminal agents are refused")
     state["requests"] += 1
     s["entries"].append({"kind": "message", "role": "user", "text": flag("--text")})
     if "--now" in args:

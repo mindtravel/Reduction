@@ -48,6 +48,8 @@ interface SubscriptionModelPlugin : Plugin {
     fun localAgentReady(executable: File): Boolean = false
     /** The signed-in plan and its usage windows, read without spending inference; null when unknown. */
     fun account(signal: CancelSignal): ModelAccount? = null
+    /** Every session this program keeps on this computer, Reduction's and the person's own; null when it keeps none. */
+    val sessions: AgentSessions? get() = null
 }
 
 /**

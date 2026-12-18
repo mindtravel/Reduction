@@ -44,7 +44,9 @@ class DesktopWorkspaces(
     /** The base folder for task work directories, artifact drafts and staging; default follows the state directory. */
     private val taskRootFor:(DesktopWorkspaceBinding)->File = { binding -> directoryFor(identity(binding)) },
     /** Runs once before the runtime starts, after the store is open and before any ticket resumes. */
-    private val prepare:(DesktopWorkspaceBinding,File,File,Store)->Unit = { _,_,_,_-> }
+    private val prepare:(DesktopWorkspaceBinding,File,File,Store)->Unit = { _,_,_,_-> },
+    /** The listed coding-assistant session a worker's saved model continuation points at, if any. */
+    private val agentSessionOf:(com.mindtravel.reduction.runtime.api.model.ModelContinuation)->String? = { null },
 ) : AutoCloseable {
     private class Entry(val identity:String,val host:BoundWorkspaceHost,val opened:CompletableFuture<WorkspaceRuntime>,val token:Any)
     private val entries=mutableMapOf<String,Entry>()
@@ -262,6 +264,11 @@ class DesktopWorkspaces(
             .put("lastError",lastError ?: JSONObject.NULL)
         if(!panel) worker.put("sessionId",sessionId).put("needsResume",!running && runtime.sessions.needsResume(sessionId))
         if(running && ticket.ended==null && ticketCardState(ticket)=="working") worker.put("progress",runtime.sessions.progress(sessionId))
+        // The ticket keeps only which program session it uses; the session itself is read from its program.
+        runtime.inbox.state(sessionId,"model-continuation")?.let { saved -> runCatching { JSONObject(saved) }.getOrNull() }?.let { saved ->
+            val owner=com.mindtravel.reduction.runtime.api.model.ModelBinding(saved.optString("provider"),saved.optString("model"),saved.optString("configuration"))
+            agentSessionOf(com.mindtravel.reduction.runtime.api.model.ModelContinuation(owner,saved.optString("payload")))
+        }?.let { worker.put("agentSession",it) }
         worker
     }
     private fun viewState(ticket:Ticket,worker:JSONObject):String {

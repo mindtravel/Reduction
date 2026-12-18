@@ -65,6 +65,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val openSettings: (String) -> Boolean = { false },
     /** User-visible summary cards, written through the normal card library. */
     private val summaryCards: SummaryCardStore? = null,
+    /** The coding-assistant sessions the main session may list and steer. */
+    private val agentSessions: com.mindtravel.reduction.runtime.model.AgentSessionDirectory? = null,
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, storage.originals, storage.repository, authority.checkCurrent, execution.io)
     private val root get() = access.root
@@ -90,6 +92,7 @@ class DesktopSuperAgentWorkspaceHost(
         deliveryLayout = { names, draft -> ticketDeliveryLayout(names, settings(), platform::localPath, draft) },
         releaseTask = releaseTask,
         openSettings = openSettings,
+        agentSessions = agentSessions,
     )
     private val platform get() = execution.platform
     private val io get() = execution.io

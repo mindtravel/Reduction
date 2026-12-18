@@ -90,6 +90,36 @@ try {
     assert.equal(await link.getAttribute('href'),'#card='+encodeURIComponent('id/一'));
     await render('returned',{ended:ready.ended});
     assert.equal(await link.count(),0);
+    // Coding-assistant sessions sit in the same task list: a ticket's own and the person's, one set of actions.
+    const sessions=await page.evaluate(async()=>{
+      const {renderSuperAgentWorkspace}=await import('/superagent-workspace.js');
+      const target=document.querySelector('#fixture');
+      const calls=[];
+      const session=async args=>{calls.push(args);return args.action==='read'?
+        {entries:[{kind:'message',role:'assistant',text:'改好了'},{kind:'tool',name:'shell',state:'completed'}]}:{session:'p/s9'};};
+      renderSuperAgentWorkspace(target,{tickets:[{title:'修测试',ticket_id:'t',state:'working',worker:{agentSession:'p/s1'}}],
+        agentSessions:{agents:{p:['a','b']},unavailable:[],sessions:[
+          {id:'p/s1',agent:'a',state:'working',folder:'C:/w',title:'修测试',latest:'正在改',updatedAt:1,actions:['read','send','stop','hand_off']},
+          {id:'p/pane:7',agent:'b',state:'working',title:'自己开的终端',actions:[]}]}},{session,fail:error=>{throw error;}});
+      const rows=[...target.querySelectorAll('[data-agent-session]')];
+      const first=rows[0];
+      const press=text=>[...first.querySelectorAll('button')].find(b=>b.textContent===text).click();
+      press('查看');await new Promise(r=>setTimeout(r,0));
+      const read=first.querySelector('.agent-session-read')?.textContent || '';
+      press('转交');await new Promise(r=>setTimeout(r,0));
+      return {count:rows.length,owner:first.textContent.includes('任务：修测试'),read,calls,
+        buttons:[...first.querySelectorAll('button')].map(b=>b.textContent),
+        options:[...first.querySelectorAll('option')].map(o=>o.value),
+        bare:rows[1].querySelectorAll('button,textarea,select').length};
+    });
+    assert.equal(sessions.count,2);
+    assert(sessions.owner,'a ticket\'s session should name its task');
+    assert.match(sessions.read,/助手：改好了.*shell/);
+    assert.deepEqual(sessions.options,['b']);
+    assert.deepEqual(sessions.calls.map(c=>c.action),['read','hand_off']);
+    assert.equal(sessions.calls[1].agent,'b');
+    assert(sessions.buttons.includes('停止') && sessions.buttons.includes('发送'));
+    assert.equal(sessions.bare,0,'an unreported session offers no actions');
     console.log(width,machine.verifyCoverage([trace,second]));
     await page.close();
   }

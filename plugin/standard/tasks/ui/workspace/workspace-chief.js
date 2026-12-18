@@ -497,9 +497,13 @@ document.addEventListener('DOMContentLoaded', () => {
     fetching=keyForRequest;wakeTasks=false;
     const seq=++revision;
     try {
-      const data=await api('tasks',workspaceArgs(binding,{query:nativeQuery,offset}));
+      const [data,sessions]=await Promise.all([api('tasks',workspaceArgs(binding,{query:nativeQuery,offset})),
+        nativeQuery || !desktop?null:api('agent-sessions',{action:'list'}).catch(error=>({sessions:[],unavailable:[{reason:error.message}]}))]);
       if(seq!==revision)return;
       if(data?.protocol==='superagent-workspace-v1'){
+        if(sessions)data.agentSessions=sessions;
+        // Never replace a box the person is typing in; the next refresh paints the change.
+        if(content.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName))return;
         const key=JSON.stringify(data);if(key===last)return;last=key;notice.textContent='';
         renderSuperAgentWorkspace(content,data,{
           desktop,
@@ -508,6 +512,7 @@ document.addEventListener('DOMContentLoaded', () => {
           page:next=>{offset=next;nativeQuery=null;last='';return refresh();},
           back:()=>{nativeQuery=null;last='';return refresh();},
           waiting:ticket=>openWaitingQuestions(ticket),
+          session:async args=>{const result=await api('agent-sessions',args);if(args.action!=='read'){last='';refresh();}return result;},
           fail:showError
         });
       }
