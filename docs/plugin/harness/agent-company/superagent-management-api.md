@@ -2,7 +2,7 @@
 
 管理页读取实际 Thread、Ticket、Decision、来源状态和设置历史。用户停止或重试任务、暂停执行、保存设置时，HTTP 分发调用原有 Engine、Settings 和 Prompts；页面不靠另一份状态副本推断任务进度。
 
-本模块固定对照 deepseek-ai/dsh-superagent-prototype 提交 8c32a9dc5d72c033816c6a8110b37f40cf94fba4 的 app/http.ts、api.ts、views/* 和 settings-history.ts。管理范围是原型的全部 25 路，外层 Desktop/Phone 负责认证、当前 workspace scope 和同源检查。common API 通过宿主控制入口读取或改变真值，不增加 Core 状态。
+本模块最初移植自 deepseek-ai/dsh-superagent-prototype 的 app/http.ts、api.ts、views/* 和 settings-history.ts，现在是 Reduction 自己维护的代码，不再与上游对齐。管理范围是全部 25 路，外层 Desktop/Phone 负责认证、当前 workspace scope 和同源检查。common API 通过宿主控制入口读取或改变真值，不增加 Core 状态。
 
 ## 请求处理
 
@@ -48,22 +48,20 @@ stateDiagram-v2
 
 ## 验证边界
 
-视图测试使用真实 Store/SQLite，直接比较原型 fixture 的期望值，并验证过滤、排序、分页、HTML 清理、上下文订阅无授权、Source 缺失和历史配置变化。HTTP 测试检查全部路由、错误状态/code/values、保存冲突及实际持久化结果。接口已声明、静态编译成功或纯视图通过，均不代表 Desktop/Phone 装配已完成。
-
-SuperAgentManagementViewsTest 将固定上游生成的记录装入独立 JDBC SQLite，逐项比较完整 JSON。对象属性顺序不影响比较；数组顺序、缺失字段与显式 null 均参与比较。settings 原始 JSON 的属性顺序单独保留，因为原型的 policyVersion 对它求摘要。期望文件、原源码摘要和生成脚本分别在模块的 test/resources/superagent/management-reference.json、dev/checks/plugin/harness/superagent/management-reference-lock.json 和 management-reference.mjs；生成脚本直接执行原型视图与 Store，不调用 Kotlin 实现。
+HTTP 测试检查全部路由、错误状态/code/values、分页参数、保存冲突及实际持久化结果；视图经由这些路由在真实 Store/SQLite 上运行。不再与上游原型的视图输出逐项比对。接口已声明、静态编译成功或纯视图通过，均不代表 Desktop/Phone 装配已完成。
 
 SuperAgentManagementApiTest 通过真正的 WorkspaceRuntime、Engine、Settings、RuntimeServices 和 SQLite 调用全部 25 路。重试后读回 Assignment 数量，停止后读回 human 结束事实，保存后读回设置和提示词版本，并核对未投递的提示词通知仍是 pending。来源名称读取与名单同步使用显式外部端口，保存和版本检查由原服务完成。模型目录用例验证异步等待不占用控制线程、返回前撤权拒绝；它没有执行模型推理。
 
-HA02 的证据是未知路由或错误编码得到 404/400；HA03/HA04 同时检查响应与原存储；HA05 保留参数位置和 body 上限；HA06 保留原领域 code/values；HA07 核验 409 后原版本未改变；HA08 保留真实宿主异常。比较器的负例包括把冲突改为成功、删除一路请求、伪造重试但不增加 Assignment，以及倒置时间线。
+HA02 的证据是未知路由或错误编码得到 404/400；HA03/HA04 同时检查响应与原存储；HA05 保留参数位置和 body 上限；HA06 保留原领域 code/values；HA07 核验 409 后原版本未改变；HA08 保留真实宿主异常。比较器的负例包括把冲突改为成功、删除一路请求、伪造重试但不增加 Assignment。
 
 桌面保存设置后可能重启工作区。已进入面板的请求先完成，计划重启再让原 Runtime 开始退出。到达下一实例的请求等待原实例释放同一状态目录。HA07 的桌面回归在保存回执要求重启后立即重交旧版本，检查实际 409，再重开并读回每次成功保存后的版本与内容。每次控制操作和返回仍在原有的短授权门内检查，权限变化可立即拒绝请求。
 
-在仓库根目录运行模块测试，设置系统属性 superagent.management.evidence 可导出每项视图和 API 回执。再执行：
+在仓库根目录运行模块测试，设置系统属性 superagent.management.evidence 可导出 API 回执。再执行：
 
 ~~~sh
 node dev/checks/plugin/harness/superagent/verify-management-api.mjs <回执目录> <报告.json>
 ~~~
 
-核验器检查固定期望的摘要、完整视图、全部路由、持久化观察值和 HA01—HA08 覆盖。它需与成功的 JUnit 测试一起作为门禁。TypeScript loader 仅用于测试目录里的原型对照，生产运行不需要 Node 或 TypeScript。
+核验器检查全部路由、持久化观察值和 HA01—HA08 覆盖。它需与成功的 JUnit 测试一起作为门禁。生产运行不需要 Node 或 TypeScript。
 
 外层平台仍须独立验证同源、配对、工作区授权及返回前复核。通用 Kotlin 参数解析器目前不携带 Zod 的完整嵌套 issue 元数据；API 自身的参数校验保留字段路径，深入设置块的解析错误不能宣称与 Zod 消息逐字相同。真实模型、账号、命令环境、原生 Shell 和原会话交付也不由这组公共 API 测试代替。

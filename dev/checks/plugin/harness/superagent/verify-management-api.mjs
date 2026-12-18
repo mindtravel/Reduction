@@ -1,31 +1,15 @@
 import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
 const [directory,output]=process.argv.slice(2);
 assert(directory&&output,'Use <management evidence directory> <report.json>');
 const read=async name=>JSON.parse(await readFile(path.join(directory,name),'utf8'));
-const referenceUrl=new URL('../../../integration/superagent-runtime/resources/superagent/management-reference.json',import.meta.url);
-const referenceText=await readFile(referenceUrl,'utf8');
-const reference=JSON.parse(referenceText);
-const lock=JSON.parse(await readFile(new URL('./management-reference-lock.json',import.meta.url),'utf8'));
-assert.equal(createHash('sha256').update(referenceText).digest('hex'),lock.fixtureSha256,'Pinned oracle fixture changed');
-assert.equal(reference.upstream,lock.upstream);
-assert.deepEqual(reference.files,lock.files);
 const labels={HA01:'匹配原型路由',HA02:'未知路由或路径编码错误',HA03:'原Store视图读回',HA04:'原服务完成操作',
  HA05:'参数错误',HA06:'原记录缺失或领域拒绝',HA07:'设置或提示词版本冲突',HA08:'宿主能力失败'};
 const {machine}=await readDocumentedMachine(new URL('../../../../../docs/plugin/harness/agent-company/superagent-management-api.md',import.meta.url),
  {section:'请求处理',labels});
-const views=[];
-for(let index=0;index<reference.cases.length;index++){
- const value=await read('view-'+String(index).padStart(2,'0')+'.json');
- assert.equal(value.index,index);assert.equal(value.difference,null);
- assert.deepEqual(value.expected,reference.cases[index].expected);
- assert.deepEqual(value.actual,value.expected,value.scenario);
- views.push(value);
-}
 const all=await read('api-all-routes.json');
 const failures=await read('api-failures.json');
 const query=await read('api-query.json');
@@ -82,11 +66,9 @@ const missing=structuredClone(all);missing.observations=missing.observations.fil
 assert.throws(()=>verifyOperations(missing));
 const fakeCommit=structuredClone(all);fakeCommit.proof.assignmentCountAfterRetry=fakeCommit.proof.assignmentCountBeforeRetry;
 assert.throws(()=>verifyOperations(fakeCommit));
-const changed=structuredClone(views.find(x=>x.actual.timeline));changed.actual.timeline.reverse();
-assert.throws(()=>assert.deepEqual(changed.actual,changed.expected));
 await mkdir(path.dirname(output),{recursive:true});
-await writeFile(output,JSON.stringify({passed:true,upstream:reference.upstream,views:views.length,routes:expectedRoutes.length,
- edges:Object.keys(labels),requests:traces.length,negativeControls:['false-conflict-success','missing-route','no-retry-mutation','timeline-reordered'],
+await writeFile(output,JSON.stringify({passed:true,routes:expectedRoutes.length,
+ edges:Object.keys(labels),requests:traces.length,negativeControls:['false-conflict-success','missing-route','no-retry-mutation'],
  limits:['Common API fixture; not a Desktop/Phone authentication or same-origin test','External model/source ports are explicit fixtures; no model inference'],
 },null,2)+'\n');
-console.log('PASS management: pinned SQLite views, all 25 operations, HA01–HA08 and negative controls');
+console.log('PASS management: all 25 operations, HA01–HA08 and negative controls');
