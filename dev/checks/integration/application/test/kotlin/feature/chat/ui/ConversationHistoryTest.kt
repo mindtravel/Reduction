@@ -545,7 +545,7 @@ class ConversationHistoryTest {
         for (name in listOf(named, titleInName, titleInBody)) cards.create(name, "个人卡片内容")
         val checks = LinkedBlockingQueue<List<ToolExecution.Status>>()
         fun host(folder: File) = open(folder, inspectTools = { tools ->
-            assertEquals(setOf("search_cards", "read_card", "submit_reply"), tools.specs().map { it.name }.toSet())
+            assertEquals(setOf("search_cards", "read_card", "quick_edit", "submit_reply"), tools.specs().map { it.name }.toSet())
             val statuses = listOf(named, titleInName, titleInBody, "#card=" + idInFilename).map { name ->
                 tools.executeWithOutcome("read_card", JSONObject().put("card_ref", name).toString()).status
             }

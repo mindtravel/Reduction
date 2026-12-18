@@ -9,7 +9,7 @@ import com.mindtravel.reduction.runtime.workspace.objects
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
-import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.managed
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.ManagedCardOperations
 
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
@@ -466,7 +466,8 @@ object CardComponentOperationsContract {
         private val registry:ToolRegistry
         init {
             reset("<p>public</p><a href='https://example.test'>link</a>")
-            tool.managed(policy).register(catalog,{ tool },{UUID.randomUUID().toString()},{_,_->},{_,_->})
+            // These cases are about component edits the user asked for, not about protecting the user's blocks.
+            ManagedCardOperations({ tool.cards },policy,tool.prompts,userAsked={ true }).register(catalog,{ tool },{UUID.randomUUID().toString()},{_,_->},{_,_->})
             registry=ToolRegistry(catalog.tools)
             // Serialize the actual model declaration too: Array fields must declare item types.
             check(catalog.tools.single().spec.toJson().toString().contains("components"))

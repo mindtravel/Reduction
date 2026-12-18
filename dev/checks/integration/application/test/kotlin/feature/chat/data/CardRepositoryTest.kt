@@ -187,7 +187,7 @@ class CardRepositoryTest {
 
     private fun saveEditor(repository: CardRepository, reference: String, content: String): String {
         val request = org.json.JSONObject(repository.cardEditorSnapshot(repository.idOf(reference).value))
-            .apply { remove("path"); remove("source") }
+            .apply { remove("path"); remove("source"); remove("stamps") }
             .put("action","save").put("operationId",java.util.UUID.randomUUID().toString()).put("content",content)
         return org.json.JSONObject(repository.submitCardWrite(request.toString())).getString("status")
     }
