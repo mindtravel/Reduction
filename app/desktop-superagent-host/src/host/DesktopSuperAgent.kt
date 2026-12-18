@@ -164,6 +164,9 @@ internal class DesktopSuperAgent(
     private val refreshLock = Any()
     private val bindingLock = Any()
     private val bindingJournal = DesktopWorkspaceRegistry(File(data, "native-runtime/workspace-bindings.sqlite3"))
+    /** Every coding-assistant session on this computer, read from the programs that run them. */
+    private val agentSessions = com.mindtravel.reduction.runtime.model.AgentSessionDirectory.of(
+        com.mindtravel.reduction.app.desktopcommon.host.installedSubscriptionModelPlugins.map { it.bind(beta.id) })
     private val manager = DesktopWorkspaces(File(data, "native-runtime"), ::createHost,
         { SuperAgentSettings(sources = mapOf("assistant" to SourceInstance(true, emptyMap())),
             policy = PolicyConfig(sources = mapOf("assistant" to SourcePolicy(allowed = listOf(AllowedSender("person")))))) }, io,
@@ -172,7 +175,7 @@ internal class DesktopSuperAgent(
             TaskWorkMigration(stateDirectory, data, taskRoot,
                 File(data, "native-runtime/task-work-migration.json"), binding.workspace.bindingId,
                 { message -> diagnostics.warning(message) }).run(store)
-        })
+        }, agentSessionOf = agentSessions::sessionOf)
     /** One host-owned authorization sidecar per ticket; no second copy lives in the engine Ticket. */
     private val ticketGrants = TicketGrantStore(File(data, "native-runtime/ticket-grants.json"))
     /** The ticket's workspaces live beside its grant in the same host-owned sidecar pattern. */
@@ -355,6 +358,7 @@ internal class DesktopSuperAgent(
         host = DesktopSuperAgentWorkspaceHost(
             binding = binding,
             openSettings = tools.openSettings,
+            agentSessions = agentSessions,
             summaryCards = CardRepositorySummaryCards(cards),
             authority = WorkspaceHostAuthority(
                 settings = ::settings,
@@ -936,6 +940,17 @@ internal class DesktopSuperAgent(
             }
         }
     }
+    /**
+     * The coding-assistant sessions in the task panel: one list for the ones tickets use and the
+     * person's own, and the same operations the main session has. A phone may only look.
+     */
+    override fun taskView(action: String, args: JSONObject, paired: Boolean): Any? {
+        if (action != "agent-sessions") return null
+        val operation = args.optString("action")
+        require(!paired || operation == "list" || operation == "read") { "请在电脑上操作编程助手会话" }
+        return agentSessions.perform(args, com.mindtravel.reduction.runtime.api.CancelSignal()).also { if (operation != "list" && operation != "read") tools.tasksChanged() }
+    }
+
     override fun change(project: String, id: String, action: String, expectedScope: String?,
                authority: WorkspaceAuthorization?): JSONObject {
         // Folder rows show permissions only; task actions stay on the one 全部任务 row.

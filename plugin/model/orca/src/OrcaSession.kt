@@ -17,6 +17,9 @@ import java.util.concurrent.TimeUnit
  *
  * A chat opened on a ticket that already has replies (another executor worked on it, or an earlier chat
  * ended) hands those replies over in its first turn, so the assistant knows what was done.
+ *
+ * The chat's Orca session id is the session's continuation: the ticket keeps it, so the task panel
+ * can tell which listed session is this ticket's, and a restarted Reduction goes on in the same chat.
  */
 internal class OrcaSession(
     private val cli: () -> OrcaCli,
@@ -32,6 +35,16 @@ internal class OrcaSession(
     private var selector: String? = null
     /** Fingerprints of the person-side messages already handed to the chat; replies are ours. */
     private var handed: List<String> = emptyList()
+    /** Set when the chat was taken over from a saved continuation: it already has everything up to its last reply. */
+    private var resumed = false
+
+    override fun exportContinuation(): ModelContinuation? = state { sessionId?.let { ModelContinuation(binding, it) } }
+
+    override fun importContinuation(value: ModelContinuation) = state<Unit> {
+        requireBinding(value)
+        sessionId = value.payload.ifBlank { throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "Orca 会话编号为空") }
+        resumed = true
+    }
 
     override fun negotiate(input: ModelInput): ModelPlan {
         validate(input)
@@ -45,18 +58,28 @@ internal class OrcaSession(
         negotiate(input)
         val history = input.messages.filter { it.role != Role.SYSTEM && it.role != Role.ASSISTANT }
         val prints = history.map(::fingerprint)
-        if (prints.size < handed.size || prints.subList(0, handed.size) != handed)
-            throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "Orca 对话的历史已被改写，需要新开对话")
-        val fresh = history.drop(handed.size)
+        val fresh = if (resumed) input.messages.drop(input.messages.indexOfLast { it.role == Role.ASSISTANT } + 1)
+            .filter { it.role != Role.SYSTEM } else {
+            if (prints.size < handed.size || prints.subList(0, handed.size) != handed)
+                throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "Orca 对话的历史已被改写，需要新开对话")
+            history.drop(handed.size)
+        }
         if (fresh.isEmpty()) throw ModelFailure(ModelFailureKind.INVALID_INPUT, "没有要交给 Orca 助手的新消息")
         // Only a new chat's first turn carries earlier replies; an open chat already has its own.
         val text = if (sessionId == null) handover(input.messages) else render(fresh)
         val signal = input.cancellation
         val orca = cli()
         try {
-            val sent = sessionId?.let { send(orca, it, FOLLOW_UP + text, input) } ?: launch(orca, text, input)
+            val sent = sessionId?.let { id ->
+                try { send(orca, id, FOLLOW_UP + text, input) } catch (gone: OrcaError) {
+                    // A chat taken over after a restart may have been closed in Orca since: start a new one.
+                    if (!resumed || gone.unknown) throw gone
+                    sessionId = null; null
+                }
+            } ?: launch(orca, if (resumed) handover(input.messages) else text, input)
             val answer = await(orca, sent, input)
             handed = prints
+            resumed = false
             emit(ChatStreamEvent.Content(answer))
             emit(ChatStreamEvent.Finished("stop"))
             emit(ChatStreamEvent.Done)
@@ -129,34 +152,24 @@ internal class OrcaSession(
         return "id:$id::${repo.optString("path").ifBlank { folder.path }}".also { selector = it }
     }
 
-    private fun agents(orca: OrcaCli, input: ModelInput): List<JSONObject> {
-        val list = orca.call(listOf("agent", "list"), signal = input.cancellation).optJSONArray("agents") ?: JSONArray()
-        return (0 until list.length()).mapNotNull { list.optJSONObject(it) }
-    }
+    private fun agents(orca: OrcaCli, input: ModelInput) = OrcaSessions.agents(orca, input.cancellation)
 
     private fun sessions(orca: OrcaCli, input: ModelInput): Set<String> =
-        agents(orca, input).mapNotNull { it.optString("orcaSessionId").ifBlank { null } }.toSet()
+        agents(orca, input).mapNotNull { OrcaSessions.text(it, "orcaSessionId").ifBlank { null } }.toSet()
 
     /** A session of this assistant that appeared since [before] and whose title is this prompt's start. */
     private fun adopt(orca: OrcaCli, before: Set<String>, prompt: String, input: ModelInput): String? {
         val fresh = agents(orca, input).filter {
-            it.optString("agent") == agent && it.optString("orcaSessionId").isNotBlank() && it.optString("orcaSessionId") !in before
+            val id = OrcaSessions.text(it, "orcaSessionId")
+            OrcaSessions.text(it, "agent") == agent && id.isNotBlank() && id !in before
         }
-        val titled = fresh.filter { val title = normalize(it.optString("title")); title.isNotEmpty() && normalize(prompt).startsWith(title.take(40)) }
-        return (titled.singleOrNull() ?: fresh.singleOrNull())?.optString("orcaSessionId")
+        val titled = fresh.filter { val title = normalize(OrcaSessions.text(it, "title")); title.isNotEmpty() && normalize(prompt).startsWith(title.take(40)) }
+        return (titled.singleOrNull() ?: fresh.singleOrNull())?.let { OrcaSessions.text(it, "orcaSessionId") }
     }
 
     private fun send(orca: OrcaCli, id: String, text: String, input: ModelInput): Sent {
         val body = text.take(PROMPT_CHARS)
-        val command = listOf("agent", "send", "--id", "orca_session_id:$id", "--text", body)
-        try {
-            orca.call(command, folder, input.cancellation)
-        } catch (unknown: OrcaError) {
-            // A replay with the request id never sends twice.
-            val request = unknown.data.optString("requestId")
-            if (!unknown.unknown || request.isBlank()) throw unknown
-            orca.call(command + listOf("--retry-request", request), folder, input.cancellation)
-        }
+        OrcaSessions.send(orca, "orca_session_id:$id", body, folder, input.cancellation, now = false)
         return Sent(body)
     }
 
@@ -176,7 +189,7 @@ internal class OrcaSession(
                 catch (failure: OrcaError) { if (failure.code == "timeout") null else throw failure }
             if (read != null) {
                 val state = read.optString("state")
-                val entries = read.optJSONArray("entries")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+                val entries = OrcaSessions.entries(read)
                 val mine = entries.indexOfLast { it.optString("kind") == "message" && it.optString("role") == "user" &&
                     normalize(it.optString("text")).take(200) == wanted }
                 if (mine >= 0) seen = true
@@ -231,12 +244,12 @@ internal class OrcaSession(
      */
     private fun halt(orca: OrcaCli) {
         val id = sessionId ?: return
-        runCatching { orca.call(listOf("agent", "send", "--id", "orca_session_id:$id", "--text", HALT, "--now"), folder) }
+        runCatching { OrcaSessions.send(orca, "orca_session_id:$id", HALT, folder, null, now = true) }
     }
 
     companion object {
         // Windows limits a command line to 32767 characters.
-        private const val PROMPT_CHARS = 24_000
+        internal const val PROMPT_CHARS = 24_000
         private const val PREAMBLE = "Reduction handed you this task. Work directly in the current workspace folder. " +
             "When you are done, reply with a short summary of what you changed and anything a person still has to decide.\n\n"
         private const val FOLLOW_UP = "New message from Reduction about the same task:\n\n"

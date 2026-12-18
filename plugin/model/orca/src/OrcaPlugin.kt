@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.model.orca
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ModelContent
 import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.model.AgentSessions
 import com.mindtravel.reduction.runtime.model.DiscoveredModels
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import com.mindtravel.reduction.runtime.model.SubscriptionModelPlugin
@@ -35,6 +36,8 @@ class OrcaPlugin internal constructor(
     override val installed get() = exe != null
     override val unavailable get() = UNAVAILABLE
     override val programKey get() = exe?.let { "${it.path}:${it.length()}:${it.lastModified()}" }.orEmpty()
+
+    override val sessions: AgentSessions? get() = if (installed) OrcaSessions { cli() } else null
 
     override fun bind(project: String, environment: Map<String, String>): SubscriptionModelPlugin = OrcaPlugin(environment, timing, lists)
 
