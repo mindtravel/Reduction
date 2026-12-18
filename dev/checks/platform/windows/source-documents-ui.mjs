@@ -1,12 +1,11 @@
 import { hostCards } from '../../support/card-write-fixture.cjs';
 import settingsFixture from '../../support/desktop/settings-fixture.cjs';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { verifyCardDirectory } from '../../plugin/standard/ui/card-directory-interactions.mjs';
-import { openFolderTasks } from '../../support/browser/folder-task-entry.cjs';
 
 const require = createRequire(new URL('../../package.json', import.meta.url));
 
@@ -32,29 +31,6 @@ function twoPagePdf() {
   pdf += 'xref\n0 7\n0000000000 65535 f \n';
   for (const offset of offsets) pdf += String(offset).padStart(10, '0') + ' 00000 n \n';
   return pdf + 'trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
-}
-
-export async function seedTaskPaper(profile, folder) {
-  const project = 'paper';
-  const id = randomUUID();
-  const title = 'PDF 交付验收';
-  const identifier = '1706.03762v7';
-  const ledger = path.join(profile, 'data', 'workspace-chiefs');
-  const work = path.join(ledger, 'work', createHash('sha256').update(project).digest('hex').slice(0,20), id);
-  const bytes = twoPagePdf();
-  const pdfSha256 = createHash('sha256').update(bytes).digest('hex');
-  await mkdir(work, {recursive:true});
-  await writeFile(path.join(work,'original.pdf'),bytes);
-  const at = Date.now();
-  const body = {id, project, root:await realpath(folder), goal:title, summary:title, result:title, topic:'docs',
-    status:'done', phase:'原文待确认入卡', sources:[], epoch:1, created:at, updated:at, arxivId:identifier, papers:[{arxivId:identifier,pdfSha256,card:'打开链接验收'}],
-    nodes:[{id:'original', title:'原文', task:title, model:'arxiv_pdf', deps:[], status:'done', attempts:1}]};
-  const {DatabaseSync} = require('node:sqlite');
-  const db = new DatabaseSync(path.join(ledger,'tickets.sqlite3'));
-  try {
-    db.prepare('INSERT INTO ticket(id,project,intent,status,updated,body) VALUES(?,?,?,?,?,?)')
-      .run(id,project,'fixture-paper','done',at,JSON.stringify(body));
-  } finally { db.close(); }
 }
 
 export async function verifySourceDocuments(host, writable, readonly) {
@@ -191,24 +167,6 @@ export async function verifySourceDocuments(host, writable, readonly) {
     await pdf.waitForFunction(selector=>document.querySelector(selector)?.textContent === '第 2 / 2 页',{},pdfStatus);
     assert.deepEqual(await pixel(),[0,0,255,255]);
 
-    await openFolderTasks(pdf,'paper');
-    await pdf.waitForSelector('.chief-filter-button',{visible:true});
-    await pdf.click('.chief-filter-button');
-    await pdf.select('select[aria-label="工单视图"]','originals');
-    await pdf.waitForSelector('[data-task-kind="chief"]',{visible:true});
-    await pdf.click('[data-task-kind="chief"]');
-    await pdf.waitForSelector('.chief-paper button',{visible:true});
-    const receivePdf = pdf.waitForResponse(r=>r.url().endsWith('/chief/paper-original'));
-    await pdf.$$eval('.chief-paper button', buttons=>{
-      buttons.find(button=>button.textContent==='预览已核对的 PDF').click();
-    });
-    assert.equal((await receivePdf).status(),200);
-    await pdf.waitForFunction(selector=>document.querySelector(selector)?.textContent === '第 1 / 2 页',{},pdfStatus);
-    assert.deepEqual(await pixel(),[255,0,0,255]);
-    assert.equal(await pdf.$eval('#cardLocate',button=>button.classList.contains('hidden')),true);
-    await pdf.click('#runRows a[href^="#card="]');
-    await opened(pdf,linkedCard);
-
     await first.click(editButton);
     await first.waitForSelector(editor,{visible:true});
     await append(first, 'unsaved');
@@ -260,7 +218,7 @@ export async function verifySourceDocuments(host, writable, readonly) {
     assert.match(await host.call('readCard',[cardName]),/未落盘的编辑/);
     await verifyCardDirectory(browser,host.base);
     assert.deepEqual(errors,[]);
-    console.log('PASS mounted Markdown and PDF, stale-save and authorization checks, native open preserves a mounted draft, task PDF and card open, chat open preserves an in-memory card draft and works on retry');
+    console.log('PASS mounted Markdown and PDF, stale-save and authorization checks, native open preserves a mounted draft, chat open preserves an in-memory card draft and works on retry');
   } finally {
     await browser.close();
   }

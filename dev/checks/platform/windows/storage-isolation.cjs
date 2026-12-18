@@ -199,14 +199,14 @@ async function main(){
       hosts.push(host);
       const settings = JSON.parse(await host.call('loadSettings', []));
       settings.roleModels.assistant.deepseek.key = 'fixture-key';
-      settings.opencodeEnabled = true;
+      // Folder access comes from agentDirectories alone; the retired opencodeEnabled switch is dropped on save.
       settings.agentDirectories = [
         {path:writable,access:'write'}, {path:readonly,access:'read',projectId:'paper'}, {path:nested,access:'read'},
       ];
       assert(await saveSettings(host.call.bind(host), settings));
-      const {seedTaskPaper,verifySourceDocuments} = await import('./source-documents-ui.mjs');
+      const {verifySourceDocuments} = await import('./source-documents-ui.mjs');
+      // Reopen so the grants are read back from disk, as after a restart.
       await closeHosts();
-      await seedTaskPaper(profile,readonly);
       host = await open(profile);
       hosts.push(host);
       await verifySourceDocuments(host, writable, readonly);

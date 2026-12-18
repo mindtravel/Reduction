@@ -324,6 +324,8 @@ jobs:
           export REDUCTION_TEST_JAVA="$JAVA_HOME/bin/java"
           node --test dev/checks/platform/windows/phone-invitation-host.mjs
           node --test dev/checks/plugin/standard/ui/markdown-rendering.test.mjs
+          node dev/checks/platform/windows/storage-isolation.cjs --source-ui
+          node dev/checks/platform/windows/storage-isolation.cjs --source-html
           npm run test:frontend --prefix dev/checks
           python3 dev/release/verify_frontend_report.py --require-chat --evidence "$REDUCTION_UI_EVIDENCE" --jar "$REDUCTION_TEST_LIBRARY/desktop.jar"
       - uses: actions/upload-artifact@v4
