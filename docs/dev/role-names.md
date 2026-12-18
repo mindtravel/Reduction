@@ -2,7 +2,7 @@
 
 Most places now say **assistant**, **orchestrator**, **worker** and **workspace**. A few still say `chief` and `staff` because those spellings are part of something older that has to keep working.
 
-When you run the layout checks, one of them scans every tracked file (outside `archive/` and `docs/archive/`) for the words `chief` and `staff`, in both file contents and file paths. It looks for them as word parts, not only as separate words: `chiefReport`, `windowsApiStaff`, `staff_skills`, `staff-skills` and `staff2` all count. A letter before the word hides it, so `mischief` and `understaffed` do not count; a lowercase suffix does, so `staffing` still counts as `staff`. A hit is allowed only when the reason below says why it must stay. Every other hit must be renamed.
+When you run the layout checks, one of them scans every tracked file for the words `chief` and `staff`, in both file contents and file paths. It looks for them as word parts, not only as separate words: `chiefReport`, `windowsApiStaff`, `staff_skills`, `staff-skills` and `staff2` all count. A letter before the word hides it, so `mischief` and `understaffed` do not count; a lowercase suffix does, so `staffing` still counts as `staff`. A hit is allowed only when the reason below says why it must stay. Every other hit must be renamed.
 
 If an entry stops matching anything, the check fails too, so this table only keeps what is still needed.
 
@@ -70,7 +70,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/tools.json` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/pairing/order-materials.mjs` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/integration/pairing/phone-dot.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/integration/task-management/README.md` | A | Sealed historical test name recorded as evidence; renaming it would falsify the record. |
 | `dev/checks/integration/workspace-tool-wire.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/integration/workspace-tool-wire.test.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/standard/ui/divider-contract.mjs` | B | Desktop phone assistant status endpoint in the UI fixture. |
@@ -106,7 +105,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/platform/windows/workspace-dot-budget.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/workspace-paged-continuation.cjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-permissions-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument. |
-| `dev/checks/plugin/harness/agent-company/management.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/harness/superagent/README.md` | A | Migration note naming the retired components it replaces. |
 | `dev/checks/plugin/model/README.md` | A | Dev note about the already-archived legacy harness and removed observation script. |
 | `dev/checks/plugin/model/model-combinations.mjs` | B | wire or stored name exercised by fixtures. |

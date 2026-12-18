@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 
 const docsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..', 'docs');
 const repository = path.dirname(docsRoot);
-const exceptions = new Set(['overview', 'archive', 'dev']);
+const exceptions = new Set(['overview', 'dev']);
 const linkPattern = /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g;
 const referencePattern = /^\s*\[[^\]]+\]:\s*(\S+)/gm;
 const htmlPattern = /(?:href|src)\s*=\s*"([^"]+)"/g;
@@ -81,9 +81,6 @@ function run() {
   const broken = [];
   let total = 0;
   for (const file of files) {
-    // Archived pages are frozen records: a link to a file that was later removed is history,
-    // not an error. Wording and translation checks below already leave the archive alone.
-    if (relative(repository, file).startsWith('docs/archive/')) continue;
     const markdown = fs.readFileSync(file, 'utf8');
     for (const raw of linksIn(markdown)) {
       if (external(raw)) continue;

@@ -2,11 +2,11 @@
 
 用户在对话里说「帮我调研交易所和链上数据源，交一份可筛选的工作簿」。Assistant 把需求和资料交给工作区的 orchestrator。orchestrator 写明要交付的文件和工作表，把两类数据源拆给不同的 worker。读图时，从上往下看任务怎么分，从下往上看成果怎么回到用户手里。
 
-![Assistant 在对话层接单，orchestrator 在工作区制定计划，worker 在节点执行层分别调研交易所和链上数据源。成果和依据沿原路返回。](../archive/overview/agent-company-roles.png)
+![Assistant 在对话层接单，orchestrator 在工作区制定计划，worker 在节点执行层分别调研交易所和链上数据源。成果和依据沿原路返回。](agent-company-roles.png)
 
 **计划漏列工作簿，由 orchestrator 修正一次。** 只有 orchestrator 能调整计划。如果 worker 提交的工作簿缺少指定的表，harness 会指出表名，可修复的缺项交回原节点补交一次。仍有缺项时工单暂停，恢复后沿用原要求。交付前，宿主会重新核验当前版本。[文件交付规则](engineering-contracts.md#两端模块与插件)
 
-图中画的是多节点计划。普通计划只有一个节点时，orchestrator 可以直接执行。同一条消息也可以发往多个工作区，各自保留独立的工单。Assistant 交办后可继续对话，手机重连后可补收结果。[可缩放的中英角色图](../archive/overview/interaction-states-simple.html#role-architecture)
+图中画的是多节点计划。普通计划只有一个节点时，orchestrator 可以直接执行。同一条消息也可以发往多个工作区，各自保留独立的工单。Assistant 交办后可继续对话，手机重连后可补收结果。
 
 每次交接要携带的资料、失败去向和可重复测试见[三层交接验收规范](../plugin/harness/harness-loop-contract.md#三层交接验收规范)。
 
@@ -38,7 +38,7 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-可单独打开[状态图](../archive/overview/agent-company-states.svg)或[交接时序图](../archive/overview/agent-company-handoff.svg)。
+可单独打开[状态图](agent-company-states.svg)或[交接时序图](agent-company-handoff.svg)。
 
 运行 `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` 可按边号复现。测试使用本地模型夹具和已构建的桌面宿主，在隔离工作区交办、重启、恢复和停止工单。它从 SQLite 按提交顺序读取每个事件的状态，并核对重新领取的执行代数、节点尝试次数和最终交付。[工单测试](../../dev/checks/platform/windows/workspace-dag.cjs) · [账本与图的对照](../../dev/checks/platform/windows/ticket-lifecycle.mjs)
 

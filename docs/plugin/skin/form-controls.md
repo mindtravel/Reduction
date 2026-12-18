@@ -1,7 +1,5 @@
 # 表单控件视觉约定
 
-中文 · [English](form-controls.en.md)
-
 选择任务执行记录、模型或皮肤，以及在底部输入消息时，控件应呈现纯色底、清晰实线边框和可见的键盘焦点。2026-11-30，用户确认了这套设计，并要求作为后续维护的固定依据。本页记录约定、保留的特例和已确认的真实页面截图。
 
 ## 适用范围
@@ -23,11 +21,11 @@
 | 配色与可读性 | 保留每款皮肤的配色和现有对比度校验。浅色、深色与手写皮肤都应看清正文、边框、箭头、禁用状态和焦点。 |
 | 系统高对比度 | 尊重 `forced-colors` 的系统配色及原生选择器；不为了自绘 chevron 覆盖系统可访问性行为。 |
 
-声明位于各皮肤的 `skin.json.controls`，由[皮肤构建器](../../../../dev/build/build-skins.mjs)生成共享字段变量。[共享表单 CSS](../../../../plugin/standard/ui/resources/css/text-field.css)负责控件内部、箭头和焦点行为。新增皮肤也遵守本页，不能因为某个历史声明曾被解析而重新启用装饰纹理。
+声明位于各皮肤的 `skin.json.controls`，由[皮肤构建器](../../../dev/build/build-skins.mjs)生成共享字段变量。[共享表单 CSS](../../../plugin/standard/ui/resources/css/text-field.css)负责控件内部、箭头和焦点行为。新增皮肤也遵守本页，不能因为某个历史声明曾被解析而重新启用装饰纹理。
 
 ## Composer 的既有特例
 
-基础圆角不能被理解为所有组件都要改成 `6px`。底部输入框保留既有组件造型：`minimal` 的 `.text-input` 圆角为 `8px`；`classic`、`handwritten_letter` 以及本次验收的其余皮肤使用现有 `16px` composer 规则。来源是 minimal 样式](../../../plugin/skin/minimal/skin.css)和[共享应用样式](../../../../plugin/standard/ui/resources/css/app.css)。
+基础圆角不能被理解为所有组件都要改成 `6px`。底部输入框保留既有组件造型：`minimal` 的 `.text-input` 圆角为 `8px`；`classic`、`handwritten_letter` 以及本次验收的其余皮肤使用现有 `16px` composer 规则。来源是 minimal 样式](../../../plugin/skin/minimal/skin.css)和[共享应用样式](../../../plugin/standard/ui/resources/css/app.css)。
 
 本次确认简化的是输入框内部纹理与描边／焦点关系，不统一重做 composer 圆角、按钮、纸张背景或正文排版。回归时分别核对基础下拉框与具体 composer 的实际样式，不用一条“所有 textarea 都是 6px”或“所有 textarea 都是 16px”的断言取代这些特例。
 
@@ -79,6 +77,6 @@ npm run test:ui --prefix dev/checks -- --quick
 
 上例为 Linux／WSL：`REDUCTION_WEB_ASSETS` 让定向检查读取本次临时资源，不覆盖别的构建；`CHROME_PATH` 指定浏览器。Windows PowerShell 使用同名的 `$env:REDUCTION_WEB_ASSETS`、`$env:CHROME_PATH` 环境变量，浏览器默认是 Edge。`test:ui -- --quick` 是现有聚合入口；构建期结构校验与浏览器控件检查都已接入。
 
-[控件浏览器检查](../../../../dev/checks/plugin/standard/ui/control-contract.mjs)核对控件状态；[信纸间距检查](../../../../dev/checks/plugin/standard/ui/letter-spacing.mjs)维护仍保留的纸面边线。[UI 测试说明](../../../../dev/checks/plugin/standard/ui/README.md)提供聚合入口和证据目录约定。
+[控件浏览器检查](../../../dev/checks/plugin/standard/ui/control-contract.mjs)核对控件状态；[信纸间距检查](../../../dev/checks/plugin/standard/ui/letter-spacing.mjs)维护仍保留的纸面边线。[UI 测试说明](../../../dev/checks/plugin/standard/ui/README.md)提供聚合入口和证据目录约定。
 
 发生视觉回退时，先按本页和已确认图片定位声明或共享 CSS 的偏差。不能只替换截图，让不符合本页的样式变成“通过”。新的明确设计决定需要同时更新约定、参考图和对应检查；旧日期图片保留其历史含义。

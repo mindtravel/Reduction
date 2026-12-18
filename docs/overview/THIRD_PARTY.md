@@ -1,12 +1,9 @@
 # 用到的第三方组件
 
-中文 · [English](THIRD_PARTY.en.md)
-
 仓库里直接带着或在构建时取用的别人的东西。各自的许可证以其上游为准；下表是整理时的理解，发布前请对照上游核实。
 
 | 组件 | 用在哪 | 上游 | 许可证 |
 | --- | --- | --- | --- |
-| MediaPipe Hands 0.4.1675469240 | Offline hand landmark tracking | @mediapipe/hands (Google) | Apache-2.0 |
 | sherpa-onnx（`platform/android/libs/sherpa-onnx-arm64.aar`，不入库，`dev/build/models/fetch-models.sh` 取） | 本地唤醒词、结束词、人声检测的运行库 | k2-fsa/sherpa-onnx v2.0.1 | Apache-2.0 |
 | 关键词模型（`assets/kws`、`assets/kws-en`，不入库，同上） | 认“完毕”和“Hi Reduction” | sherpa-onnx 发布的 zipformer KWS 模型（wenetspeech mobile、gigaspeech） | Apache-2.0 |
 | Silero VAD（`assets/vad/silero_vad.onnx`，不入库，同上） | 判断有没有人在说话 | snakers4/silero-vad | MIT |

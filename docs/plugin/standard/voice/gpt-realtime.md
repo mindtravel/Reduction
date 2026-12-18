@@ -10,7 +10,7 @@ Windows 在服务设置中保存实时语音端点与独立 OpenAI 凭据后，�
 
 顶部选项由 `RealtimeVoiceCatalog` 提供。每个 `RealtimeVoiceBinding` 用提供方和模型两个字段标识，并创建实现 `RealtimeVoiceSession` 的会话。采集租约、提交、取消和 UI 只操作这组公共接口。OpenAI 的 WebSocket 事件与鉴权由其适配器处理。接入 Google 等服务时注册自己的适配器，按该服务的音频格式、会话恢复和打断规则做协议测试。现有自动化观测来自本地测试，公网鉴权、真实麦克风与实际听感需要使用者在目标机器验证。
 
-工具和凭据同时遵守[统一工具授权](../../../archive/plugin/harness/tool-access.md)与[独立服务配置](../../../archive/plugin/model/service-capabilities.md)。Realtime 使用独立服务绑定，不借用模型、搜索、ASR 或 TTS 的密钥。宿主从音频 turn 和当前授权签发 ToolAccessContext；远端 function call 的 role、workspace 或旧 call ID 不能替代该身份。普通 Registry、完整 response 校验、上下文失效及实际副作用回执必须一同接通，不能仅把 provider 回调接到裸工具函数后宣称授权完成。
+工具和凭据同时遵守统一工具授权与独立服务配置的规则。Realtime 使用独立服务绑定，不借用模型、搜索、ASR 或 TTS 的密钥。宿主从音频 turn 和当前授权签发 ToolAccessContext；远端 function call 的 role、workspace 或旧 call ID 不能替代该身份。普通 Registry、完整 response 校验、上下文失效及实际副作用回执必须一同接通，不能仅把 provider 回调接到裸工具函数后宣称授权完成。
 
 ## 模块责任与实施范围
 
@@ -274,4 +274,4 @@ Linux/WSL 使用相同参数的 `./gradlew`。生产类尚未实现时，预期�
 
 其余已存在的基础任务包括 `:plugin:model:support:test`、`:runtime:lifecycle:test`、`:dev:checks:integration:application:test` 和 `:platform:windows:runLedgerStorageContract`；它们本身不代表新增 Realtime 或 Windows 真实验收。本页不虚构尚未注册的任务。
 
-现有可复用夹具：[CaptureSessionContract](../../../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt)、[PageSpeechDiagnosticContract](../../../../dev/checks/integration/desktop-windows/test/capture/PageSpeechDiagnosticContract.kt)、[SpeechDiagnosticsTest](../../../../dev/checks/integration/application/test/kotlin/feature/voice/SpeechDiagnosticsTest.kt)、[ModelLoopTest](../../../../runtime/lifecycle/test/loop/ModelLoopTest.kt)。测试归属遵循[测试目录约定](../../../archive/dev/checks/test-layout.md)，新增模块内测试就近，跨工具/历史/语音旅程放 `dev/checks/integration/application`。
+现有可复用夹具：[CaptureSessionContract](../../../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt)、[PageSpeechDiagnosticContract](../../../../dev/checks/integration/desktop-windows/test/capture/PageSpeechDiagnosticContract.kt)、[SpeechDiagnosticsTest](../../../../dev/checks/integration/application/test/kotlin/feature/voice/SpeechDiagnosticsTest.kt)、[ModelLoopTest](../../../../runtime/lifecycle/test/loop/ModelLoopTest.kt)。测试归属遵循[测试目录约定](../../../dev/checks/test-layout.md)，新增模块内测试就近，跨工具/历史/语音旅程放 `dev/checks/integration/application`。

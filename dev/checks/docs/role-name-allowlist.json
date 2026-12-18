@@ -234,12 +234,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/integration/task-management/README.md",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Sealed historical test name recorded as evidence; renaming it would falsify the record.",
-    "class": "A"
-  },
-  {
     "glob": "dev/checks/integration/workspace-tool-wire.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire actor/route value mirrored by fixtures.",
@@ -447,12 +441,6 @@
     "glob": "dev/checks/platform/windows/workspace-permissions-contract.cjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients; send_request tool argument.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/harness/agent-company/management.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire actor/route value mirrored by fixtures.",
     "class": "B"
   },
   {
