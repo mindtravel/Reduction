@@ -21,6 +21,30 @@ plugins {
     id("org.jetbrains.kotlin.multiplatform") version "2.0.21" apply false
 }
 
+// Shared modules also run on the phone, against Android's built-in org.json: an older API than the
+// JSON-java the desktop ships, so a JSON-java-only call compiles here and fails on the phone. They
+// compile against the phone's own org.json classes, taken from the SDK's android.jar, which turns
+// such a call into a build error. Without an SDK (a desktop-only machine) they fall back to JSON-java.
+val androidJsonApi: Any = run {
+    val sdk = (System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT"))?.let(::file)
+    val androidJar = sdk?.resolve("platforms")?.listFiles()
+        ?.filter { it.resolve("android.jar").isFile }
+        ?.maxByOrNull { it.name.removePrefix("android-").toIntOrNull() ?: 0 }
+        ?.resolve("android.jar")
+    if (androidJar == null) {
+        logger.warn("Android SDK not found: shared modules compile against JSON-java, so phone-only org.json gaps go unchecked")
+        "org.json:json:20240303"
+    } else {
+        val extract = tasks.register<Jar>("androidJsonApi") {
+            from(zipTree(androidJar)) { include("org/json/**") }
+            archiveFileName.set("android-json-api.jar")
+            destinationDirectory.set(layout.buildDirectory.dir("android-json-api"))
+        }
+        files(extract.flatMap { it.archiveFile }).builtBy(extract)
+    }
+}
+extra["androidJsonApi"] = androidJsonApi
+
 // One data manifest lists every release stage and the command that runs it. The
 // Gradle gate, release.sh, the frozen-source check and the Windows runner all read
 // dev/release/stages.json instead of keeping their own lists.

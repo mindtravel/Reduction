@@ -13,7 +13,7 @@ sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 
 dependencies {
 
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
 }
 
 // Fixed tests remain colocated with the production module after the source-root move.

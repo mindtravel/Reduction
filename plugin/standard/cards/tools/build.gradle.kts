@@ -18,7 +18,7 @@ dependencies {
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation(project(":runtime:loading"))
     implementation(project(":runtime:workspace"))
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
     testImplementation("org.json:json:20240303")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation(testFixtures(project(":runtime:loading")))

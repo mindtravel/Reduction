@@ -11,7 +11,7 @@ sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }
 base { archivesName.set("diagnostics") }
 dependencies {
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
     testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
 }

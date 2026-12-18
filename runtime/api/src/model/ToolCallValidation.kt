@@ -112,12 +112,7 @@ object ToolArguments {
 
     fun validate(schema: JSONObject?, value: JSONObject, tool: String) {
         if (schema == null) return
-        fun same(a: Any?, b: Any?): Boolean = when {
-            a is JSONObject && b is JSONObject -> a.similar(b)
-            a is JSONArray && b is JSONArray -> a.similar(b)
-            a is Number && b is Number -> a.toString().toBigDecimal().compareTo(b.toString().toBigDecimal()) == 0
-            else -> a == b
-        }
+        fun same(a: Any?, b: Any?): Boolean = com.mindtravel.reduction.runtime.api.CanonicalJson.same(a, b)
         fun typed(type: String, item: Any?): Boolean = when (type) {
             "object" -> item is JSONObject
             "array" -> item is JSONArray

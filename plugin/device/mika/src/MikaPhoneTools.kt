@@ -123,7 +123,7 @@ class MikaPhoneTools(private val transport: MikaTransport) {
             val args = JSONObject(argumentsJson)
             // The desktop chat registry adds a user-facing summary to every built-in tool.
             args.remove("summary")
-            require(args.keySet().all { key -> declaration.parameters.any { it.name == key } }) { "未知的 Mika 参数" }
+            require(args.keys().asSequence().all { key -> declaration.parameters.any { it.name == key } }) { "未知的 Mika 参数" }
             return execute(args)
         }
     }

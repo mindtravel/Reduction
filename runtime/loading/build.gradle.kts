@@ -19,7 +19,7 @@ dependencies {
     implementation(project(":logging:runtime-adapter"))
     api(project(":runtime:api"))
 
-    compileOnly("org.json:json:20240303")
+    compileOnly(rootProject.extra["androidJsonApi"]!!) // the phone's org.json API: see androidJsonApi in the root build
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testFixturesCompileOnly("org.json:json:20240303")

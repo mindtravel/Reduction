@@ -172,11 +172,24 @@ private fun encodeBody(body: JSONObject, encodedMessages: List<String>): ByteArr
             }
             text.append(']')
         } else {
-            text.append(JSONObject.valueToString(body.get(key)))
+            text.append(jsonValue(body.get(key)))
         }
     }
     text.append('}')
     return text.toString().toByteArray(Charsets.UTF_8)
+}
+
+/**
+ * One JSON value as [JSONObject.toString] writes it. Android's built-in org.json has no
+ * `JSONObject.valueToString`, so only methods both runtimes share are used here.
+ */
+private fun jsonValue(value: Any?): String = when (value) {
+    null, JSONObject.NULL -> "null"
+    is JSONObject, is JSONArray -> value.toString()
+    is String -> JSONObject.quote(value)
+    is Number -> JSONObject.numberToString(value)
+    is Boolean -> value.toString()
+    else -> JSONObject.quote(value.toString())
 }
 
 /** Options are checked per provider before any transport is opened. */

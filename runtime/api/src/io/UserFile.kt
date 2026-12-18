@@ -123,7 +123,7 @@ class UserFile<T>(
     fun encodeDocument(file: File, body: JSONObject): UserFileDocument {
         val base = loadForSave(file).also { it.remove("schema") }
         val understood = try {
-            render(parse(JSONObject(base.toString()))).keySet()
+            render(parse(JSONObject(base.toString()))).keys().asSequence().toSet()
         } catch (_: Exception) {
             emptySet()
         }

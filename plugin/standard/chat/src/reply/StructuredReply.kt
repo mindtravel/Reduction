@@ -27,7 +27,7 @@ data class StructuredReply(
 
         fun parse(raw: String): StructuredReply? = runCatching {
             val json = JSONObject(raw)
-            require(json.keySet().all { it in KEYS }) { "答复字段不完整" }
+            require(json.keys().asSequence().toSet().all { it in KEYS }) { "答复字段不完整" }
             require(json.has(SUMMARY) && json.has(SPOKEN)) { "答复字段不完整" }
             StructuredReply(
                 json.getString(SUMMARY),
