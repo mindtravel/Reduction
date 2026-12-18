@@ -92,7 +92,9 @@ class CardConcurrentEditTest {
                     context::delivered,
                     { _, _ -> },
                     {},
-                    PromptPack
+                    PromptPack,
+                    // These cases are about stale versions: the edits are ones the user asked for.
+                    userAsked = { true }
                 )
                 DesktopWorkspaceProviders(card, ToolProvider { emptyList() }, WorkspaceBusinessResources(emptyList())) {}
             }

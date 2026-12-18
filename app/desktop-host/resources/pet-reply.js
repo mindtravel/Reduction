@@ -223,7 +223,8 @@ channel.addEventListener('message', async ({data}) => {
           try {
             const response = await fetch('/bridge/undoCard', {method: 'POST',
               headers: {'Content-Type': 'application/json', 'X-Reduction': '1'},
-              body: JSON.stringify([JSON.stringify({cardId: undo.cardId, beforeRevision: undo.beforeRevision, operationId: crypto.randomUUID()})])});
+              body: JSON.stringify([JSON.stringify(undo.batchId ? {batchId: undo.batchId}
+                : {cardId: undo.cardId, beforeRevision: undo.beforeRevision, operationId: crypto.randomUUID()})])});
             if (!response.ok) return {status: 'unavailable'};
             const {result} = await response.json();
             return JSON.parse(result);

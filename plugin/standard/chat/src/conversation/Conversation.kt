@@ -396,7 +396,9 @@ class Conversation(
             visibleUserText=shown,
             authorized = authorized,
             assistantOnly = skill != null,
-            cardReadTools = if (mainLine == null) cardReads else cardReads + LeaveForMainLine { synchronized(this) { leftWork += id } },
+            // Without the main line (the phone offline), small card edits are made here.
+            cardReadTools = if (mainLine == null) cardReads + listOfNotNull(cards.quickEditTool(input.id, input.pointerContext?.toJson()?.toString()))
+                else cardReads + LeaveForMainLine { synchronized(this) { leftWork += id } },
             prepare = { tools, checkActive ->
                 val (reference, context) = synchronized(this) {
                     val index = lines.indexOfFirst { it.id == input.id }
@@ -468,8 +470,9 @@ class Conversation(
             onJoined = { if (turn == generation) markMerged(input.id) },
             onCompleted = { reply, cards, undos ->
                 val (summary, spoken) = synchronized(this) { summaryFor[id] to speechFor[id] }
+                val edited = runCatching { this@Conversation.cards.messageUndo(input.id) }.getOrNull()
                 val stored = remember(turn, input.id, id, reply, summary ?: reply, spoken ?: summary ?: reply,
-                    skill != null, cards, undos)
+                    skill != null, cards, listOfNotNull(edited) + undos)
                 skillReplyReported = true
                 skill?.onReplyStored?.invoke(if (stored) reply else null)
                 stored

@@ -246,5 +246,22 @@ export function createCardPointer(cardPath) {
   window.addEventListener('pagehide', clearPointerContext);
   callBridge('setPointerContext', '');
 
-  return {bindCardPointer, clearPointerContext};
+  // Who wrote each block and when, as small grey read-only text; a block without a stamp is the user's.
+  const STAMP_WHO = {assistant: '助手', organizer: '整理', import: '导入', device: '另一台设备', self: '你'};
+  function showBlockStamps(doc, stamps) {
+    if (!Array.isArray(stamps)) return;
+    pointerBlocks(doc).forEach((block, index) => {
+      const stamp = stamps[index];
+      if (!stamp || typeof stamp.by !== 'string' || /^(table|ul|ol)$/i.test(block.tagName)) return;
+      const label = doc.createElement('span');
+      label.className = 'card-copy card-stamp'; label.contentEditable = 'false';
+      label.setAttribute('aria-hidden', 'true');
+      label.style.cssText = 'float:right;margin-left:8px;font-size:11px;color:#999;user-select:none;';
+      const at = Number(stamp.at) ? new Date(Number(stamp.at)).toLocaleString([], {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '';
+      label.textContent = [STAMP_WHO[stamp.by] ?? stamp.by, at].filter(Boolean).join(' · ');
+      block.prepend(label);
+    });
+  }
+
+  return {bindCardPointer, clearPointerContext, showBlockStamps};
 }

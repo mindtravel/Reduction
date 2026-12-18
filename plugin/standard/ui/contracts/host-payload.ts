@@ -271,13 +271,16 @@ export function decodeCardChange(value: unknown, path = 'card change') {
   if (!Object.prototype.hasOwnProperty.call(input,'source')) return fields({revision:text})(input,path);
   return cardChange(input,path);
 }
+const blockStamp = fields({by:text, at:count, label:optional(text), from:optional(text)});
 const cardSnapshotFields = fields({cardId:text, path:text, revision:text, scope:text, content:text,
-  display:optional(text), source:optional((v,p) => decodeCardChangeSource(v,p))});
+  display:optional(text), source:optional((v,p) => decodeCardChangeSource(v,p)),
+  stamps:optional(array((v,p) => v === null ? null : blockStamp(v,p)))});
 export function decodeCardSnapshot(value: unknown, path = 'card snapshot') {
   const result = cardSnapshotFields(value,path);
   const cleaned = {...result} as typeof result;
   if (cleaned.source === undefined) delete (cleaned as {source?: unknown}).source;
   if (cleaned.display === undefined) delete (cleaned as {display?: unknown}).display;
+  if (cleaned.stamps === undefined) delete (cleaned as {stamps?: unknown}).stamps;
   return cleaned;
 }
 export const decodeReviewOrder = fields({order:array(text), index:count});

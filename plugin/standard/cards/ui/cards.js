@@ -505,7 +505,7 @@ document.getElementById('cardPdf').onclick = () => {
   picker.click();
 };
 
-const { bindCardPointer, clearPointerContext } = createCardPointer(cardPath);
+const { bindCardPointer, clearPointerContext, showBlockStamps } = createCardPointer(cardPath);
 let htmlEditor = null;
 const suggestionsButton = document.getElementById('cardSuggestions');
 const presentCard = document.getElementById('cardPresent');
@@ -1091,7 +1091,7 @@ const { refreshWindow, renderOpenCard, clearEditNotice, renderHtmlCard } = creat
   getHtmlEditor: () => htmlEditor,
   cardPath, storedCardText, createCardEditor, editing, editCard, recordInput, autoSave,
   hasUnsavedCardDraft, draftKey, refreshOpenCard, refreshWorkspace, renderPlan, setTitle, exists,
-  bindFileDrop, browseAdjacentCard, openTaskOriginalLink, openReference, bindCardPointer,
+  bindFileDrop, browseAdjacentCard, openTaskOriginalLink, openReference, bindCardPointer, showBlockStamps,
   closeWorkspace: () => workspaceDialog.close(), workspaceIsOpen: () => workspaceDialog.open,
 });
 const { showVersionConflict } = createCardConflict({editor, fields, pageMode, autoSave, showWriteRejection, saveStatus, refreshDraftPreview});

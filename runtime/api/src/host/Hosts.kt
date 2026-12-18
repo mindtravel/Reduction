@@ -22,4 +22,5 @@ interface ToolApprovalHost {
 }
 
 /** The task a tool call belongs to, shown with a confirmation request. */
-data class ToolTask(val id: String, val title: String)
+/** [userAsked]: the task came from the user's own message, so it may change what the user wrote. */
+data class ToolTask(val id: String, val title: String, val userAsked: Boolean = false)

@@ -273,8 +273,10 @@ export function decodeCardChange(value, path = 'card change') {
         return fields({ revision: text })(input, path);
     return cardChange(input, path);
 }
+const blockStamp = fields({ by: text, at: count, label: optional(text), from: optional(text) });
 const cardSnapshotFields = fields({ cardId: text, path: text, revision: text, scope: text, content: text,
-    display: optional(text), source: optional((v, p) => decodeCardChangeSource(v, p)) });
+    display: optional(text), source: optional((v, p) => decodeCardChangeSource(v, p)),
+    stamps: optional(array((v, p) => v === null ? null : blockStamp(v, p))) });
 export function decodeCardSnapshot(value, path = 'card snapshot') {
     const result = cardSnapshotFields(value, path);
     const cleaned = { ...result };
@@ -282,6 +284,8 @@ export function decodeCardSnapshot(value, path = 'card snapshot') {
         delete cleaned.source;
     if (cleaned.display === undefined)
         delete cleaned.display;
+    if (cleaned.stamps === undefined)
+        delete cleaned.stamps;
     return cleaned;
 }
 export const decodeReviewOrder = fields({ order: array(text), index: count });

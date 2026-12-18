@@ -24,7 +24,7 @@ export function createCardReading({
   getHtmlEditor, cardPath, storedCardText, createCardEditor, editing, editCard, recordInput,
   autoSave, hasUnsavedCardDraft, draftKey, refreshOpenCard, refreshWorkspace, renderPlan,
   setTitle, exists, bindFileDrop, browseAdjacentCard, openTaskOriginalLink, openReference,
-  bindCardPointer, closeWorkspace, workspaceIsOpen,
+  bindCardPointer, closeWorkspace, workspaceIsOpen, showBlockStamps,
 }) {
   function refreshWindow(name, target) {
     if (name === LEDGER_CARD && document.getElementById('openTasks')) {
@@ -384,6 +384,7 @@ export function createCardReading({
       preparedEditor?.bindCopies(doc);
       if (target === ui.els.cardBody && pageMode.state === 'read') {
         bindSuggestions(doc, state.cardName, suggestionsButton);
+        showBlockStamps?.(doc, cardSnapshot(card)?.stamps);
       }
       bindFileDrop(doc);
       doc.addEventListener('keydown', event => {

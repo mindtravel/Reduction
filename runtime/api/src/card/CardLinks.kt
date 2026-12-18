@@ -18,6 +18,11 @@ object CardLinks {
 
     fun undo(id: String, title: String, beforeRevision: String) = Undo(title, href(id), beforeRevision)
 
+    /** Undoes every card change of one batch, such as one message's quick edits. */
+    const val BATCH = "#card-batch="
+    fun batchUndo(batchId: String) = Undo("已改", BATCH + batchId, batchId)
+    fun batchOf(undo: Undo): String? = undo.href.removePrefix(BATCH).takeIf { undo.href.startsWith(BATCH) && it == undo.beforeRevision && it.isNotEmpty() }
+
     /** One entry per card in a reply, identified by the version the card had before that reply. */
     fun distinctUndos(undos: Iterable<Undo>): List<Undo> = undos.distinctBy { it.href }
 
@@ -32,7 +37,7 @@ object CardLinks {
             val row = rows.optJSONObject(index) ?: continue
             val href = row.optString("href")
             val beforeRevision = row.optString("beforeRevision")
-            if (!href.startsWith("#card=") || href.length <= 6 || beforeRevision.isBlank()) continue
+            if (!(href.startsWith("#card=") && href.length > 6 || href.startsWith(BATCH)) || beforeRevision.isBlank()) continue
             result += Undo(row.optString("title"), href, beforeRevision)
         }
         return distinctUndos(result)

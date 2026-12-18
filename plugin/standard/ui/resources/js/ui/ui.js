@@ -5,9 +5,9 @@ import { createMessageMenu } from './message-menu.js';
 import { state } from '../core/state.js';
 import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/chat/diagnostics.js';
 import { renderReplyCardLinks } from '../features/cards/card-link-text.js';
-import { undoCardChange } from '../features/cards/card-write.js';
+import { undoCardBatch, undoCardChange } from '../features/cards/card-write.js';
 
-const undoReplyCard = undo => undoCardChange(undo.cardId, undo.beforeRevision);
+const undoReplyCard = undo => undo.batchId ? undoCardBatch(undo.batchId) : undoCardChange(undo.cardId, undo.beforeRevision);
 
 /** @param {string} id @returns {HTMLElement} */
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));

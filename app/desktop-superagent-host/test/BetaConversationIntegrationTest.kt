@@ -140,7 +140,7 @@ class BetaConversationIntegrationTest {
             val reply = StructuredReply.parse(callbacks.completed.single())
             assertEquals(StructuredReply("第一张卡可以合并。", "整理好了。", "第一张卡可以合并。"), reply)
             assertEquals(setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
-                "search_cards", "read_card", "submit_reply", "read", "workspace_summary", "open_settings"),
+                "search_cards", "read_card", "submit_reply", "read", "workspace_summary", "open_settings", "quick_edit"),
                 gateway.toolNames.distinct().single().toSet())
             assertEquals("the main chat must require delivery independently of prompt text",List(gateway.omissions + 1){true},gateway.requirements)
             val history = runtime.inbox.messages(runtime.masterId, SessionBox.history)

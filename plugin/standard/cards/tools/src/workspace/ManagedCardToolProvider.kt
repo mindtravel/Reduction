@@ -20,10 +20,11 @@ class ManagedCardToolProvider(
     prompts: PromptCatalog,
     replyKey: () -> String = { "" },
     taskTitle: () -> String? = { null },
-    batchKey: () -> String? = { null }
+    batchKey: () -> String? = { null },
+    userAsked: () -> Boolean = { false }
 ) : ToolProvider {
     private val edit by lazy(tool)
-    val plan = ManagedCardOperations({ edit.cards }, policy, prompts, replyKey = replyKey, taskTitle = taskTitle, batchKey = batchKey)
+    val plan = ManagedCardOperations({ edit.cards }, policy, prompts, replyKey = replyKey, taskTitle = taskTitle, batchKey = batchKey, userAsked = userAsked)
     override fun tools(context: ToolContext): List<ChatTool> {
         plan.register(catalog, { edit }, operationId, delivery, reconcile, requireAttempt)
         return listOf(checkNotNull(catalog.tool("card")) { "card tool was not registered" })

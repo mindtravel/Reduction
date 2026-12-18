@@ -21,6 +21,13 @@ object CardComponents {
         .digest(("card-components-v2\u0000" + CardComponentCapabilities.declarationSha256 + "\u0000" + source)
             .toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
 
+    /** Each directory block's markup, in order; a document that is not CARD HTML is one block. */
+    fun blockMarkup(source: String): List<String> {
+        if (source.isBlank()) return emptyList()
+        if (!htmlDocument.containsMatchIn(source)) return listOf(source)
+        return runCatching { blocks(parse(source)).map(Element::outerHtml) }.getOrDefault(listOf(source))
+    }
+
     fun mediaFragment(id: String, mediaType: String, alt: String, caption: String? = null): String =
         compactCardComponent(cardMedia(id, mediaType, alt, caption)).outerHtml()
 
