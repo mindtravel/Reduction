@@ -6,6 +6,7 @@ import path from 'node:path';
 import {openPreview, previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 import {installPreviewCardWrites} from '../../../support/browser/card-write-fixture.mjs';
+import {callCounts, capturePage, installDesktopShell, settleFrames, waitUntil} from '../../../support/browser/desktop-host-fixture.mjs';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
 const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/standard/cards/card-directory.md', import.meta.url),
@@ -38,7 +39,7 @@ const superagentTasks = {protocol: 'superagent-workspace-v1', tickets: [{
 }], tickets_total: 1, offset: 0, has_more: false};
 
 // Host data only: the loaded application owns every row, control and interaction handler.
-function installHost({settings, cards, directory, activity, tasks, taskDetail}) {
+function installHost({cards, directory, tasks, taskDetail}) {
   const state = {directory, calls: [], opened: [], tasks: tasks || null, result: taskDetail || null};
   const copy = value => structuredClone(value);
   let paused = false;
@@ -76,41 +77,6 @@ function installHost({settings, cards, directory, activity, tasks, taskDetail}) 
     pause() { paused = true; },
     resume() { paused = false; for (const resolve of gates.splice(0)) resolve(); },
   };
-  window.Android = {
-    loadSettings: () => JSON.stringify(settings),
-    loadAppearance: () => '{"language":{"value":"zh"},"skin":{"value":"white_minimal"}}',
-    setAppearance: () => true,
-    loadHistory: () => '[]',
-    installedModelProviders: () => '[]',
-    hasMicPermission: () => false,
-    pcState: () => 'connected',
-    pcConnectionStatus: () => JSON.stringify({state: 'connected', transport: 'ssh', sshConnected: true,
-      checkedAt: Date.now(), validForMs: 60000}),
-    voiceState: () => '{"state":"IDLE"}',
-    updateState: () => 'idle',
-    updateVersion: () => '',
-    agentActivity: () => activity,
-    agentActivityHistory: () => activity,
-    publicCardPrivacy: () => 'redact-private',
-    mikaPhoneSettings: () => '{"enabled":false,"configured":false,"baseUrl":""}',
-    copyText: () => {},
-    canShareCard: () => true,
-    memoView: () => '{}',
-    setMemoDone: () => false,
-  };
-  try {
-    localStorage.setItem('reduction.skin', 'white_minimal');
-    localStorage.setItem('reduction.lang', 'zh');
-  } catch (_) {}
-  const mark = () => {
-    if (!document.documentElement) return false;
-    document.documentElement.classList.add('desktop-client');
-    return true;
-  };
-  if (!mark()) {
-    const observer = new MutationObserver(() => { if (mark()) observer.disconnect(); });
-    observer.observe(document, {childList: true});
-  }
 }
 
 let preview;
@@ -119,7 +85,8 @@ async function open(directory, {tasks, taskDetail} = {}) {
   page.setDefaultTimeout(7000);
   await page.setViewport({width: 1440, height: 1000, deviceScaleFactor: 1});
   await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
-  await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), cards, directory, activity: previewTaskActivity(), tasks, taskDetail});
+  await page.evaluateOnNewDocument(installDesktopShell, {settings: previewSettings(), activity: previewTaskActivity()});
+  await page.evaluateOnNewDocument(installHost, {cards, directory, tasks, taskDetail});
   await page.evaluateOnNewDocument(installPreviewCardWrites);
   await page.evaluateOnNewDocument(() => {
     window.cardReads = [];
@@ -168,40 +135,13 @@ async function pageFacts(page) {
     };
   });
 }
-async function capture(page, name) {
-  if (!output) return;
-  const file = name + '.png';
-  await page.screenshot({path: path.join(output, file), fullPage: true});
-  report.screenshots.push(file);
-}
-async function callCounts(page) {
-  return page.evaluate(() => {
-    const actions = {};
-    for (const call of window.workspaceFixture.snapshot().calls) actions[call.action] = (actions[call.action] || 0) + 1;
-    const cardReads = {};
-    for (const name of window.cardReads) cardReads[name] = (cardReads[name] || 0) + 1;
-    return {actions, cardReads};
-  });
-}
-async function settleFrames(page) {
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() =>
-    requestAnimationFrame(() => setTimeout(resolve, 0)))));
-}
+const capture = (page, name) => capturePage(output, report, page, name);
 const delta = (a, b) => Object.fromEntries(Object.keys({...a, ...b}).map(key => [key, (b[key] || 0) - (a[key] || 0)]));
 async function reconfigure(page, directory) {
   await page.evaluate(directory => {
     window.workspaceFixture.configure({directory});
     window.dispatchEvent(new Event('reduction-tasks-changed'));
   }, directory);
-}
-// waitForFunction runs in an isolated world; this reads the page's own fixture from the main world.
-async function waitUntil(page, predicate, value) {
-  const deadline = Date.now() + 7000;
-  while (Date.now() < deadline) {
-    if (await page.evaluate(predicate, value)) return;
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  throw new Error('waitUntil timed out');
 }
 try {
   preview = await openPreview();
