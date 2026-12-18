@@ -2184,7 +2184,7 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    @Test fun queuedSecondMessageReadAfterToolCallMarksMergedOnceWithCardAttribution() {
+    @Test fun queuedSecondMessageReadAfterToolCallMarksMergedOnceWithoutListingTheReadCard() {
         fixture("queued-after-tool").use { h ->
             val cardName = "工程/合并卡"
             val cardId = h.createCard(cardName)
@@ -2229,10 +2229,8 @@ class BetaDispatchIntegrationTest {
             assertTrue(second.optBoolean("merged"))
             val reply = h.assistantRows().single()
             assertEquals("一起答完了。", reply.getString("content"))
-            val cards = reply.getJSONArray("cards")
-            assertEquals(1, cards.length())
-            assertEquals(cardName, cards.getJSONObject(0).getString("title"))
-            assertEquals("#card=$cardId", cards.getJSONObject(0).getString("href"))
+            // A card the turn only read is not one of its outputs.
+            assertTrue(reply.optJSONArray("cards").let { it == null || it.length() == 0 })
             assertEquals(0, h.tickets().size)
             assertTrue(h.storedEntries().single { it.id == second.getString("id") }.merged)
             h.conversation.reloadPersonalMessages()
