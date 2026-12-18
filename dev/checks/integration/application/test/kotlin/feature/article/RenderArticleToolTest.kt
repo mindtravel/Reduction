@@ -10,7 +10,7 @@ import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.runtime.api.services.ArticleRenderOutput
 import com.mindtravel.reduction.runtime.api.services.ArticleRenderer
-import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutionReceipt
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -102,7 +102,10 @@ class RenderArticleToolTest {
             val command = "f=\$(mktemp) && echo $encoded | base64 -d > \"\$f\" && sh \"\$f\" " +
                 quoted + "; s=\$?; rm -f \"\$f\"; exit \$s"
             val output = gateway.send(profile, command, page)
-            return ArticleRenderOutput(output, WorkerExecutionReceipt.parse("STATE done 0\n$output").images)
+            // The script prints each picture under "=====IMAGE name type=====".
+            val image = Regex("\\n=====IMAGE ([A-Za-z0-9._-]+) (image/[a-z]+)=====\\n([A-Za-z0-9+/=\\s]*)").find(output)
+            val images = image?.let { listOf(ChatImage(it.groupValues[1], it.groupValues[2], it.groupValues[3].filterNot(Char::isWhitespace))) }
+            return ArticleRenderOutput(output, images.orEmpty())
         }
     }
 

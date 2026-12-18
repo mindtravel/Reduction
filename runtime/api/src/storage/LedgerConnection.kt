@@ -1,7 +1,5 @@
 package com.mindtravel.reduction.runtime.api.storage
 
-import org.json.JSONObject
-
 /** All work in a block runs against one SQLite transaction, including its commit or rollback. */
 interface LedgerSql {
     fun execute(sql: String, vararg values: String)
@@ -21,15 +19,4 @@ interface LedgerConnection {
 
     /** Closes any database resource owned by this connection; stateless connections do nothing. */
     fun close() {}
-}
-
-data class EvidenceWake(val proof: Int, val source: Int, val revision: Long, val item: Int)
-data class UserReviewReceipt(val id: String, val request: String, val result: String)
-
-interface RunLedger {
-    val authority: String
-    fun load(): JSONObject?
-    fun commit(snapshot: JSONObject, wakes: List<EvidenceWake>, handled: List<Int>, receipt: UserReviewReceipt?)
-    fun pending(): List<EvidenceWake>
-    fun receipt(id: String): UserReviewReceipt?
 }

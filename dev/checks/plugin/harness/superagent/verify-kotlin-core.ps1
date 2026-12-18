@@ -28,7 +28,6 @@ $sources = @(
     Get-ChildItem (Join-Path $root 'data/src/storage/sqlite') -Filter '*.kt'
     Get-ChildItem (Join-Path $root 'data/test/sqlite') -Filter '*.kt'
     Get-Item (Join-Path $root 'data/test/JdbcSqliteInterfaceTest.kt')
-    Get-Item (Join-Path $root 'data/src/storage/RunLedgerDatabase.kt')
     Get-Item (Join-Path $root 'data/src/storage/JdbcLedger.kt')
     Get-Item (Join-Path $root 'runtime/api/src/Cancellation.kt')
 )
