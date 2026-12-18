@@ -69,7 +69,8 @@ class ModelEndpointTest {
         assertThrows(IllegalArgumentException::class.java) { read { put("sessionHeader", "x-s").put("headers", JSONObject().put("X-S", "v")) } }
         assertThrows(IllegalArgumentException::class.java) { read { put("protocol", "Not A Protocol") } }
         assertThrows(IllegalArgumentException::class.java) { read { put("protocol", 3) } }
-        assertThrows(IllegalArgumentException::class.java) { read { put("unknown", "x") } }
+        // A field from a newer release is kept, not refused (see UnknownModelFieldsTest).
+        assertEquals("x", read { put("unknown", "x") }.toJson().getString("unknown"))
     }
 
     @Test fun aCatalogueProviderCannotBeRedirectedByTheseFields() {

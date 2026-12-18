@@ -117,7 +117,8 @@ function renderRoleSelectors() {
       (groups.get(group) || select).append(new Option(label, id));
     }
     select.append(new Option('自定义', CUSTOM_PROFILE));
-    const configured=new Set(Object.values(roleModels||{}).flatMap(role=>[role.plugin,...Object.keys(role).filter(id=>id!=='plugin')]));
+    // A field kept from a newer release is not a model entry and offers no choice.
+    const configured=new Set(Object.values(roleModels||{}).flatMap(role=>[role.plugin,...Object.keys(role).filter(id=>id!=='plugin'&&typeof role[id]?.baseUrl==='string')]));
     for(const id of configured)if(!MODEL_PROFILES[id]&&id!==CUSTOM_PROFILE){
       const option=new Option('自定义',id);option.dataset.custom='';select.append(option);
     }
