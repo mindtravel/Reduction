@@ -569,6 +569,7 @@ ui.els.closeSettings.addEventListener('click', ui.closeSheets);
 ui.els.settingsBackdrop.addEventListener('click', ui.closeSheets);
 ui.els.saveSettings.addEventListener('click', settings.saveSettingsForm);
 ui.els.testTts.addEventListener('click', settings.testTts);
+document.querySelector('[data-assistant-settings]')?.addEventListener('click', () => callBridge('openAssistantSettings'));
 ui.els.clearAudioCache.addEventListener('click', settings.clearAudioCache);
 ui.els.clearHistory.addEventListener('click', () => {
   settings.clearChatHistory();

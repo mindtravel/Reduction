@@ -60,6 +60,30 @@ stateDiagram-v2
 
 截屏授权和图片必须属于同一个请求。拒绝授权、无法启动前台服务、画面超时均恢复桌宠并清除待附图文字。旧请求迟到的授权、画面或销毁通知不能消费新请求。提交前先收回令牌，即使提交被拒绝也不重复提交。
 
+## 耳机发起对话
+
+例如用户正在用别的应用听歌，手机在口袋里锁着屏，想问 Reduction 一句话。单击耳机只会暂停音乐：安卓把播放键交给最近出过声的应用。长按耳机或按语音助手键时，系统发出的是“唤起助理”一类的意图，交给用户选定的默认助理，与谁最近出过声无关。
+
+Reduction 在 `MainActivity` 上声明 `ASSIST`、`VOICE_COMMAND` 和 `VOICE_SEARCH_HANDS_FREE`。`ASSIST` 让它出现在系统“默认数字助理”的候选里，不需要实现 `VoiceInteractionService`。三种意图都由 `AssistantEntry` 认出，再交给 `VoiceRuntime.onHeadsetGesture()`，与耳机单击是同一个事件，录音、提示音、录音策略和结束方式都不变。系统在锁屏或熄屏时启动它，界面沿用锁屏显示。
+
+```mermaid
+stateDiagram-v2
+  state "待命" as Idle
+  state "单击归其他应用" as Elsewhere
+  state "系统启动 Reduction" as Launched
+  state "准备耳机麦克风" as Preparing
+  [*] --> Idle
+  Idle --> Preparing: HS01 Reduction 最近出过声时单击耳机
+  Idle --> Elsewhere: HS02 其他应用最近出过声时单击耳机
+  Elsewhere --> [*]
+  Idle --> Launched: HS03 长按耳机、语音助手键、长按电源键或主页键，且 Reduction 是默认助理或意图的处理者
+  Launched --> Preparing: HS04 认出助理意图，按耳机单击处理
+  Launched --> Idle: HS05 不是发起对话的意图，不开麦克风
+  Preparing --> [*]
+```
+
+HS03 由系统决定意图交给谁。默认助理由用户在“设置 → 应用 → 默认应用 → 数字助理”自己选；设置页“手机麦克风与耳机”里的“设为默认助理”按钮只打开系统页面。部分手机（例如荣耀）自带语音助手以更高优先级接收耳机的 `VOICE_COMMAND`，这时耳机长按是否转给默认助理取决于系统，需要真机确认；长按电源键唤起默认助理不受影响。HS04、HS05 由 `AssistantEntryTest` 核对：三种意图产生的状态和效果与耳机单击完全相同，其他意图不开始录音。
+
 ## 录音优先级
 
 在手机插件页选择录音策略。默认音乐优先，音乐播放时用手机录音，耳机手势也遵守。手机麦克风优先始终用内置输入。耳机麦克风优先尝试耳机，连接失败沿用原有回退。策略只保存在这台手机。原来耳机手势可能直接打开通话模式，偏离 MP01。
