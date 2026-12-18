@@ -1806,9 +1806,10 @@ class BetaDispatchIntegrationTest {
             assertTrue("the failure message has a detail line: " + message, detailLine.isNotBlank())
             assertFalse("the detail line is one line: " + message, message.contains("\n"))
             assertTrue("the launcher detail line is shown: " + line.getString("content"), line.getString("content").contains(detailLine))
-            assertTrue("the master received the host cause", h.gateway.masterMessages.map(::JSONObject).any {
+            // The conversation notice and the master's report are sent separately; wait for the report too.
+            h.await("the master received the host cause") { h.gateway.masterMessages.map(::JSONObject).any {
                 it.optString("kind") == "worker_report" && it.optString("summary").contains("执行环境没能启动")
-            })
+            } }
         }
     }
 
