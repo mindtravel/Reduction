@@ -14,7 +14,7 @@ class OrcaPluginTest {
     private val system = ChatMessage(Role.SYSTEM, "worker instructions that name host tools")
     private val ticket = ChatMessage(Role.USER, """{"ticket_id":"t1","title":"修好失败的测试"}""")
 
-    private fun input(messages: List<ChatMessage>, span: RecordingSpan? = null, signal: CancelSignal = CancelSignal()) =
+    private fun input(messages: List<ChatMessage>, span: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null, signal: CancelSignal = CancelSignal()) =
         ModelInput(messages, listOf(ToolSpec("orchestrator_report", "report", emptyList())),
             cancellation = signal, diagnostic = span)
 
