@@ -958,30 +958,13 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
 
 
 
-    def test_stable_installs_into_stable_directory(self):
-        self.install_fixture("stable")
-        result = self.run_entry("install", "stable", self.version)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        health = [row for row in self.observed() if row[0] == "powershell" and "-Command" in row][-1]
-        command = " ".join(health)
-        self.assertIn("Reduction", command)
-        self.assertNotIn("Reduction-beta", command)
-
-    def test_stable_passes_channel_validation_but_unknown_channels_do_not(self):
-        result = self.run_entry("install", "stable", self.version)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("missing Windows ZIP", result.stderr)
-        self.assertNotIn("channel must be", result.stderr)
-        result = self.run_entry("install", "other", self.version)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("channel must be beta or stable", result.stderr)
-
-    def test_removed_trial_channel_is_rejected_before_external_actions(self):
-        result = self.run_entry("prepare", "trial", self.version, "--candidate", self.candidate)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("channel must be beta or stable", result.stderr)
-        self.assertEqual(self.observed(), [])
-
+    def test_only_beta_passes_channel_validation(self):
+        for channel in ("stable", "trial", "other"):
+            with self.subTest(channel=channel):
+                result = self.run_entry("prepare", channel, self.version, "--candidate", self.candidate)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("channel must be beta", result.stderr)
+                self.assertEqual(self.observed(), [])
 
     def test_background_forwards_toolchain_windows_and_browser_environment(self):
         calls = self.work / "systemd-run-calls"
@@ -1009,14 +992,6 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         for name, value in expected.items():
             with self.subTest(name=name):
                 self.assertIn(f"{name}={value}", setenv)
-
-    def test_install_rejects_a_version_code_sealed_by_another_channel(self):
-        self.install_fixture("beta")
-        self.save_seal_at("stable", code=self.seal["code"])
-        result = self.run_entry("install", "beta", self.version)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("same version code cannot appear in two channels", result.stderr)
-        self.assertEqual(self.observed(), [])
 
 
 if __name__ == "__main__":

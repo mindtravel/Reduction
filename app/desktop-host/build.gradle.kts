@@ -75,14 +75,8 @@ kotlin {
     jvmToolchain(17)
 }
 
-val appVersionFile = rootProject.file("dev/release/version.properties")
-val appDisplayVersion = providers.gradleProperty("appDisplayVersion").orElse(
-    providers.gradleProperty("appVersionName").orElse(providers.provider {
-        appVersionFile.readLines().firstNotNullOfOrNull { line ->
-            line.split("=", limit = 2).takeIf { it.size == 2 && it[0].trim() == "versionName" }?.get(1)?.trim()
-        } ?: error("Missing versionName in ${appVersionFile.name}")
-    })
-)
+val appDisplayVersion = providers.gradleProperty("appDisplayVersion")
+    .orElse(providers.gradleProperty("appVersionName")).orElse("0.0.0")
 
 tasks.processResources {
     filePermissions { unix("rw-r--r--") }
@@ -114,7 +108,6 @@ tasks.withType<Test>().configureEach {
 
 // DesktopUpdateRoutesTest checks the paired-computer update edges in-process, including the
 // install placement receipt it asks the Python preflight to write.
-val rewriteTrace = layout.buildDirectory.file("rewrite-trace.json")
 val desktopTestPlatform = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "windows" else "wsl"
 tasks.named<Test>("test") {
     dependsOn(":platform:$desktopTestPlatform:installDist")
@@ -124,24 +117,10 @@ tasks.named<Test>("test") {
         rootProject.file("docs/platform/android/update.md"),
         rootProject.file("dev/release/update_placement.py"),
         rootProject.file("dev/release/test_update_placement.py"))
-    environment("REDUCTION_REWRITE_TRACE", rewriteTrace.get().asFile.absolutePath)
-    doFirst { rewriteTrace.get().asFile.delete() }
 }
 val verifySelectedDesktop by tasks.registering(Exec::class) {
     group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
     commandLine("node", rootProject.file("dev/checks/app/desktop-host/selected-desktop.mjs"),
         layout.buildDirectory.file("test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.SelectedDesktopTest.xml").get().asFile.absolutePath)
 }
-val verifySlideAi by tasks.registering(Exec::class) {
-    group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
-    commandLine("node", rootProject.file("dev/checks/plugin/standard/cards/slide-ai.mjs"), rewriteTrace.get().asFile.absolutePath)
-}
-val verifyMcpTraces by tasks.registering {
-    group = "verification"; dependsOn(tasks.test, ":dev:checks:integration:superagent-runtime:test")
-    doLast {
-        for (script in listOf("voice.mjs", "auth.mjs", "key.mjs", "capabilities.mjs")) project.exec {
-            workingDir(rootProject.projectDir); commandLine("node", rootProject.file("dev/checks/plugin/tool/mcp/$script"))
-        }
-    }
-}
-tasks.named("check") { dependsOn(verifySelectedDesktop, verifySlideAi, verifyMcpTraces) }
+tasks.named("check") { dependsOn(verifySelectedDesktop) }

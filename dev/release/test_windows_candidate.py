@@ -27,10 +27,10 @@ class WindowsCandidateTest(unittest.TestCase):
         self.output = self.root / "private"
         self.dist = self.root / "distribution"
         (self.dist / "lib").mkdir(parents=True)
-        self.installer = self.root / "device/windows/install-package.ps1"
+        self.installer = self.root / "platform/windows/install-package.ps1"
         self.installer.parent.mkdir(parents=True)
         self.installer.write_bytes(b"fixture installer")
-        contents = (windows.sha(self.installer) + "  device/windows/install-package.ps1").encode()
+        contents = (windows.sha(self.installer) + "  platform/windows/install-package.ps1").encode()
         self.fingerprint = digest(contents)
         self.jar = self.dist / "lib/desktop.jar"
         with ZipFile(self.jar, "w") as jar:
@@ -76,7 +76,7 @@ class WindowsCandidateTest(unittest.TestCase):
 
     def test_reject_wrong_channel_installer_receipt_and_existing_unverified_zip(self):
         with patch.object(windows, "run_native", side_effect=self.run_checker):
-            self.zip_channel = "stable"
+            self.zip_channel = "beta"
             with self.assertRaisesRegex(ValueError, "channel or version"):
                 self.build()
             self.zip_channel = None
@@ -99,15 +99,15 @@ class WindowsCandidateTest(unittest.TestCase):
         verification_inputs = [
             "dev/checks/package.json", "dev/checks/support/desktop/fixture.cjs",
             "dev/checks/integration/journey.mjs", "dev/checks/dev/build/catalog.test.mjs",
-            "dev/checks/device/windows/windows-contracts.ps1",
-            "dev/checks/device/windows/checks.json",
+            "dev/checks/platform/windows/windows-contracts.ps1",
+            "dev/checks/platform/windows/checks.json",
         ]
         for name in verification_inputs:
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(b"committed verification input")
         git("init", "-q")
-        git("add", "device", "dev")
+        git("add", "platform", "dev")
         git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
         commit = git("rev-parse", "HEAD")
         with patch.object(windows, "run_native", side_effect=self.run_checker):
@@ -169,6 +169,8 @@ class WindowsCandidateTest(unittest.TestCase):
         for check in windows_checks.CHECKS:
             for name in check.scripts:
                 path = self.root / name
+                if path == self.installer:
+                    continue  # The frozen installer is bound by the JAR manifest.
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(name + "\n")
         state = self.root / "check-state"
@@ -305,7 +307,7 @@ public class JavacFixture {
         self.work = self.case / "scratch"
         self.jre = self.case / "JRE without compiler"
         self.capture = self.case / "package-arguments.json"
-        for folder in (self.source / "dev/release", self.source / "dev/checks/device/windows",
+        for folder in (self.source / "dev/release", self.source / "dev/checks/platform/windows",
                        self.stage, self.dist, self.work, self.jre / "bin", self.case / "local-appdata"):
             folder.mkdir(parents=True, exist_ok=True)
         (self.jre / "bin/java.exe").write_bytes(b"fixture packaged runtime, never executed")
@@ -315,7 +317,7 @@ $ErrorActionPreference = 'Stop'
 [IO.File]::WriteAllText($env:REDUCTION_TOOLCHAIN_TEST_CAPTURE, (@{JavaRuntime=$JavaRuntime;Distribution=$Distribution} | ConvertTo-Json))
 [IO.File]::WriteAllText((Join-Path $OutputDir ("Reduction-Windows-x64-v" + $Version + ".zip")), 'fixture archive')
 ''')
-        (self.source / "dev/checks/device/windows/windows-contracts.ps1").write_text('''param([string]$Package,[string]$EvidenceDir,[string]$Suite,[string]$JavaHome)
+        (self.source / "dev/checks/platform/windows/windows-contracts.ps1").write_text('''param([string]$Package,[string]$EvidenceDir,[string]$Suite,[string]$JavaHome)
 $ErrorActionPreference = 'Stop'
 [IO.File]::WriteAllText((Join-Path $EvidenceDir ($Suite.ToLowerInvariant()+'.json')), (@{Suite=$Suite;JavaHome=$JavaHome;Package=$Package} | ConvertTo-Json))
 ''')
@@ -386,7 +388,7 @@ $ErrorActionPreference = 'Stop'
         self.assertFalse(self.capture.exists())
 
     def test_windows_contracts_passes_explicit_jdk_to_actual_matrix_entry(self):
-        checks = self.source / "dev/checks/device/windows"
+        checks = self.source / "dev/checks/platform/windows"
         shutil.copyfile(self.repo / "dev/checks/platform/windows/windows-contracts.ps1", checks / "windows-contracts.ps1")
         shutil.copyfile(self.repo / "dev/checks/platform/windows/checks.json", checks / "checks.json")
         extracted = self.case / "extracted"

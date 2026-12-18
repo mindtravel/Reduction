@@ -74,7 +74,7 @@ cp "$MODEL_TEST_DOWNLOADS/${name%.part}" "$output"
                               env=self.env, capture_output=True, text=True, timeout=20)
 
     def test_check_preserves_custom_models_keywords_and_unpack_directory(self):
-        custom = self.repo / "device/android/src/main/assets/kws"
+        custom = self.repo / "platform/android/resources/assets/kws"
         custom.mkdir(parents=True)
         (custom / "keywords.txt").write_text("my custom end phrase\n")
         (custom / "encoder.onnx").write_bytes(b"my custom model")
@@ -106,12 +106,12 @@ cp "$MODEL_TEST_DOWNLOADS/${name%.part}" "$output"
         self.assertFalse(self.network_log.exists())
 
     def assert_deployed(self):
-        android = self.repo / "device/android"
+        android = self.repo / "platform/android"
         files = [path for path in android.rglob("*") if path.is_file()]
         self.assertEqual(12, len(files))
         self.assertEqual(b"LIBRARY", (android / "libs/sherpa-onnx-arm64.aar").read_bytes())
-        self.assertEqual(b"VAD", (android / "src/main/assets/vad/silero_vad.onnx").read_bytes())
-        assets = android / "src/main/assets"
+        self.assertEqual(b"VAD", (android / "resources/assets/vad/silero_vad.onnx").read_bytes())
+        assets = android / "resources/assets"
         self.assertEqual(b"english:encoder.int8.onnx", (assets / "kws-en/encoder.onnx").read_bytes())
         self.assertEqual(b"chinese:decoder.onnx", (assets / "kws/decoder.onnx").read_bytes())
         self.assertEqual("w án b ì @完毕\n", (assets / "kws/keywords.txt").read_text())

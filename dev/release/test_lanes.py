@@ -22,8 +22,6 @@ class LaneSelectionTest(unittest.TestCase):
         # The model recipe is a model input, not a generic dev/build desktop input.
         self.assertEqual(lanes.lanes_for({"dev/build/models/fetch-models.sh"}),
                          {"models", "desktop"})
-        # Version changes require every lane because every artifact names the version.
-        self.assertEqual(lanes.lanes_for({"dev/release/version.properties"}), set(lanes.ALL_LANES))
 
     def test_changed_paths_are_unioned(self):
         changed = {"platform/android/build.gradle.kts", "plugin/skin/black_minimal/skin.css"}

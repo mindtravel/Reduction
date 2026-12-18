@@ -1,6 +1,6 @@
 # Only invoked by the sealed release path after phone update placement.
 param(
-    [Parameter(Mandatory)][ValidateSet('beta','stable')][string]$Channel,
+    [Parameter(Mandatory)][ValidateSet('beta')][string]$Channel,
     [Parameter(Mandatory)][string]$Release,
     [Parameter(Mandatory)][string]$Manifest
 )

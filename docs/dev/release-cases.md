@@ -1,6 +1,6 @@
 # 真实用例与发版标准
 
-发版前要跑一遍真实用例：用官方 DeepSeek 的 `deepseek-flash`，从真实的桌面对话入口进入，走真实的 Super-agent、任务和工具链，不使用假模型或假回执。封存 beta 要每条用例在当前提交上跑过一遍并通过，封存 stable 要连续三遍都通过（用户 2026-12-15 定：beta 一遍即可发，正式版仍是三遍）；每次运行的首个失败按五类记录：`behavior`（实际行为错误）、`external`（外部操作错误）、`delivery`（交付不完整）挡发版，`interaction`（交互不合格）不挡预览和 beta、挡 stable 正式版，`environment`（网络、账号、模型服务故障）单独记、该次运行不计入三遍并重跑。当前提交在 `behavior`、`external`、`delivery` 三类上三次全过，才算真实验收通过。用户说过：「用例都过了就意味着正确。」
+真实用例用官方 DeepSeek 的 `deepseek-flash`，从真实的桌面对话入口进入，走真实的 Super-agent、任务和工具链，不使用假模型或假回执。它不在发版门禁里：用户 2026-12-18 决定 beta 封存不跑真实用例，stable 渠道已退役，发布工具不读它的回执。手动运行时，每次运行的首个失败按五类记录：`behavior`（实际行为错误）、`external`（外部操作错误）、`delivery`（交付不完整）挡发版，`interaction`（交互不合格）单独列出，`environment`（网络、账号、模型服务故障）单独记、该次运行不计入三遍并重跑。当前提交在 `behavior`、`external`、`delivery` 三类上三次全过，才算真实验收通过。用户说过：「用例都过了就意味着正确。」
 
 这份清单单独成页，因为它是发版标准本身。[标准测试与发版流程](release-workflow.md)讲发布流程，[交付基准](../../dev/checks/integration/delivery-benchmarks/README.md)只讲其中一组用例，都不能代替完整清单。
 
@@ -48,7 +48,7 @@
 
 ## 一条命令跑全部
 
-在仓库根目录执行（逐条顺序执行，汇总表按五类分列写到 `dev/local/delivery-benchmarks/runs/live-cases-summary.md`，正式封存读取的回执写到 `dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json`；基准自身的汇总沿用 `dev/local/delivery-benchmarks/runs/summary.md` 格式）：
+在仓库根目录执行（逐条顺序执行，汇总表按五类分列写到 `dev/local/delivery-benchmarks/runs/live-cases-summary.md`，汇总回执写到 `dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json`；基准自身的汇总沿用 `dev/local/delivery-benchmarks/runs/summary.md` 格式）：
 
 ```bash
 export JAVA_HOME=/home/mindtravel/tools/jdk-17.0.2 ANDROID_HOME=/home/mindtravel/android-sdk PYTHONPATH="$PWD"

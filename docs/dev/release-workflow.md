@@ -62,7 +62,7 @@ stateDiagram-v2
 bash dev/release/release.sh try
 ```
 
-它先用 `quick --desktop-only --channel beta --defer-checks` 从当前源码构建可安装的桌面快速候选：冻结源码，先跑[跨端测试](#跨端测试)，再编译桌面分发、生成页面资源和 Windows 安装包，但**不**在安装前跑界面检查（快速界面与安装包 HTTP）和 Windows 真机检查，也不跑 `:verifyRelease`。Beta 的格式兼容检查（CH04，“Stable 必须读得了这版写的东西”）照旧在安装前执行，不通过就不装。安装成功后立刻打印“预览已装好，可以测了”；随后在同一次命令里补跑全部检查：界面检查、Windows 真机检查，以及在同一份冻结源码上的 `:verifyRelease`，并把三组结果和日志路径写回这次试装的回执 `~/.local/state/reduction/channels/beta/try.json`。快速安装**不**产生封存、**不**写 `<DataDir>/updates/`，`prepare`、`ship` 和手机更新文件仍然只接受跑过门禁并封存的候选；`ship`/`internal` 不会把试装回执当作封存证据，同一份源码仍要重新取得界面检查、Windows 真机检查和 `:verifyRelease` 的通过证据，试装检查失败的候选不会被封存。
+它先用 `quick --desktop-only --channel beta --defer-checks` 从当前源码构建可安装的桌面快速候选：冻结源码，先跑[跨端测试](#跨端测试)，再编译桌面分发、生成页面资源和 Windows 安装包，但**不**在安装前跑界面检查（快速界面与安装包 HTTP）和 Windows 真机检查，也不跑 `:verifyRelease`。安装成功后立刻打印“预览已装好，可以测了”；随后在同一次命令里补跑全部检查：界面检查、Windows 真机检查，以及在同一份冻结源码上的 `:verifyRelease`，并把三组结果和日志路径写回这次试装的回执 `~/.local/state/reduction/channels/beta/try.json`。快速安装**不**产生封存、**不**写 `<DataDir>/updates/`，`prepare`、`ship` 和手机更新文件仍然只接受跑过门禁并封存的候选；`ship`/`internal` 不会把试装回执当作封存证据，同一份源码仍要重新取得界面检查、Windows 真机检查和 `:verifyRelease` 的通过证据，试装检查失败的候选不会被封存。
 
 安装前只做源码冻结、跨端测试、Gradle 桌面构建、Windows 打包和安装；在这台机器上实测，冻结源码的 `source.archive` 原来约 97 秒，现在逐文件并行读取且保留全部内容校验，降到约 15–25 秒（其余构建和安装阶段不变）。安装后的界面检查与 Windows 真机检查并行运行，之后运行 `:verifyRelease`；结束时打印 doctor、quick、install、frontend、windows、gate 的壁钟耗时表和分阶段耗时。Windows 检查里 CARD01、GESTURE01、CAPTURE01、INSTALL01 不改用户桌面，可以并行，SHELL01、WORKSPACEHOST01、REPLY01 共用同一把验收互斥锁而依次执行。Windows 检查回执按整包哈希和检查脚本哈希判断：包中任何字节变化都会让七项检查全部重跑，只改某项检查的脚本时只重跑该项；封存仍然要求同一候选的全部检查通过。
 
@@ -71,9 +71,7 @@ bash dev/release/release.sh try
 ```mermaid
 flowchart LR
   S["当前工作树"] ==>|TR01 quick --desktop-only --defer-checks| Q["快速候选<br/>未封存 · 装前不跑界面/Windows检查<br/>gate=not-run"]
-  Q ==>|TR02 安装前存储兼容检查| CH{CH04<br/>Stable 读得了?}
-  CH -- 通过 --> I["装入本机 Beta<br/>installation.json 记录 releaseId"]
-  CH -.->|TR04 不通过| X["停止<br/>不调用安装器"]
+  Q ==>|TR03 安装| I["装入本机 Beta<br/>installation.json 记录 releaseId"]
   I ==>|TR05 写 try.json、立即打印预览已装好<br/>再跑界面检查 + Windows 真机检查| G{冻结源码上<br/>三组检查}
   G ==>|TR06 全部通过| P["完成<br/>try.json checks/gate=passed<br/>保留未封存安装"]
   G -.->|TR07 任一组失败| F["保留安装<br/>try.json 记录各组结果与日志<br/>输出任务名、断言原文、日志路径"]
@@ -82,7 +80,6 @@ flowchart LR
   style Q fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
   style I fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
   style P fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
-  style X fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
   style F fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
   style R fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
   style N fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
@@ -91,9 +88,7 @@ flowchart LR
 | 边 | 从 → 到 | 判断依据（实际证据） |
 | --- | --- | --- |
 | TR01 | 工作树 → 快速候选 | `channels.sh quick --desktop-only --channel beta --defer-checks` 成功；快速候选 `candidate.json` 有 `quick=true`、`channel=beta`、`gate.outcome=not-run`、`checks.frontend/windows.outcome=not-run`、`windows`、`webAssets` 和 `sourceTarSha256` |
-| TR02 | 快速候选 → 兼容检查 | 读快速候选的 `source.tar` 调用 `formats.refused_for_beta`，与封存 Stable 的声明比较 |
-| TR03 | 兼容检查通过 → 本机安装 | 复用 `install_desktop` 的安装、健康检查和恢复；安装后 `installation.json` 的 `Package.releaseId` 与后端 `runtime-identity.json` 的 `releaseId` 相同 |
-| TR04 | 兼容检查不通过 → 停止 | 安装器一次都没启动；没有 `beta/try.json`；命令非零退出并列出无法读写的格式 |
+| TR03 | 快速候选 → 本机安装 | 复用 `install_desktop` 的安装、健康检查和恢复；安装后 `installation.json` 的 `Package.releaseId` 与后端 `runtime-identity.json` 的 `releaseId` 相同 |
 | TR05 | 本机安装 → 装后检查 | 安装成功后先写 `beta/try.json`（`sealed=false`、`build/install` 结果、`checks.*.outcome=not-run`），打印“预览已装好，可以测了”，再并行运行界面检查与 Windows 真机检查、随后在冻结源码上运行 `:verifyRelease`；三组都写回结果与日志路径；结束时打印阶段计时表 |
 | TR06 | 装后检查通过 → 完成 | `beta/try.json` 的 `checks.frontend/windows/verifyRelease.outcome=passed`、`gate.outcome=passed`；本机安装仍是该快速候选的 `releaseId` |
 | TR07 | 装后检查失败 → 保留安装 | `beta/try.json` 对应组 `outcome=failed` 并记录 `failures` 与日志路径；其余组照常运行；安装器没有被第二次调用，也没有 `-Recover`；输出失败任务名、断言原文、日志路径和一行 `release.sh install` 恢复命令 |
@@ -178,13 +173,13 @@ bash dev/release/release.sh stage python-tests --frozen
 
 门禁、Windows 验收和本机安装使用同一个候选摘要：`:verifyRelease` 的结论按候选摘要写入内部回执，`prepare` 把同一 `candidate.json` 传给产物构建并复用候选里的桌面分发，Windows 回执绑定被检查 ZIP 的摘要与源码身份，`install` 核对封存 ZIP 的摘要后才执行安装。这些绑定由 `dev/release/test_stage_manifest.py`、`test_update_placement.py` 和 `test_release_entry.py` 锁住。
 
-## Beta 与 Stable
+## 发布渠道
 
-`beta` 是日常使用的内测通道，`stable` 是正式通道。beta 使用 `beta/manifest.json`，stable 继续使用根目录的 `manifest.json`。两者各自封存、各自更新，互不改动对方的地址、封存或公开指针。
+只有 `beta` 一个渠道，使用 `beta/manifest.json`。Stable 已退役，见[两个版本](release-channels.md)。
 
 ## 一次任务只固定一组发布身份
 
-执行前明确渠道、版本和平台。默认 **beta、Android 与 Windows 双端**。`stable` 必须是用户明确指定的渠道；其准备和发布使用相同规则，桌面安装另按该渠道说明执行。
+执行前明确版本。渠道固定为 beta，Android 与 Windows 双端。
 
 1. 在发布机 WSL 的仓库根目录执行。先读 `git status --short`，核对当前改动都属于本次发布；保留他人的在途修改。根 README 由用户定稿，不为发版改写。
 2. 查看 `release.sh status`。成功记录来自本机回执；有未完成的内部冻结时，记录候选、工作树、阶段、进程和日志。已有本阶段进程时继续观察原进程，不并行重开同一阶段。
@@ -209,7 +204,7 @@ bash dev/release/release.sh stage python-tests --frozen
 | 环境预检 | `bash dev/release/release.sh doctor` | 预检退出码为 0 |
 | 发版前验证 | `bash dev/release/release.sh check` | 工作树干净；内部源码门禁通过并在私有状态里留下可复用的已封存候选 |
 | 内部候选 | `bash dev/release/release.sh internal` | 进程成功退出，返回有效候选，且对应候选记录和验收回执存在 |
-| 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配；beta 不要求真实用例；stable 封存前核对当前提交的真实用例回执，最近三遍都通过，回执随候选保存 |
+| 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配 |
 | 本机安装 | `bash dev/release/release.sh install beta X.Y.Z` | 该版本封存存在、ZIP 摘要正确，安装程序和本机健康检查均成功，运行中的后端属于这一版；随后把手机文件放进本机更新目录 |
 
 `release.sh ship beta X.Y.Z` 先冻结当前源码并自动取得候选，适合从源码直接发版。需要逐阶段汇报或恢复中断时使用 `prepare` 和 `install` 独立命令，两者显式传入同一候选摘要。
@@ -294,7 +289,7 @@ python3 dev/release/check_frozen_source.py
 | --- | --- | --- |
 | 开发中的具体修复 | 所属模块的定向检查 | 编辑后先定位并修好失败，不把每个定向检查当作独立发布阶段 |
 | 冻结的开发候选 | `internal` | 包含根发布门禁、Android 调试 APK（与 beta 同包名、调试签名，只用来核对它和桌面分发出自同一份源码，不装到手机）、桌面分发、快速界面检查、安装包 HTTP 检查及内部 Windows 包验收 |
-| 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；stable 读取当前提交的真实用例回执，最近三遍全过才封存；beta 不读回执，`environment` 不计入三遍 |
+| 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，然后把手机文件放进本机更新目录 |
 
 独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。
@@ -335,7 +330,7 @@ Windows 桌面宿主只在能提供 `SystemRoot`（以及 `System32/WindowsPower
 | E08、E09 发送历史副本后追加一条，保留原记录并回到空输入框 | 快速界面回归（chat-composer） + 手工浏览器旅程 |
 | 逐种核验单附件读卡、原件和拖放位置 | Windows 包检查 CARD01 + 手工浏览器旅程 |
 
-根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与确定性门禁；真实 DeepSeek 用例回执另外作为正式封存的证据，桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
+根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与确定性门禁；真实 DeepSeek 用例不在门禁里，桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
 
 Windows 候选验收按 CARD01、GESTURE01、CAPTURE01、INSTALL01、SHELL01、REPLY01 逐项运行。编号、套件、脚本和运行顺序只写在 `dev/checks/platform/windows/checks.json`，Linux 的 `windows_checks.py` 和 Windows 的 `windows-contracts.ps1` 都读这一份，因此两边算出的脚本摘要不会各写各的。每个检查在自己的进程和临时目录里执行，并自行取得验收互斥锁；成功回执按包摘要、源码版本和所执行脚本的字节存入内容寻址的回执库，同一 ZIP 与同一组脚本已经通过的检查不会重跑。中断或单项失败后运行 `python3 dev/release/windows_checks.py run --failed`，只补跑缺少有效回执的检查并保留其余结果；需要暂时回到旧的一次性入口时设置 `REDUCTION_WINDOWS_CHECKS=monolithic`。渠道准备把检查失败的 Windows 包按源码指纹、版本和渠道保留在渠道状态目录；同一源码重试时先核对保留包的身份、类路径和安装程序字节，再只补跑缺少有效回执的检查，包进入候选后删除保留包。身份不符就丢弃并重新构建。失败提示逐个列出失败检查的最后几行输出，并说明哪些检查复用了回执、哪些本次运行。
 
@@ -343,28 +338,9 @@ INSTALL01 检查的是安装器的决定：用小文件夹具直接调用脚本�
 
 真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`，只向 `https://api.deepseek.com/chat/completions` 发送真实请求。验收进程优先读取 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 显式指定的 OpenCode `auth.json` 中 `deepseek` 的 `type=api` 非空 `key`，也接受进程环境的 `DEEPSEEK_API_KEY`；普通编译和离线回归清除这两项环境变量。文件无效会中止该次验收，不打印密钥。
 
-真实用例按[真实用例与发版标准](release-cases.md)运行，汇总任务把每条用例在当前提交上最近的结果（最多三次）写入 `dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json`。`prepare` 封存前读取这份唯一回执：提交必须等于当前候选提交，且每条用例最近的规定遍数（beta 一遍、stable 三遍）首个失败类别都不是 `behavior`、`external`、`delivery`；`interaction` 不挡 beta、挡 stable，`environment` 单独记且该次不计入遍数。没有满足条件的回执就不封存。没有凭据时真实用例记 `liveAcceptance: "not-run"`，不阻塞确定性门禁；预览（`try`）和确定性门禁不受影响，受影响的只是封存发布这一步。
+真实用例按[真实用例与发版标准](release-cases.md)手动运行，结果写入 `dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json`。发布工具不读这份回执：beta 封存不跑真实用例（2026-12-18 起，用例发现的问题太少），手机可直接装预览包试用。
 
-因此，确定性门禁阻塞的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、版本号与构建号冲突、本机安装健康检查和手机更新文件放置。stable 封存另外要求同一提交的真实用例回执三遍通过；beta 不跑真实用例（2026-12-18 起，用例发现的问题太少），手机可直接装预览包试用。
-
-```mermaid
-flowchart LR
-  P["prepare 封存正式版本"] ==> R{当前提交真实用例回执}
-  R ==>|LC01 规定遍数内挡发版通过| S["复制回执并封存"]
-  R -.->|LC02 缺失、未运行或未满规定遍数| X["拒绝封存"]
-  R -.->|LC03 有 behavior/external/delivery 失败，或 stable 有 interaction| X
-  R -.->|LC04 只有 interaction 问题，且渠道是 beta| S
-  style S fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
-  style X fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
-```
-
-| 边 | 从 → 到 | 判断依据（实际证据） |
-| --- | --- | --- |
-| LC01 | 封存前 → 复制并封存 | 回执 `schema=1`、`commit` 等于候选 `head`、`complete=true`，且每个用例最近的规定遍数（beta 1 遍、stable 3 遍，见 `android_publish.LIVE_ROUNDS`）每次 `blockingPassed=true`；更早的结果不计 |
-| LC02 | 封存前 → 拒绝 | 回执缺失、是链接、无法解析、提交不同、`complete=false`，或任一用例不足规定遍数 |
-| LC03 | 封存前 → 拒绝 | 任一条 `runs` 的类别是 `behavior`、`external`、`delivery`，或 `blockingPassed=false`；stable 渠道下类别是 `interaction` 也拒绝 |
-| LC04 | 封存前 → 复制并封存 | 只在 beta：类别为 `interaction` 时照常列出但 `blockingPassed=true`；stable 遇到 `interaction` 走拒绝封存那条边；候选保存 `live-cases-receipt.json` 和摘要 |
-
+因此，门禁阻塞的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、版本号与构建号冲突、本机安装健康检查和手机更新文件放置。
 
 同一候选的源码门禁只在 `internal` 执行一次。`prepare` 先核对内部候选回执的候选、`sourceVersion`、`sourceTarSha256` 和已通过的 `:verifyRelease` 结论，再从同一冻结源码重建渠道专属产物；回执缺失或不匹配会在任何构建前拒绝。内部包与 beta 包的渠道、版本和字节不同，不能把内部包回执当成 beta 包验收。不得自行加 skip、删检查或伪造回执。
 

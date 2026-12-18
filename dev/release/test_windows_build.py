@@ -9,7 +9,7 @@ from zipfile import ZipFile
 import bundle_windows_cards as windows
 
 
-def relay_payload(bundle, source_prefix="device/windows"):
+def relay_payload(bundle):
     hashes = {}
     for name in windows.SHELL_OUTPUTS:
         path = bundle / "shell" / name
@@ -95,11 +95,11 @@ class WindowsBuildContract(unittest.TestCase):
         with TemporaryDirectory() as directory:
             bundle = Path(directory)
             with self.assertRaisesRegex(ValueError, "Missing compiled shell"):
-                windows.seal_bundle(bundle)
+                windows.seal_bundle(bundle, "beta")
             relay_payload(bundle)
             (bundle / "shell/ReductionPet.exe").write_bytes(b"bad")
             with self.assertRaisesRegex(ValueError, "Invalid compiled Windows shell"):
-                windows.seal_bundle(bundle)
+                windows.seal_bundle(bundle, "beta")
 
     def test_native_workspace_seal_requires_compiled_helper_and_pinned_dependencies(self):
         with TemporaryDirectory() as directory:
@@ -126,66 +126,39 @@ class WindowsBuildContract(unittest.TestCase):
                          "longestPath": "ucrt64/bin/git.exe",
                          "fileCount": len(git_files), "sha256": "0" * 64}]
 
-            def source(hashes, name):
+            def source(hashes, name, root=None):
                 return json.dumps(git_lock if name.endswith("git-shell.lock") else lock).encode()
 
             with patch.object(windows, "verified_build", return_value=("version", files)), \
                     patch.object(windows, "source_bytes", side_effect=source):
                 with self.assertRaisesRegex(ValueError, "compiled Windows workspace supervisor"):
-                    windows.seal_bundle(bundle)
+                    windows.seal_bundle(bundle, "beta")
                 (bundle / "shell/ReductionWorkspace.exe").write_bytes(b"MZfixture")
                 (bundle / "shell/busybox.exe").write_bytes(b"busybox.exe")
                 (bundle / "shell/busybox-source.tgz").write_bytes(b"wrong source archive")
                 with self.assertRaisesRegex(ValueError, "pinned digest: busybox-source.tgz"):
-                    windows.seal_bundle(bundle)
+                    windows.seal_bundle(bundle, "beta")
                 (bundle / "shell/busybox-source.tgz").write_bytes(b"busybox-source.tgz")
                 (bundle / "shell/git/LICENSE.txt").unlink()
                 with self.assertRaisesRegex(ValueError, "Git runtime lacks its licence"):
-                    windows.seal_bundle(bundle)
+                    windows.seal_bundle(bundle, "beta")
                 (bundle / "shell/git/LICENSE.txt").write_bytes(b"MZfixture")
                 manifest_path.unlink()
                 with self.assertRaisesRegex(ValueError, "Git runtime manifest"):
-                    windows.seal_bundle(bundle)
+                    windows.seal_bundle(bundle, "beta")
                 manifest_path.write_text(json.dumps({**git_manifest, "entry": "../escape"}))
                 with self.assertRaisesRegex(ValueError, "manifest escapes its root"):
-                    windows.seal_bundle(bundle)
+                    windows.seal_bundle(bundle, "beta")
                 manifest_path.write_text(json.dumps({**git_manifest, "sha256": "f" * 64}))
                 with self.assertRaisesRegex(ValueError, "differs from its manifest"):
-                    windows.seal_bundle(bundle)
+                    windows.seal_bundle(bundle, "beta")
                 manifest_path.write_text(json.dumps(git_manifest))
                 (bundle / "shell/git/extra.txt").write_text("extra")
                 with self.assertRaisesRegex(ValueError, "runtime is incomplete"):
-                    windows.seal_bundle(bundle)
+                    windows.seal_bundle(bundle, "beta")
                 (bundle / "shell/git/extra.txt").unlink()
                 with self.assertRaisesRegex(ValueError, "recovery helper"):
-                    windows.seal_bundle(bundle)
-
-    def test_seal_requires_the_fingerprinted_personal_recovery_helper(self):
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            bundle = root/"bundle"
-            (bundle/"lib").mkdir(parents=True)
-            (bundle/"release-id.txt").write_text("1.2.3-" + "a"*32)
-            source = "device/windows/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt"
-            entry = "com/mindtravel/reduction/desktop/WindowsLibraryRecovery.class"
-            (root/source).parent.mkdir(parents=True)
-            (root/source).write_text("fixture helper")
-            hashes = {source: windows.digest((root/source).read_bytes()), **relay_payload(bundle)}
-            manifest = "\n".join(f"{value}  {path}" for path, value in hashes.items()).encode()
-            jar_file = bundle/"lib/desktop.jar"
-            with ZipFile(jar_file,"w") as jar:
-                jar.writestr("reduction-source-manifest.txt",manifest)
-                jar.writestr("reduction-source-version.txt",windows.digest(manifest))
-            with patch.object(windows,"REPO",root):
-                with self.assertRaisesRegex(ValueError,"recovery helper"):
-                    windows.seal_bundle(bundle)
-                with ZipFile(jar_file,"a") as jar:
-                    jar.writestr(entry,b"fixture class")
-                windows.seal_bundle(bundle)
-                self.assertEqual(windows.json.loads((bundle/"release-manifest.json").read_bytes())["personalLibraryRecovery"],1)
-                (root/source).write_text("other generation")
-                with self.assertRaisesRegex(ValueError,"recovery helper"):
-                    windows.seal_bundle(bundle)
+                    windows.seal_bundle(bundle, "beta")
 
     def test_staged_packaging_scripts_bring_the_scripts_they_load_beside_themselves(self):
         # Beta 1.0.164's first build failed here: the shell script ran from the staged copy and
@@ -202,7 +175,8 @@ class WindowsBuildContract(unittest.TestCase):
                               f"{name} loads {loaded} beside itself, so it must be staged with it")
 
     def test_versions_cannot_mix_at_the_packaging_boundary(self):
-        export_routes = "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
+        layout = windows.layout
+        export_routes = layout.export_routes
         with TemporaryDirectory() as directory:
             temp = Path(directory)
             checkout = temp / "checkout"
@@ -210,11 +184,11 @@ class WindowsBuildContract(unittest.TestCase):
             renderer = temp / "sealed"
             paths = (
                 export_routes,
-                *(f"device/windows/{name}" for name in windows.SHELL_FILES),
-                *(f"device/windows/{name}" for name in windows.NATIVE_INPUTS),
-                "device/windows/install-package.ps1",
-                *(f"device/windows/card/{name}" for name in windows.CARD_FILES),
-                *(f"device/windows/card/render/{name}" for name in windows.RENDER_INPUTS),
+                *(f"platform/windows/{name}" for name in windows.SHELL_FILES),
+                *(layout.native_source(name) for name in windows.NATIVE_INPUTS),
+                "platform/windows/install-package.ps1",
+                *(f"app/desktop-host/card/{name}" for name in windows.CARD_FILES),
+                *(f"app/desktop-host/card/render/{name}" for name in windows.RENDER_INPUTS),
                 *windows.PACKAGING_INPUTS,
             )
             for path in paths:
@@ -233,17 +207,17 @@ class WindowsBuildContract(unittest.TestCase):
                     jar.writestr("reduction-source-version.txt", windows.digest(manifest))
                 library = bundle / "lib"
                 library.mkdir(parents=True, exist_ok=True)
-                with ZipFile(library / "application.jar", "w") as jar:
+                with ZipFile(library / "config.jar", "w") as jar:
                     jar.writestr("release/" + config_path.removeprefix("dev/release/config/"), config)
 
             write_jar(config_data)
             with patch.object(windows, "REPO", checkout), ZipFile(jar_file) as jar:
                 windows.stage_build_inputs(bundle, jar, renderer)
                 self.assertEqual((bundle / "card-runtime" / windows.EXPORT_ROUTES_BUNDLE).read_bytes(), export_routes.encode())
-                worker = "device/windows/card/files.py"
+                worker = "app/desktop-host/card/files.py"
                 (checkout / worker).write_bytes(b"new version of worker")
                 self.assertEqual((bundle / "card-runtime/desktop/card/files.py").read_bytes(), worker.encode())
-                with self.assertRaisesRegex(ValueError, "package input disagree: device/windows/card/files.py"):
+                with self.assertRaisesRegex(ValueError, "package input disagree: app/desktop-host/card/files.py"):
                     windows.stage_build_inputs(bundle, jar, renderer)
             write_jar(b"configuration from a different version")
             with ZipFile(jar_file) as jar:
@@ -253,164 +227,60 @@ class WindowsBuildContract(unittest.TestCase):
             with ZipFile(bundle / "lib/other.jar", "w") as duplicate:
                 duplicate.writestr("release/settings.json", config_data)
             with ZipFile(jar_file) as jar:
-                with self.assertRaisesRegex(ValueError, "expects a single provider in application.jar"):
+                with self.assertRaisesRegex(ValueError, "expects a single provider in config.jar"):
                     windows.verified_build(jar, bundle / "lib")
 
 
 
 
 class WindowsRecoverySourceContract(unittest.TestCase):
-    SOURCES = (
-        ("platform/windows/src/WindowsLibraryRecovery.kt", "platform/windows"),
-        ("device/windows/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",
-         "device/windows"),
-        ("desktop/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",
-         "desktop"),
-    )
-    CLASS_ENTRY = "com/mindtravel/reduction/desktop/WindowsLibraryRecovery.class"
+    SOURCE = "app/desktop-host/src/host/LibraryRecovery.kt"
+    ENTRY = "com/mindtravel/reduction/app/desktophost/host/LibraryRecovery.class"
 
-    def fixture(self, root, source, source_prefix):
+    def fixture(self, root, compiled=True):
         bundle = root / "bundle"
         (bundle / "lib").mkdir(parents=True)
-        (bundle / "release-id.txt").write_text("synthetic-recovery-layout")
-        # All four physical locations exist, including a current checkout marker.
-        # Only the JAR's recorded path may choose the helper.
-        for candidate, _ in self.SOURCES:
-            path = root / candidate
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(b"unrecorded helper")
-        (root / "platform/windows/build.gradle.kts").write_text("current checkout marker")
+        (bundle / "release-id.txt").write_text("synthetic-recovery")
+        (root / self.SOURCE).parent.mkdir(parents=True)
         content = b"recorded recovery helper\n"
-        (root / source).write_bytes(content)
-        hashes = {source: windows.digest(content), source_prefix + "/build.gradle.kts": windows.digest(b"layout marker"),
-                  **relay_payload(bundle, source_prefix)}
-        self.write_jar(bundle, hashes)
-        return bundle, content, hashes
-
-    @classmethod
-    def write_jar(cls, bundle, hashes, compiled=True):
+        (root / self.SOURCE).write_bytes(content)
+        hashes = {self.SOURCE: windows.digest(content), **relay_payload(bundle)}
         manifest = "\n".join(f"{digest}  {name}" for name, digest in sorted(hashes.items())).encode()
         with ZipFile(bundle / "lib/desktop.jar", "w") as jar:
             jar.writestr("reduction-source-manifest.txt", manifest)
             jar.writestr("reduction-source-version.txt", windows.digest(manifest))
-            if compiled:
-                jar.writestr(cls.CLASS_ENTRY, b"synthetic compiled helper")
+        if compiled:
+            with ZipFile(bundle / "lib/desktop-host.jar", "w") as host:
+                host.writestr(self.ENTRY, b"compiled recovery")
+        return bundle
 
-    def test_separated_desktop_host_owns_the_recorded_recovery_implementation(self):
-        source = "app/desktop-host/src/host/LibraryRecovery.kt"
-        entry = "com/mindtravel/reduction/app/desktophost/host/LibraryRecovery.class"
+    def test_desktop_host_owns_the_recorded_recovery_implementation(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / source).parent.mkdir(parents=True)
-            bundle, _, hashes = self.fixture(root, source, "platform/windows")
+            bundle = self.fixture(root)
             with patch.object(windows, "REPO", root):
-                with self.assertRaisesRegex(ValueError, "matching personal SQLite recovery helper"):
-                    windows.seal_bundle(bundle)
-                with ZipFile(bundle / "lib/desktop-host.jar", "w") as host:
-                    host.writestr(entry, b"compiled recovery")
-                windows.seal_bundle(bundle)
-                receipt = json.loads((bundle / "release-manifest.json").read_text())
-                self.assertEqual(windows.digest((bundle / "lib/desktop-host.jar").read_bytes()),
-                                 receipt["files"]["lib/desktop-host.jar"])
+                windows.seal_bundle(bundle, "beta")
+            receipt = json.loads((bundle / "release-manifest.json").read_text())
+            self.assertEqual(receipt["personalLibraryRecovery"], 1)
+            self.assertEqual(windows.digest((bundle / "lib/desktop-host.jar").read_bytes()),
+                             receipt["files"]["lib/desktop-host.jar"])
 
-    def test_host_flat_grouped_and_legacy_helpers_follow_the_jar_manifest(self):
-        for source, prefix in self.SOURCES:
-            with self.subTest(source=source), TemporaryDirectory() as directory:
-                root = Path(directory)
-                bundle, _, _ = self.fixture(root, source, prefix)
-                with patch.object(windows, "REPO", root):
-                    windows.seal_bundle(bundle)
-                receipt = json.loads((bundle / "release-manifest.json").read_text())
-                self.assertEqual(receipt["personalLibraryRecovery"], 1)
-                if prefix == "platform/windows":
-                    self.assertEqual(receipt["sourceLayout"], "standard-v1")
-                else:
-                    self.assertNotIn("sourceLayout", receipt)
-
-    def test_wrong_recorded_bytes_are_not_masked_by_matching_other_locations(self):
-        for source, prefix in self.SOURCES:
-            with self.subTest(source=source), TemporaryDirectory() as directory:
-                root = Path(directory)
-                bundle, content, _ = self.fixture(root, source, prefix)
-                with patch.object(windows, "REPO", root):
-                    windows.seal_bundle(bundle)
-                    original_receipt = (bundle / "release-manifest.json").read_bytes()
-                    for alternative, _ in self.SOURCES:
-                        (root / alternative).write_bytes(content)
-                    (root / source).write_bytes(b"wrong selected helper")
-                    with self.assertRaisesRegex(ValueError, "recovery helper"):
-                        windows.seal_bundle(bundle)
-                self.assertEqual((bundle / "release-manifest.json").read_bytes(), original_receipt)
-
-    def test_missing_recorded_standard_source_never_uses_the_other_file(self):
-        for source, prefix in self.SOURCES[:2]:
-            with self.subTest(source=source), TemporaryDirectory() as directory:
-                root = Path(directory)
-                bundle, content, _ = self.fixture(root, source, prefix)
-                for alternative, _ in self.SOURCES:
-                    (root / alternative).write_bytes(content)
-                (root / source).unlink()
-                with patch.object(windows, "REPO", root), self.assertRaises(FileNotFoundError) as error:
-                    windows.seal_bundle(bundle)
-                self.assertEqual(Path(error.exception.filename), root / source)
-                self.assertFalse((bundle / "release-manifest.json").exists())
-
-    def test_both_standard_layouts_still_require_the_compiled_helper_class(self):
-        for source, prefix in self.SOURCES[:2]:
-            with self.subTest(source=source), TemporaryDirectory() as directory:
-                root = Path(directory)
-                bundle, _, hashes = self.fixture(root, source, prefix)
-                self.write_jar(bundle, hashes, compiled=False)
-                with patch.object(windows, "REPO", root), self.assertRaisesRegex(ValueError, "recovery helper"):
-                    windows.seal_bundle(bundle)
-                self.assertFalse((bundle / "release-manifest.json").exists())
-
-    def test_unrelated_same_basename_is_not_a_runtime_recovery_helper(self):
-        for source, prefix in self.SOURCES:
-            with self.subTest(source=source), TemporaryDirectory() as directory:
-                root = Path(directory)
-                bundle, _, hashes = self.fixture(root, source, prefix)
-                unrelated = "dev/build/fixtures/WindowsLibraryRecovery.kt"
-                fixture = root / unrelated
-                fixture.parent.mkdir(parents=True)
-                fixture.write_bytes(b"package fixtures\nobject WindowsLibraryRecovery\n")
-                hashes[unrelated] = windows.digest(fixture.read_bytes())
-                self.write_jar(bundle, hashes)
-                with patch.object(windows, "REPO", root):
-                    windows.seal_bundle(bundle)
-                    receipt = (bundle / "release-manifest.json").read_bytes()
-                    self.assertEqual(json.loads(receipt)["personalLibraryRecovery"], 1)
-                    # An unrelated same-name input cannot stand in for a missing
-                    # runtime record or make mixed runtime layouts sealable.
-                    for fault in ("missing-runtime", "cross-layout"):
-                        with self.subTest(fault=fault):
-                            invalid = dict(hashes)
-                            invalid.pop(source)
-                            if fault == "cross-layout":
-                                other = {
-                                    "platform/windows": "device/windows/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",
-                                    "device/windows": "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",
-                                    "desktop": "app/desktop-host/src/host/LibraryRecovery.kt",
-                                }[prefix]
-                                if not (root / other).exists():
-                                    (root / other).parent.mkdir(parents=True, exist_ok=True)
-                                    (root / other).write_bytes(b"unrecorded helper")
-                                invalid[other] = windows.digest((root / other).read_bytes())
-                            self.write_jar(bundle, invalid)
-                            with self.assertRaisesRegex(ValueError, "recovery helper"):
-                                windows.seal_bundle(bundle)
-                            self.assertEqual((bundle / "release-manifest.json").read_bytes(), receipt)
-
-    def test_two_recorded_standard_helper_paths_are_rejected(self):
+    def test_seal_requires_the_compiled_helper_class(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            source, prefix = self.SOURCES[0]
-            bundle, _, hashes = self.fixture(root, source, prefix)
-            other = self.SOURCES[1][0]
-            hashes[other] = windows.digest((root / other).read_bytes())
-            self.write_jar(bundle, hashes)
-            with patch.object(windows, "REPO", root), self.assertRaisesRegex(ValueError, "recovery helper"):
-                windows.seal_bundle(bundle)
+            bundle = self.fixture(root, compiled=False)
+            with patch.object(windows, "REPO", root), \
+                    self.assertRaisesRegex(ValueError, "matching personal SQLite recovery helper"):
+                windows.seal_bundle(bundle, "beta")
+            self.assertFalse((bundle / "release-manifest.json").exists())
+
+    def test_changed_helper_source_is_rejected(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = self.fixture(root)
+            (root / self.SOURCE).write_bytes(b"another generation")
+            with patch.object(windows, "REPO", root), self.assertRaises(ValueError):
+                windows.seal_bundle(bundle, "beta")
             self.assertFalse((bundle / "release-manifest.json").exists())
 
 
@@ -420,35 +290,24 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
         library.mkdir()
         sources = {}
         resources = {}
-        if layout == "legacy":
-            sources["desktop/build.gradle.kts"] = b"legacy layout"
-            sources["config/settings.json"] = b"legacy settings"
-            resources["settings.json"] = ("desktop.jar", "config/settings.json")
-        else:
-            standard = layout in ("standard", "permissions")
-            sources[("platform" if standard else "device") + "/windows/build.gradle.kts"] = b"layout"
-            sources["dev/release/config/settings.json"] = b"settings of this build"
-            sources["dev/release/config/model-plugins.json"] = b"catalog of this build"
-            resources["release/settings.json"] = (
-                "config.jar" if standard else "application.jar", "dev/release/config/settings.json")
-            resources["release/model-plugins.json"] = (
-                "api.jar" if standard else "application.jar", "dev/release/config/model-plugins.json")
-            workflow = "plugin/skill/resources/workflow/" if standard else "plugin/core/src/jvmMain/resources/workflow/"
-            if layout == "permissions":
-                workflow = "runtime/permissions/resources/workflow/"
-            sources[workflow + "tools.json"] = b"tools of this build"
-            resources["workflow/tools.json"] = ("permissions.jar" if layout == "permissions" else "core.jar", workflow + "tools.json")
-            skill = "plugin/skill/alphaxiv-research/SKILL.md"
-            sources[skill] = b"research skill of this build"
-            resources["workflow/skills/alphaxiv-research/SKILL.md"] = ("core.jar", skill)
-            prompt = ("plugin/standard/chat/resources/prompts/workflow/assistant.txt" if standard
-                      else "plugin/prompt/workflow/assistant.txt")
-            sources[prompt] = b"assistant prompt of this build"
-            resources["workflow/prompts/assistant.txt"] = ("core.jar", prompt)
-            if standard:
-                sources["plugin/skill/prompt-pack.json"] = json.dumps({
-                    "schemaVersion": 1, "workflowPrompts": [{"name": "assistant", "source": prompt}]
-                }).encode()
+        sources["platform/windows/build.gradle.kts"] = b"layout"
+        sources["dev/release/config/settings.json"] = b"settings of this build"
+        sources["dev/release/config/model-plugins.json"] = b"catalog of this build"
+        resources["release/settings.json"] = ("config.jar", "dev/release/config/settings.json")
+        resources["release/model-plugins.json"] = ("api.jar", "dev/release/config/model-plugins.json")
+        workflow = ("runtime/permissions/resources/workflow/" if layout == "permissions"
+                    else "plugin/skill/resources/workflow/")
+        sources[workflow + "tools.json"] = b"tools of this build"
+        resources["workflow/tools.json"] = ("permissions.jar" if layout == "permissions" else "core.jar", workflow + "tools.json")
+        skill = "plugin/skill/alphaxiv-research/SKILL.md"
+        sources[skill] = b"research skill of this build"
+        resources["workflow/skills/alphaxiv-research/SKILL.md"] = ("core.jar", skill)
+        prompt = "plugin/standard/chat/resources/prompts/workflow/assistant.txt"
+        sources[prompt] = b"assistant prompt of this build"
+        resources["workflow/prompts/assistant.txt"] = ("core.jar", prompt)
+        sources["plugin/skill/prompt-pack.json"] = json.dumps({
+            "schemaVersion": 1, "workflowPrompts": [{"name": "assistant", "source": prompt}]
+        }).encode()
         for name, data in sources.items():
             file = root / name
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -476,14 +335,13 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             return windows.verified_build(jar, library, root)
 
     def test_configuration_owners_follow_only_the_recorded_layout(self):
-        for layout in ("permissions", "standard", "grouped", "legacy"):
+        for layout in ("permissions", "standard"):
             with self.subTest(layout=layout), TemporaryDirectory() as directory:
                 root = Path(directory)
                 library, _, _ = self.classpath(root, layout)
                 version, hashes = self.verify(root, library)
                 self.assertEqual(len(version), 64)
-                self.assertIn("config/settings.json" if layout == "legacy" else
-                              "dev/release/config/settings.json", hashes)
+                self.assertIn("dev/release/config/settings.json", hashes)
 
     def test_standard_resources_reject_wrong_missing_duplicate_or_changed_providers(self):
         for resource in ("release/settings.json", "release/model-plugins.json", "workflow/tools.json",
@@ -510,16 +368,6 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "configuration from another build" if fault == "changed"
                                                 else "expects a single provider"):
                         self.verify(root, library)
-
-    def test_grouped_settings_does_not_accept_the_new_owner(self):
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            library, jars, _ = self.classpath(root, "grouped")
-            content = jars["application.jar"].pop("release/settings.json")
-            self.write_jar(library / "application.jar", jars["application.jar"])
-            self.write_jar(library / "config.jar", {"release/settings.json": content})
-            with self.assertRaisesRegex(ValueError, "expects a single provider in application.jar"):
-                self.verify(root, library)
 
     def test_standard_configuration_requires_an_explicit_source_owner(self):
         with TemporaryDirectory() as directory:

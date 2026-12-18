@@ -2,8 +2,8 @@
 # Builds the phone app: dist/Reduction-v<version>.apk
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
-VERSION_CODE="${VERSION_CODE:-$(sed -n 's/^versionCode=//p' "$ROOT/dev/release/version.properties" | tr -d '\r')}"
-VERSION_NAME="${VERSION_NAME:-$(sed -n 's/^versionName=//p' "$ROOT/dev/release/version.properties" | tr -d '\r')}"
+VERSION_CODE="${VERSION_CODE:-1}"
+VERSION_NAME="${VERSION_NAME:-0.0.0}"
 
 cd "$ROOT"
 if [[ "$VERSION_NAME" == */* || "$VERSION_NAME" == *'\'* ]]; then

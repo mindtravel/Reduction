@@ -14,14 +14,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 CACHE="${REDUCTION_MODEL_CACHE:-$ROOT/.models}"
 RELEASES=https://github.com/k2-fsa/sherpa-onnx/releases/download
-# A frozen recipe follows the source layout that contains it.
-if [ -f "$ROOT/platform/android/build.gradle.kts" ]; then
-  ANDROID=platform/android
-  ASSETS=platform/android/resources/assets
-else
-  ANDROID=device/android
-  ASSETS=device/android/src/main/assets
-fi
+ANDROID=platform/android
+ASSETS=platform/android/resources/assets
 
 # The speech library behind the wake word, the end word and the voice detector. Only its arm64 part
 # is used; the app drops the other ABIs' libraries.

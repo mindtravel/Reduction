@@ -43,12 +43,10 @@ LANE_RULES = (
     ("dev/release/", frozenset({"desktop"})),
     ("dev/build/", frozenset({"desktop"})),
     ("tests/", frozenset({"desktop", "android"})),
-    ("dev/release/version.properties", ALL_LANES),
     ("build.gradle.kts", ALL_LANES),
     ("settings.gradle.kts", ALL_LANES),
     ("gradle.properties", ALL_LANES),
     (".gitattributes", ALL_LANES),
-    (".github/workflows/", ALL_LANES),
     ("gradlew", frozenset({"desktop", "android"})),
     ("gradlew.bat", frozenset({"desktop", "android"})),
 )

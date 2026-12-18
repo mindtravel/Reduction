@@ -26,9 +26,9 @@ class QuickBuildTest(unittest.TestCase):
         self.state = self.root / "state"
         self.git("init", "-b", "main")
         for name, data in {
-            "device/android/build.gradle.kts": "fixture",
+            "platform/android/build.gradle.kts": "fixture",
             "settings.gradle.kts": "fixture\n",
-            "version.properties": "versionName=1.2.3\nversionCode=73\n",
+            "dev/release/stages.json": "{}\n",
             "runtime/chat/src/A.kt": "before\n",
             "dev/checks/integration/frontend.mjs": "fixture\n",
             "LICENSE": "fixture\n",
@@ -59,11 +59,11 @@ class QuickBuildTest(unittest.TestCase):
     def fake_gradle(self, snapshot, version, code, env, log_path, tasks, timing=None):
         self.calls["gradle"] += 1
         self.calls["tasks"].append(list(tasks))
-        names = ("device/android/build.gradle.kts", "version.properties")
+        names = ("platform/android/build.gradle.kts", "dev/release/stages.json")
         manifest = "\n".join(builder.sha(snapshot / name) + "  " + name for name in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
-        for relative in ("device/android/build/outputs/apk/debug/app-debug.apk",
-                         "device/windows/build/install/reduction/lib/desktop.jar"):
+        for relative in ("platform/android/build/outputs/apk/debug/android-debug.apk",
+                         "platform/windows/build/install/reduction/lib/desktop.jar"):
             target = snapshot / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             with ZipFile(target, "w") as archive:
@@ -120,9 +120,6 @@ class QuickBuildTest(unittest.TestCase):
             return qb.build_quick(self.repo, self.state, desktop_only=desktop_only, channel=channel,
                                   defer_checks=defer_checks)
 
-    def test_preview_version_is_the_next_product_version(self):
-        self.assertEqual(qb.next_version("1.0.187"), "1.0.188")
-
     def test_quick_gradle_displays_the_preview_version(self):
         with patch("subprocess.run") as run:
             qb._quick_gradle(self.repo, "1.2.4", 73, {}, self.root / "gradle.log", [])
@@ -132,8 +129,7 @@ class QuickBuildTest(unittest.TestCase):
         self.state.mkdir(mode=0o700)
         sealed = self.state / "beta" / "1.4.2"
         sealed.mkdir(parents=True)
-        (sealed / "seal.json").write_text(json.dumps({"version": "1.4.2", "channel": "beta"}))
-        self.assertEqual(qb.sealed_version(self.state, "beta"), "1.4.2")
+        (sealed / "seal.json").write_text(json.dumps({"version": "1.4.2", "channel": "beta", "code": 90}))
         result = self.build(channel="beta")
         self.assertEqual(result["versionName"], "1.4.3")
         self.assertEqual(result["channel"], "beta")
@@ -363,7 +359,7 @@ class QuickBuildTest(unittest.TestCase):
         def passing(package, source, **kwargs):
             seen["package"] = Path(package)
             seen["source"] = Path(source)
-            seen["has_version"] = (Path(source) / "version.properties").is_file()
+            seen["has_version"] = (Path(source) / "dev/release/stages.json").is_file()
             return [], []
 
         with patch.object(channels, "STATE", self.state), \

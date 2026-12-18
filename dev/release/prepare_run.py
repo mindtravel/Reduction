@@ -25,7 +25,7 @@ def load(path):
 
 
 def run_dir(state, channel, version, candidate, run_id):
-    if (channel not in ("stable", "beta") or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version)
+    if (channel != "beta" or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version)
             or not re.fullmatch(r"[0-9a-f]{64}", candidate) or not re.fullmatch(r"[0-9a-f]{32}", run_id)):
         raise ValueError("Invalid prepare run identity")
     path = state / "prepare-runs" / channel / version / candidate / run_id
@@ -94,7 +94,7 @@ def seal_identity(state, channel, version, candidate):
         raise ValueError("Linked prepare seal")
     keys = ("candidate","source","manifest","android","windows","windowsMetadata","code")
     checked = {}
-    for name in ("android-receipt.json","windows-receipt.json","live-cases-receipt.json"):
+    for name in ("android-receipt.json","windows-receipt.json"):
         receipt = path.parent / name
         if receipt.is_file() and not receipt.is_symlink():
             checked[name] = digest(receipt)

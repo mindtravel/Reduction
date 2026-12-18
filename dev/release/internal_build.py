@@ -23,13 +23,13 @@ import dependency_preparation
 import installed_http_check
 from requirements import windows_environment
 from verify_frontend_report import verify as verify_frontend_report
-from source_layout import source_path, source_layout, recorded_layout, version_file
+from source_layout import STANDARD
 import source_archive
-from release_state import atomic_json, sync_directory, worker_identity
+from release_state import atomic_json, next_release, sync_directory, worker_identity
 
 MODELS = {
-    "sherpa-onnx-2.0.1.aar": "device/android/libs/sherpa-onnx-arm64.aar",
-    "silero_vad.onnx": "device/android/src/main/assets/vad/silero_vad.onnx",
+    "sherpa-onnx-2.0.1.aar": "platform/android/libs/sherpa-onnx-arm64.aar",
+    "silero_vad.onnx": "platform/android/resources/assets/vad/silero_vad.onnx",
     "kws-english.tar.bz2": None,
     "kws-chinese.tar.bz2": None,
 }
@@ -97,15 +97,14 @@ def materialize_inputs(snapshot, repo):
     require(snapshot != repo, "Materialize only into an isolated source snapshot")
     caches = [Path(p) for p in (os.environ.get("REDUCTION_MODEL_CACHE"), repo / ".models",
                                 Path.home() / ".cache/reduction-models") if p]
-    script = source_path(snapshot, "dev/build/models/fetch-models.sh", "tools/models/fetch-models.sh")
+    script = snapshot / "dev/build/models/fetch-models.sh"
     # The model script owns archive names, upstream pinning and extraction. Only its scratch cache is writable.
     found = []
     for folder in dict.fromkeys(caches):
         if folder.is_dir():
             found.append({p.name:p for p in folder.iterdir() if p.is_file() and
                           p.name.endswith((".aar", ".onnx", ".tar.bz2"))})
-    source_inputs = {n:source_path(repo, rel, rel.replace("device/android/", "app/")) for n,rel in MODELS.items()
-                     if rel and source_path(repo, rel, rel.replace("device/android/", "app/")).is_file()}
+    source_inputs = {n:repo / rel for n,rel in MODELS.items() if rel and (repo / rel).is_file()}
     # Try the configured cache first. Complete a partial cache from the other local sources.
     priorities = [*found, source_inputs]
     with tempfile.TemporaryDirectory(prefix="model-inputs-", dir=snapshot.parent) as directory:
@@ -129,24 +128,11 @@ def materialize_inputs(snapshot, repo):
                 break
         else:
             raise ValueError("No local speech dependency set passed fetch-models.sh --offline")
-    android = source_path(snapshot, "device/android", "app").relative_to(snapshot).as_posix()
-    model_files = source_archive.model_input_paths(android)
+    model_files = source_archive.model_input_paths()
     require(all((snapshot/name).is_file() and not (snapshot/name).is_symlink() and
                 (snapshot/name).resolve().is_relative_to(snapshot) for name in model_files),
             "Model materialization did not produce regular inputs")
     return {name: sha(snapshot/name) for name in model_files}
-
-
-def version_properties(snapshot):
-    props = {}
-    for row in version_file(snapshot).read_text(encoding="utf-8").splitlines():
-        if "=" in row:
-            k, v = row.split("=", 1)
-            props[k.strip()] = v.strip()
-    version = props.get("versionName", "")
-    require(re.fullmatch(r"\d+\.\d+\.\d+", version) and props.get("versionCode", "").isdigit(),
-            "Invalid version.properties")
-    return version, int(props["versionCode"])
 
 
 def build_environment(work, internal):
@@ -306,8 +292,8 @@ def gradle(snapshot, version, code, env, log, timing=None, verify_gate=True):
     args = ["--console=plain", "--continue", f"-PappVersionName={version}", f"-PappVersionCode={code}", "-PupdateManifestUrl="]
     if verify_gate:
         args.append(GATE_TASK)
-    args.extend([source_layout(snapshot).android_task + ":assembleDebug",
-                 source_layout(snapshot).windows_task + ":installDist"])
+    args.extend([STANDARD.android_task + ":assembleDebug",
+                 STANDARD.windows_task + ":installDist"])
     try:
         if timing is None:
             subprocess.run([*command, *args], cwd=snapshot, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
@@ -507,9 +493,7 @@ def verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs
         path = snapshot / name
         require(not path.is_symlink() and path.resolve().is_relative_to(snapshot) and sha(path) == digest,
                 f"Compiled source differs from the snapshot: {name}")
-    require({recorded_layout(entries).android + "/build.gradle.kts",
-             version_file(snapshot).relative_to(snapshot).as_posix()} <= entries.keys(),
-            "Incomplete compiled source manifest")
+    require(STANDARD.android + "/build.gradle.kts" in entries, "Incomplete compiled source manifest")
     sdk = env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT")
     require(sdk, "Android SDK is unavailable")
     dirs = sorted((p for p in (Path(sdk)/"build-tools").iterdir() if re.fullmatch(r"\d+(?:\.\d+)*", p.name)),
@@ -820,7 +804,7 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
                 snapshot.mkdir()
                 with (timing.phase("source.unpack", parent="internal") if timing else nullcontext()):
                     source_archive.unpack_source(archive, snapshot, source_hash)
-                version, base_code = version_properties(snapshot)
+                version, base_code = next_release(state)
                 entered_build = True
                 previous_code = max((receipt(p/"candidate.json")["versionCode"] for p in internal.iterdir()
                                      if HASH.fullmatch(p.name) and p.is_dir()), default=0)
@@ -860,8 +844,8 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
                     write_gate_receipt(gate_path, candidate, gate_identity, source_identity,
                                        source_hash, time.monotonic() - gate_started, log_path)
                 phase("gradle")
-            apk = source_layout(snapshot).apk(snapshot, "debug")
-            distribution = source_layout(snapshot).distribution(snapshot)
+            apk = STANDARD.apk(snapshot, "debug")
+            distribution = STANDARD.distribution(snapshot)
             desktop_distribution = build_once.retain_distribution(publish, distribution, candidate)
             jar = distribution/"lib/desktop.jar"
             if run("platformVerification"):

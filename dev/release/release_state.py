@@ -2,7 +2,26 @@
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
+
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
+
+
+def next_release(state):
+    """Version and lowest code after the newest Beta seal; seals are the only version record."""
+    newest = ((0, 0, 0), 0)
+    for path in (Path(state) / "beta").glob("*/seal.json"):
+        if not VERSION.fullmatch(path.parent.name) or path.is_symlink():
+            continue
+        try:
+            seal = json.loads(path.read_bytes())
+        except (OSError, ValueError):
+            continue
+        if isinstance(seal, dict) and type(seal.get("code")) is int:
+            newest = max(newest, (tuple(map(int, path.parent.name.split("."))), seal["code"]))
+    (major, minor, patch), code = newest
+    return f"{major}.{minor}.{patch + 1}", code + 1
 
 
 def sync_directory(path):

@@ -13,7 +13,7 @@ from zipfile import BadZipFile, ZipFile
 from android_transport import require, sha
 from bundle_windows_cards import normalize_windows_libraries, verified_build
 from requirements import load_requirements, windows_environment
-from source_layout import source_path, recorded_layout
+from source_layout import STANDARD
 from source_archive import selected as selected_source
 from verify_windows_receipts import verify
 
@@ -46,8 +46,7 @@ def source_identity(source, distribution, expected, commit):
             header, raw_name = row.split(b"\t", 1)
             mode, kind, oid = header.split()
             name = raw_name.decode()
-            verification_source = name.startswith(("dev/release/", "dev/checks/",
-                                                   "tools/release/", "tools/desktop-check/"))
+            verification_source = name.startswith(("dev/release/", "dev/checks/"))
             if name not in entries and (not verification_source or
                     name.startswith("dev/checks/") and not selected_source(name)):
                 continue
@@ -56,13 +55,10 @@ def source_identity(source, distribution, expected, commit):
             blob = hashlib.new("sha1" if len(oid) == 40 else "sha256", b"blob " + str(len(data)).encode() + b"\0" + data)
             require(blob.hexdigest().encode() == oid, f"Frozen Windows source differs from Git commit: {name}")
             names.add(name)
-        generated = tuple(f"{android}/src/main/assets/{kind}/"
-                          for android in ("device/android", "app") for kind in ("kws", "kws-en", "vad")) + tuple(
-                              f"platform/android/resources/assets/{kind}/" for kind in ("kws", "kws-en", "vad"))
-        generated_models = {f"{android}/libs/sherpa-onnx-arm64.aar" for android in ("platform/android", "device/android", "app")}
+        generated = tuple(f"platform/android/resources/assets/{kind}/" for kind in ("kws", "kws-en", "vad"))
         missing = {name for name in entries if name not in names and not name.startswith(generated)
-                   and name not in generated_models}
-        runner = source_path(source, "dev/release/run-windows-candidate.ps1", "tools/release/run-windows-candidate.ps1")
+                   and name != "platform/android/libs/sherpa-onnx-arm64.aar"}
+        runner = Path(source) / "dev/release/run-windows-candidate.ps1"
         require(not missing and runner.relative_to(source).as_posix() in names,
                 "Git commit does not contain the frozen Windows source and checker")
     return fingerprint, entries
@@ -78,7 +74,7 @@ def inspect_package(package, version, channel, fingerprint, entries, classpath):
                 "Windows ZIP identity differs from the requested source, channel or version")
         packaged = {name[4:]: value for name, value in manifest["files"].items() if name.startswith("lib/")}
         require(packaged == classpath, "Windows package classpath differs from the frozen distribution")
-        expected = entries.get(recorded_layout(entries).windows + "/install-package.ps1")
+        expected = entries.get(STANDARD.windows + "/install-package.ps1")
         require(hashlib.sha256(archive.read("install-package.ps1")).hexdigest() == expected,
                 "Windows ZIP's external installer differs from the frozen source")
     return dict(sourceVersion=fingerprint, manifestSha256=hashlib.sha256(raw).hexdigest(),
@@ -232,7 +228,7 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
     """Return a ZIP accepted by the package and interactive Windows contracts. Never publishes."""
     from android_publish import locked, save
 
-    require(channel in ("internal", "beta", "stable") and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
+    require(channel in ("internal", "beta") and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
             "Invalid Windows version or release channel")
     source = source.resolve(strict=True)
     if commit is None and (source / ".git").exists():

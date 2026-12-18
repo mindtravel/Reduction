@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 from source_archive import unpack_source
-from source_layout import source_layout
+from source_layout import STANDARD
 import re
 import shutil
 import subprocess
@@ -20,7 +20,7 @@ from release_state import atomic_json, sync_directory
 import release_failure
 
 import build_once
-from android_publish import LIVE_CASES_RECEIPT, LIVE_CASES_REPORT, locked, read, save
+from android_publish import locked, read, save
 from android_transport import (ANDROID_UPDATE_KEYS, assets, parse_android_update_manifest,
                                parse_manifest, require, sha, windows_release_name)
 from release_protocol import sha256_bytes
@@ -30,13 +30,6 @@ STATE = Path.home() / ".local/state/reduction/channels"
 DIGEST = re.compile(r"[a-f0-9]{64}")
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 MAX_VERSION_CODE = 2**31 - 1
-
-
-def reject_removed_channel(channel, version=None):
-    """Historical seals may name the retired trial channel; refuse them explicitly."""
-    if channel == "trial":
-        detail = f" ({version})" if version else ""
-        raise ValueError("The trial release channel has been removed; trial seals are not supported" + detail)
 
 
 def check_minimum_version_code(value):
@@ -256,41 +249,11 @@ def copy_baseline_apk(old, folder, destination):
     require(sha(destination) == old["sha256"], "Baseline APK SHA-256 mismatch")
 
 
-def iter_reservations(state):
-    """Yield valid sealed version codes for every channel in this state directory."""
-    for path in Path(state).glob("*/*/seal.json"):
-        owner, version = path.parent.parent.name, path.parent.name
-        if not VERSION.fullmatch(version):
-            continue  # Archived seals no longer reserve a release folder.
-        require(not path.parent.is_symlink() and path.is_file() and not path.is_symlink(),
-                f"Invalid release reservation: {version}")
-        seal = read(path)
-        reject_removed_channel(seal.get("channel") if isinstance(seal, dict) else None, version)
-        require(isinstance(seal, dict) and seal.get("version") == version and seal.get("channel") == owner
-                and type(seal.get("code")) is int and seal["code"] > 0,
-                f"Invalid release reservation: {version}")
-        yield path, seal
-
-
-def require_unused_version_code(state, channel, code):
-    """Reject a release whose versionCode already names another channel's seal."""
-    for _, seal in iter_reservations(state):
-        if seal["channel"] != channel and seal["code"] == code:
-            raise ValueError(f"Version code {code} is already sealed for {seal['channel']} "
-                             f"{seal['version']}; the same version code cannot appear in two channels")
-
-
 def next_version_code(channel, minimum):
-    """Allocate above this channel's seals while avoiding codes sealed in any channel."""
+    """Allocate above every seal of the channel."""
     require(type(minimum) is int and minimum > 0, "Invalid minimum Android version code")
-    code = minimum
-    used = set()
-    for _, seal in iter_reservations(STATE):
-        used.add(seal["code"])
-        if seal["channel"] == channel:
-            code = max(code, seal["code"] + 1)
-    while code in used:
-        code += 1
+    code = max([minimum, *(seal["code"] + 1 for _, _, seal in _seal_records(channel)
+                           if type(seal.get("code")) is int)])
     require(code <= MAX_VERSION_CODE, "Android version code space exhausted")
     return code
 
@@ -307,16 +270,11 @@ def stored_internal_candidate(state, candidate_id):
 
 
 def check_quick_install(channel, candidate_id):
-    """Refuse a quick install that the channel's fallback could not read (CH04)."""
+    """Refuse a quick candidate that was built for another install channel."""
     from quick_build import quick_root, verify_quick_stored
     folder = quick_root(STATE) / candidate_id
     entry = verify_quick_stored(folder, read(folder / "candidate.json"))
     require(entry.get("channel", "internal") == channel, "This quick candidate was built for another install channel")
-    if channel == "beta":
-        import formats
-        refused = formats.refused_for_beta(STATE, folder / "source.tar")
-        require(not refused, "Stable cannot read what this release writes; ship the reader to Stable first: "
-                + "; ".join(refused))
     return entry
 
 
@@ -520,12 +478,12 @@ def run_quick_gate(candidate_id, result_path=None):
     return status
 
 
-def prepare_candidate(channel, version, candidate_id, android_only=False,
+def prepare_candidate(channel, version, candidate_id,
                       minimum_version_code=None, progress=lambda phase, staging=None: None, timing=None):
     if minimum_version_code is not None:
         check_minimum_version_code(minimum_version_code)
     require(VERSION.fullmatch(version), "Expected version X.Y.Z")
-    require(not android_only or channel == "stable", "Android-only publication requires the stable phone channel")
+    require(channel == "beta", "Beta is the only release channel")
     folder = STATE / channel / version
     stage = ["candidate"]
     def mark(phase, staging=None):
@@ -536,13 +494,10 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
     mark("candidate")
     existing = read(folder / "seal.json")
     if existing:
-        require((existing.get("platforms") == ["android"]) == android_only,
-                "This version is sealed for a different set of platforms")
         require(candidate_id is None or existing["candidate"] == candidate_id,
                 "This version already names a different sealed candidate")
         require(type(existing.get("code")) is int and 1 <= existing["code"] <= MAX_VERSION_CODE,
                 "Invalid sealed version code")
-        require_unused_version_code(STATE, channel, existing["code"])
         if minimum_version_code is not None:
             require(existing["code"] >= minimum_version_code,
                     "Existing sealed version code is below requested minimum; use a new version")
@@ -550,11 +505,6 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
         raw = (folder / "manifest.json").read_bytes()
         require(fingerprint(raw) == existing["manifest"], "Sealed manifest changed")
         parse_android_update_manifest(raw)
-        if "liveCasesReceiptSha256" in existing:
-            proof = folder / LIVE_CASES_RECEIPT
-            require(proof.is_file() and not proof.is_symlink()
-                    and sha(proof) == existing["liveCasesReceiptSha256"],
-                    "Sealed live acceptance receipt is missing or changed")
         failures = folder.parent / "failures" / version
         if failures.is_dir() and not failures.is_symlink():
             shutil.rmtree(failures)
@@ -569,18 +519,9 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
     require(not candidate.get("quick"),
             "This is a quick candidate built without the release gate; "
             "run release.sh ship CHANNEL VERSION to seal it before preparing")
-    if channel == "beta":
-        # CH04: Stable is the fallback, so it must already read everything this release writes.
-        import formats
-        refused = formats.refused_for_beta(STATE, internal / "source.tar")
-        require(not refused, "Stable cannot read what this release writes; ship the reader to Stable first: "
-                + "; ".join(refused))
     mark("baseline")
     with phase("prepare.baseline"):
-        raw, old, baseline_folder, baseline_seal = local_baseline(channel, version)
-    if android_only:
-        require(old is not None and "windows" not in baseline_seal,
-                "This channel already shares a Windows release; preserve its published version")
+        raw, old, baseline_folder, _ = local_baseline(channel, version)
     if old is not None:
         require(tuple(map(int, version.split("."))) > tuple(map(int, old["versionName"].split("."))),
                 "This channel requires a higher version")
@@ -599,18 +540,18 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
         mark("unpack", temp)
         with phase("prepare.unpack"):
             unpack_source(internal / "source.tar", src, candidate["sourceTarSha256"])
-        required = ["dev/release/android_publish.py"] + ([] if android_only else ["dev/release/run-windows-candidate.ps1"])
+        required = ["dev/release/android_publish.py", "dev/release/run-windows-candidate.ps1"]
         require(all((src / name).is_file() and not (src / name).is_symlink() for name in required),
                 "New publications require the current frozen release layout; historical tools are read-only")
         from internal_build import materialize_inputs
         with phase("prepare.materialize"):
             materialize_inputs(src, ROOT)
-        reuse_distribution = None if android_only else build_once.reusable(internal, candidate, candidate_id)
+        reuse_distribution = build_once.reusable(internal, candidate, candidate_id)
         if reuse_distribution is not None:
             mark("distribution")
             with phase("prepare.distribution"):
                 build_once.restore(internal, reuse_distribution,
-                                   source_layout(src).distribution(src))
+                                   STANDARD.distribution(src))
         output = temp / "output"
         command = ["python3", "-B", str(src / "dev/release/android_publish.py"), "prepare",
                    "--channel", channel, "--version", version, "--code", str(code), "--output", str(output),
@@ -625,8 +566,7 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
             command.extend(["--baseline", str(base)])
         mark("android")
         with phase("prepare.android"):
-            subprocess.run(command, cwd=src, check=True,
-                           env={**os.environ, "REDUCTION_LIVE_CASES_RECEIPT": str(ROOT / LIVE_CASES_REPORT)})
+            subprocess.run(command, cwd=src, check=True)
         receipt = read(output / "android-receipt.json")
         require(receipt["baselineManifestSha256"] == base_hash and receipt["sourceVersion"] == candidate["sourceVersion"]
                 and receipt["channel"] == channel,
@@ -644,30 +584,19 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
         seal = dict(candidate=candidate_id, manifest=fingerprint(public_raw), channel=channel,
                     version=version, code=code, baseline=base_hash,
                     source=candidate["sourceVersion"], android=m["sha256"])
-        if source_layout(src).standard and receipt.get("channel") != "beta":
-            live_acceptance = receipt.get("liveAcceptance")
-            live_digest = receipt.get("liveCasesReceiptSha256")
-            proof = output / LIVE_CASES_RECEIPT
-            require(live_acceptance == "passed" and proof.is_file() and not proof.is_symlink()
-                    and sha(proof) == live_digest,
-                    "The Android receipt needs its passed live acceptance receipt")
-            seal.update(liveAcceptance=live_acceptance, liveCasesReceiptSha256=live_digest)
-        if android_only:
-            seal["platforms"] = ["android"]
-        else:
-            mark("windows")
-            from windows_candidate import build_windows
-            distribution = source_layout(src).distribution(src)
-            with phase("prepare.windows"):
-                package = build_windows(src, distribution, output, version, channel,
-                                        source_version=candidate["sourceVersion"],
-                                        keep=folder.parent / ".windows-packages")
-            require(package == output / f"Reduction-Windows-x64-v{version}.zip", "Unexpected Windows ZIP path")
-            windows = dict(zip=package.name, size=package.stat().st_size, sha256=sha(package))
-            metadata = output / windows_release_name(m)
-            save(metadata, dict(schema=1, versionName=version, versionCode=code, channel=channel,
-                                manifestSha256=seal["manifest"], sourceVersion=seal["source"], windows=windows))
-            seal.update(windows=windows["sha256"], windowsMetadata=sha(metadata))
+        mark("windows")
+        from windows_candidate import build_windows
+        distribution = STANDARD.distribution(src)
+        with phase("prepare.windows"):
+            package = build_windows(src, distribution, output, version, channel,
+                                    source_version=candidate["sourceVersion"],
+                                    keep=folder.parent / ".windows-packages")
+        require(package == output / f"Reduction-Windows-x64-v{version}.zip", "Unexpected Windows ZIP path")
+        windows = dict(zip=package.name, size=package.stat().st_size, sha256=sha(package))
+        metadata = output / windows_release_name(m)
+        save(metadata, dict(schema=1, versionName=version, versionCode=code, channel=channel,
+                            manifestSha256=seal["manifest"], sourceVersion=seal["source"], windows=windows))
+        seal.update(windows=windows["sha256"], windowsMetadata=sha(metadata))
         mark("seal")
         with phase("prepare.seal"):
             save(output / "seal.json", seal)
@@ -681,11 +610,7 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
                     with artifact.open("rb") as stream:
                         os.fsync(stream.fileno())
                 sync_directory(base)
-            # A channel lock alone cannot see a concurrent prepare for another
-            # channel; take the shared code lock before the seal becomes visible.
-            with locked(STATE / "version-code.lock"):
-                require_unused_version_code(STATE, channel, code)
-                output.rename(folder)
+            output.rename(folder)
             sync_directory(temp)
             sync_directory(folder.parent)
     failures = folder.parent / "failures" / version
@@ -709,7 +634,7 @@ def main(argv=None):
                        help="install target packaged into the Windows candidate")
     quick.add_argument("--defer-checks", action="store_true",
                        help="build installable artifacts only; run acceptance checks after install")
-    check = sub.add_parser("quick-check", help="refuse a quick candidate the channel's fallback cannot read")
+    check = sub.add_parser("quick-check", help="refuse a quick candidate built for another channel")
     check.add_argument("channel", choices=("beta", "internal"))
     check.add_argument("candidate")
     group = sub.add_parser("quick-checks", help="run post-install checks on a quick candidate")
@@ -722,48 +647,38 @@ def main(argv=None):
     gate.add_argument("--result", type=Path)
     sub.add_parser("status")
     command = sub.add_parser("prepare")
-    command.add_argument("channel", choices=("beta", "stable"))
+    command.add_argument("channel", choices=("beta",))
     command.add_argument("version")
     command.add_argument("--candidate", help="internal candidate SHA-256; defaults to the latest successful build")
     command.add_argument("--minimum-version-code", type=parse_minimum_version_code,
                          help="minimum Android versionCode, including local-only installs; never rewrites an existing seal")
-    command.add_argument("--android-only", action="store_true", help="update the existing Android-only stable feed")
     args = parser.parse_args(argv)
     os.umask(0o077)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(STATE.stat().st_uid == os.getuid() and not STATE.stat().st_mode & 0o077, "Release state must be user-private")
     if args.command in (None, "status"):
-        records = {ch: read(STATE / ch / "latest.json") for ch in ("internal", "beta", "stable")}
+        records = {ch: read(STATE / ch / "latest.json") for ch in ("internal", "beta")}
         from internal_build import pending_internal
         pending = pending_internal(STATE)
         if pending:
             records["internalPending"] = pending
         from prepare_run import latest
-        preparations = {ch: record for ch in ("beta","stable") if (record := latest(STATE,ch))}
-        if preparations:
-            records["prepareRuns"] = preparations
+        preparation = latest(STATE, "beta")
+        if preparation:
+            records["prepareRuns"] = {"beta": preparation}
         failure = read(STATE / "internal/last-failure.json")
         if failure:
             records["internalLastFailure"] = failure
-        primary = None
-        for channel in ("beta", "stable"):
-            channel_failure = _last_failure(channel)
-            command = _next_command(channel, channel_failure)
-            items = []
-            for pattern in ("latest.json", "failures/*/*/failure.json", "*/seal.json"):
-                items.extend(path for path in (STATE / channel).glob(pattern)
-                             if path.is_file() and not path.is_symlink())
-            activity = max((path.stat().st_mtime_ns for path in items), default=0)
-            record = records.get(channel)
-            if isinstance(record, dict):
-                record["lastFailure"] = channel_failure
-                record["next"] = command
-            elif channel_failure is not None or command is not None:
-                records[channel] = {"lastFailure": channel_failure, "next": command}
-            if command and (primary is None or activity > primary[0]):
-                primary = (activity, channel_failure, command)
-        records["lastFailure"] = primary[1] if primary else None
-        records["next"] = primary[2] if primary else None
+        channel_failure = _last_failure("beta")
+        command = _next_command("beta", channel_failure)
+        record = records.get("beta")
+        if isinstance(record, dict):
+            record["lastFailure"] = channel_failure
+            record["next"] = command
+        elif channel_failure is not None or command is not None:
+            records["beta"] = {"lastFailure": channel_failure, "next": command}
+        records["lastFailure"] = channel_failure if command else None
+        records["next"] = command
         attempt = read(STATE / "beta" / "try.json")
         if isinstance(attempt, dict):
             outcome = (attempt.get("gate") or {}).get("outcome", "not-run")
@@ -846,10 +761,10 @@ def main(argv=None):
             if timing is not None:
                 options["timing"] = timing
                 with timing.phase("prepare", parent=None):
-                    folder = prepare_candidate(args.channel, args.version, args.candidate, args.android_only,
+                    folder = prepare_candidate(args.channel, args.version, args.candidate,
                                                **options)
             else:
-                folder = prepare_candidate(args.channel, args.version, args.candidate, args.android_only,
+                folder = prepare_candidate(args.channel, args.version, args.candidate,
                                            **options)
             print(folder)
         status = "passed"

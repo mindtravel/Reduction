@@ -28,7 +28,7 @@ BUILD01、LIBRARY01 和 RELAY01 的进程部分原来在候选验收里各做一
 | BUILD01-01 | 夹具目录必须是新目录、不能是重解析点且为空 | DECISION | 瞬时 | `windows-package-contract.ps1:11` |
 | BUILD01-02 | 共享包不能同时用外部安装器覆盖 | DECISION | 瞬时 | `windows-package-contract.ps1:23` |
 | BUILD01-03 | 封存包的 `release-manifest.json` 与文件哈希一致 | DECISION | 随包大小做哈希，未计秒 | `windows-package-contract.ps1:26` |
-| BUILD01-04 | internal/beta 安装器使用独立 profile，不共用 stable 安装或资料库 | REAL | 真实安装器加后端启动，未写超时 | `windows-package-contract.ps1:30`、`:46` |
+| BUILD01-04 | internal/beta 安装器使用独立 profile，不共用其他安装或资料库 | REAL | 真实安装器加后端启动，未写超时 | `windows-package-contract.ps1:30`、`:46` |
 | BUILD01-05 | 首次安装后 HTTP 返回的发布身份与包一致 | REAL | `Invoke-RestMethod` 5 秒超时 | `windows-package-contract.ps1:53` |
 | BUILD01-06 | 当前 release 声明了 `Restore-CardRuntime` 能力 | DECISION | 瞬时 | `windows-package-contract.ps1:56` |
 | BUILD01-07 | 删掉封存 CARD 的 `node.exe` 后，启动器会重建它 | REAL | 启动器真实启动后端，未写超时 | `windows-package-contract.ps1:60` |

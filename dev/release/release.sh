@@ -113,14 +113,8 @@ ENV_PREPARE=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL)
 ENV_INSTALL=(REDUCTION_POWERSHELL REDUCTION_WINDOWS_TEMP)
 ENV_RELEASE=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL REDUCTION_WINDOWS_TEMP)
 seal_path() { printf '%s/%s/%s/seal.json' "$STATE" "$1" "$2"; }
-validate_channel() {
-    case "$1" in
-        beta|stable) ;;
-        *) die "channel must be beta or stable" ;;
-    esac
-}
 validate_target() {
-    validate_channel "$1"
+    [ "$1" = beta ] || die "channel must be beta"
     [[ "$2" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "version must be explicit X.Y.Z"
 }
 promotion_args() {
@@ -265,8 +259,7 @@ ship_run() {
 }
 
 doctor() {
-    local channel="${1:-beta}"
-    validate_channel "$channel"
+    [ "${1:-beta}" = beta ] || die "channel must be beta"
     command -v unzip >/dev/null || die "unzip is required"
     command -v python3 >/dev/null || die "python3 is required"
     [ -f "${REDUCTION_ANDROID_KEYSTORE_PROPERTIES:-$ROOT/dev/local/keystore.properties}" ] ||
@@ -454,7 +447,7 @@ install_desktop() {
             die "cannot use quick candidate $source for $channel"
     fi
     if [ "$source" = sealed ]; then
-    python3 - "$(seal_path "$channel" "$version")" "$zip" "$channel" "$version" "$STATE" <<'PY'
+    python3 - "$(seal_path "$channel" "$version")" "$zip" "$channel" "$version" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
 seal_path=Path(sys.argv[1])
@@ -462,21 +455,13 @@ if not seal_path.is_file(): raise SystemExit("missing seal: " + str(seal_path))
 seal=json.loads(seal_path.read_bytes())
 if seal["channel"]!=sys.argv[3] or seal["version"]!=sys.argv[4]:
     raise SystemExit("installation target differs from seal")
-for path in Path(sys.argv[5]).glob("*/*/seal.json"):
-    other=json.loads(path.read_bytes())
-    if (isinstance(other,dict) and other.get("channel")!=sys.argv[3]
-            and type(other.get("code")) is int and other["code"]==seal["code"]):
-        raise SystemExit(f"version code {seal['code']} is already sealed for channel "
-                         f"{other.get('channel')} version {other.get('version')}; "
-                         "the same version code cannot appear in two channels")
 digest=hashlib.sha256()
 with open(sys.argv[2], "rb") as package:
     for block in iter(lambda: package.read(1024*1024), b""): digest.update(block)
 if digest.hexdigest()!=seal["windows"]: raise SystemExit("Windows ZIP digest differs from seal")
 PY
     fi
-    install_name="Reduction"
-    [ "$channel" = stable ] || install_name="Reduction-$channel"
+    install_name="Reduction-$channel"
     # The seal pins the ZIP digest; read the release identity and manifest digest
     # from that verified ZIP without unpacking it. install_desktop then requires the
     # installed receipt to name the same manifest before treating it as sealed.
@@ -930,6 +915,9 @@ ship() {
         ship_write_receipt install "$STATE/$channel/$version/ship-install.json" "$seal"
         say "install: ok"
     fi
+    # Old candidates, quick builds and failures go once the release is installed; every sealed candidate stays.
+    python3 -B "$ROOT/dev/release/state_retention.py" --apply "$STATE" | tail -n 1 ||
+        say "prune: skipped; run release.sh prune --apply later"
     timing_table
 }
 

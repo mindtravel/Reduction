@@ -57,11 +57,11 @@ class AndroidChannelsTest(unittest.TestCase):
     def mock_build(self):
         def build(tasks, desired, extra_env=None):
             self.assertNotIn(":verifyRelease", tasks)
-            layout = publisher.source_layout(self.project)
-            variant = "beta" if layout.android_task + ":assembleBeta" in tasks else "release"
-            apk = layout.apk(self.project, variant)
+            layout = publisher.STANDARD
+            self.assertIn(layout.android_task + ":assembleBeta", tasks)
+            apk = layout.apk(self.project, "beta")
             apk.parent.mkdir(parents=True, exist_ok=True)
-            apk.write_bytes(f"signed {variant} {desired['versionCode']} fixture".encode())
+            apk.write_bytes(f"signed beta {desired['versionCode']} fixture".encode())
         setter = self.enter(patch.object(publisher, "gradle", side_effect=build))
         self.enter(patch.object(publisher, "apk_identity"))
         self.enter(patch.object(publisher, "embedded_source", return_value="a" * 64))
@@ -99,7 +99,7 @@ class AndroidChannelsTest(unittest.TestCase):
         output = self.base / "gate"
         publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
         tasks = build.call_args_list[0].args[0]
-        layout = publisher.source_layout(self.project)
+        layout = publisher.STANDARD
         self.assertNotIn(":verifyRelease", tasks)
         for task in (layout.windows_task + ":installDist", layout.android_task + ":assembleBeta",
                      layout.android_task + ":testBetaUnitTest", layout.android_task + ":lintBeta"):
@@ -123,37 +123,24 @@ class AndroidChannelsTest(unittest.TestCase):
 
     def test_reused_distribution_runs_only_the_android_stamp(self):
         build = self.mock_build()
-        layout = publisher.source_layout(self.project)
+        layout = publisher.STANDARD
         publisher.prepare("beta", "1.0.1", 11, self.base / "reuse-beta",
                           gate_receipt=self.gate, reuse_distribution=True)
         self.assertEqual(build.call_args_list[0].args[0], [layout.android_task + ":assembleBeta"])
-
-    def test_stable_baseline_can_be_absent_or_local(self):
-        self.mock_build()
-        first = self.base / "stable-first"
-        with patch.object(publisher, "compiled_patch_check"):
-            receipt = publisher.prepare("stable", "1.0.1", 11, first, gate_receipt=self.gate)
-        self.assertIsNone(receipt["baselineManifestSha256"])
-        self.assertNotIn("patch", publisher.read(first / "manifest.json"))
-        with patch.object(publisher, "compiled_patch_check"):
-            next_receipt = publisher.prepare("stable", "1.0.2", 12, self.base / "stable-next",
-                                             first, gate_receipt=self.gate)
-        self.assertEqual(next_receipt["baselineManifestSha256"], publisher.sha(first / "manifest.json"))
-        self.assertEqual(publisher.read(self.base / "stable-next" / "manifest.json")["patch"]["fromVersionCode"], 11)
 
     def test_baseline_apk_must_match_its_manifest(self):
         self.mock_build()
         old = self.base / "old"
         old.mkdir()
         apk = old / "Reduction-v1.0.1.apk"
-        apk.write_bytes(b"signed old stable fixture")
+        apk.write_bytes(b"signed old beta fixture")
         raw = dict(versionName="1.0.1", versionCode=11, apk=apk.name, sha256=publisher.sha(apk))
         publisher.save(old / "manifest.json", raw)
         with patch.object(publisher, "compiled_patch_check"):
-            publisher.prepare("stable", "1.0.2", 12, self.base / "stable-ok", old, gate_receipt=self.gate)
+            publisher.prepare("beta", "1.0.2", 12, self.base / "beta-ok", old, gate_receipt=self.gate)
         apk.write_bytes(b"modified")
         with self.assertRaisesRegex(ValueError, "Baseline APK SHA"):
-            publisher.prepare("stable", "1.0.3", 13, self.base / "broken", old, gate_receipt=self.gate)
+            publisher.prepare("beta", "1.0.3", 13, self.base / "broken", old, gate_receipt=self.gate)
         self.assertFalse((self.base / "broken").exists())
 
     def test_wrong_signature_leaves_no_candidate(self):
@@ -172,77 +159,6 @@ class AndroidChannelsTest(unittest.TestCase):
             publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
         self.assertFalse(output.exists())
         self.assertFalse((self.project / "dist").exists())
-
-    def standard_layout(self):
-        layout = self.project / "platform/windows/build.gradle.kts"
-        layout.parent.mkdir(parents=True)
-        layout.touch()
-        return self.project / publisher.LIVE_CASES_REPORT
-
-    def live_receipt(self, commit="e" * 40, **overrides):
-        run = dict(passed=True, blockingPassed=True, category=None, failure=None)
-        value = dict(schema=1, commit=commit, complete=True, liveAcceptance="passed",
-                     cases=[dict(id="01-orca-research", runs=[dict(run) for _ in range(3)])])
-        value.update(overrides)
-        return value
-
-    def test_prepare_refuses_to_seal_without_a_passing_live_round(self):
-        report = self.standard_layout()
-        output = self.base / "candidate"
-        build = self.mock_build()
-        with self.assertRaisesRegex(ValueError, "passing round.s. of the live cases"):
-            publisher.prepare("stable", "1.0.1", 11, output, gate_receipt=self.gate)
-        build.assert_not_called()
-        self.assertFalse(output.exists())
-        self.assertFalse(report.exists())
-
-    def test_beta_seals_without_live_cases(self):
-        self.standard_layout()
-        build = self.mock_build()
-        result = publisher.prepare("beta", "1.0.1", 11, self.base / "candidate", gate_receipt=self.gate)
-        self.assertNotIn("liveAcceptance", result)
-        build.assert_called_once()
-
-    def test_prepare_copies_a_passing_live_receipt_and_records_it(self):
-        report = self.standard_layout()
-        publisher.save(report, self.live_receipt())
-        output = self.base / "candidate"
-        build = self.mock_build()
-        result = publisher.prepare("stable", "1.0.1", 11, output, gate_receipt=self.gate)
-        receipt = output / publisher.LIVE_CASES_RECEIPT
-        self.assertEqual(receipt.read_bytes(), report.read_bytes())
-        self.assertEqual(result["liveAcceptance"], "passed")
-        self.assertEqual(result["liveCasesReceiptSha256"], publisher.sha(receipt))
-        build.assert_called_once()
-
-    def test_prepare_rejects_wrong_commit_short_runs_and_blocking_failures(self):
-        report = self.standard_layout()
-        output = self.base / "candidate"
-        build = self.mock_build()
-        bad = [
-            self.live_receipt(commit="d" * 40),
-            self.live_receipt(cases=[dict(id="01", runs=[])]),
-            self.live_receipt(cases=[dict(id="01", runs=[dict(passed=False, blockingPassed=False, category="behavior")] * 3)]),
-            self.live_receipt(complete=False),
-        ]
-        for value in bad:
-            publisher.save(report, value)
-            with self.assertRaisesRegex(ValueError, "passing round.s. of the live cases"):
-                publisher.prepare("stable", "1.0.1", 11, output, gate_receipt=self.gate)
-        build.assert_not_called()
-        self.assertFalse(output.exists())
-        # Stable needs three passing rounds of every case; beta needs none.
-        one_round = self.live_receipt(cases=[dict(id="01", runs=[dict(passed=True, blockingPassed=True, category=None)])])
-        self.assertFalse(publisher.live_cases_passed(one_round, "e" * 40, "stable"))
-        # Only the latest required rounds count: an older failure does not block a later pass.
-        recovered = self.live_receipt(cases=[dict(id="01", runs=[
-            dict(passed=False, blockingPassed=False, category="behavior"),
-            dict(passed=True, blockingPassed=True, category=None)])])
-        self.assertFalse(publisher.live_cases_passed(recovered, "e" * 40, "stable"))
-        # Wording findings pass beta and block the stable channel.
-        self.assertTrue(publisher.live_cases_passed(self.live_receipt(), "e" * 40, "stable"))
-        self.assertFalse(publisher.live_cases_passed(self.live_receipt(cases=[dict(id="01", runs=[
-            dict(passed=False, blockingPassed=True, category="interaction")] * 3)]), "e" * 40, "stable"))
 
     def test_gradle_never_passes_a_server_manifest_address(self):
         with patch.dict(os.environ, {"GRADLE": "gradle"}), patch.object(publisher.subprocess, "run") as run:

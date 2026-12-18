@@ -17,13 +17,11 @@ NEWEST_CANDIDATES = 3
 YOUNG_SECONDS = 24 * 60 * 60
 FAILURE_SECONDS = 14 * 24 * 60 * 60
 LOG_PATTERN = "internal-validation-*.log"
-CHANNELS = ("beta", "stable")
 LOCK_PATHS = (
     Path("internal/.build.lock"),
     Path("internal.lock"),
-    Path("version-code.lock"),
-    *(Path(channel + ".lock") for channel in CHANNELS),
-    *(Path(channel + ".prepare.lock") for channel in CHANNELS),
+    Path("beta.lock"),
+    Path("beta.prepare.lock"),
 )
 RETIRED_PREFIX = ".retired-prune-"
 
@@ -75,9 +73,9 @@ def _candidate_name(value):
 
 
 def sealed_candidates(root):
-    """Candidates named by any channel's seal, including archived superseded seals."""
+    """Candidates named by Beta's latest record and by any seal, including archived superseded seals."""
     found = set()
-    for seal_path in root.glob("*/*/seal.json"):
+    for seal_path in [root / "beta/latest.json", *root.glob("*/*/seal.json")]:
         seal = _read_json(seal_path, root)
         candidate = _candidate_name(seal.get("candidate")) if isinstance(seal, dict) else None
         if candidate:
@@ -307,7 +305,7 @@ def _cleanup_retired(root):
     parents = [root, root / "internal", root / "internal/build-runs", root / "internal/frontend-evidence",
                root / "internal/quick", root / "internal/quick/build-runs",
                root / "internal/quick/frontend-evidence",
-               *(root / channel / "failures" for channel in CHANNELS)]
+               root / "beta/failures"]
     for parent in parents:
         info = _check(parent, root)
         if info is None or not stat.S_ISDIR(info.st_mode):

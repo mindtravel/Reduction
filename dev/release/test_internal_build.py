@@ -20,7 +20,7 @@ import installed_http_check as httpcheck
 import internal_build as builder
 import run_release_gate
 import source_archive
-from source_archive import inventory, unpack_source, write_ci_inputs, write_source_archive
+from source_archive import inventory, unpack_source, write_source_archive
 
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGMUibrDwMDAxMDAwMDAAAAO2gFO12e/OwAAAABJRU5ErkJggg==")
@@ -422,11 +422,15 @@ class InternalBuildTest(unittest.TestCase):
         self.repo = self.root/"repo"
         self.repo.mkdir()
         self.state = self.root/"state"
+        # The newest Beta seal sets the next version: 1.2.3 with code 73.
+        (self.state/"beta/1.2.2").mkdir(mode=0o700, parents=True)
+        os.chmod(self.state, 0o700)
+        (self.state/"beta/1.2.2/seal.json").write_text('{"channel": "beta", "version": "1.2.2", "code": 72}')
         self.git("init", "-b", "main")
         for name, data in {
-            "device/android/build.gradle.kts": "fixture",
+            "platform/android/build.gradle.kts": "fixture",
             "settings.gradle.kts": "fixture\n",
-            "version.properties": "versionName=1.2.3\nversionCode=73\n",
+            "dev/release/stages.json": "{}\n",
             "shared/application/src/main/A.kt": "before\n",
             ".gitignore": "ignored.kt\nbuild/\n!/dev/checks/dev/build/\nnode_modules/\nlocal.env\nkeystore.properties\n/.local/\n"
                           "screenshots/\nevidence/\n/dev/verification/\n",
@@ -560,21 +564,21 @@ class InternalBuildTest(unittest.TestCase):
                 builder.build_internal(self.repo, self.state)
         self.assertEqual(called, ["frontend"])
         self.assertFalse((self.state / "internal" / candidate).exists())
-        self.assertFalse(any((self.state / "beta").glob("*/seal.json")))
+        self.assertEqual([p.parent.name for p in (self.state / "beta").glob("*/seal.json")], ["1.2.2"])
 
     def test_only_configured_local_branch_builds(self):
         self.git("checkout", "-b", "other")
         with self.assertRaisesRegex(ValueError, "trusted local"):
             builder.build_internal(self.repo, self.state)
-        self.assertFalse(self.state.exists())
+        self.assertFalse((self.state / "internal").exists())
         with patch.dict(os.environ, {"REDUCTION_INTERNAL_BRANCH":"other"}):
             self.assertEqual("other", builder.trusted_branch(self.repo))
 
     def fake_gradle(self, snapshot, version, code, env, log, **kwargs):
-        names = ("device/android/build.gradle.kts", "version.properties")
+        names = ("platform/android/build.gradle.kts", "dev/release/stages.json")
         manifest = "\n".join(builder.sha(snapshot/n)+"  "+n for n in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
-        for relative in ("device/android/build/outputs/apk/debug/app-debug.apk", "device/windows/build/install/reduction/lib/desktop.jar"):
+        for relative in ("platform/android/build/outputs/apk/debug/android-debug.apk", "platform/windows/build/install/reduction/lib/desktop.jar"):
             target = snapshot/relative
             target.parent.mkdir(parents=True, exist_ok=True)
             with ZipFile(target, "w") as z:
@@ -618,11 +622,11 @@ class InternalBuildTest(unittest.TestCase):
                 archive.writestr(info, data)
 
     def stable_gradle(self, snapshot, version, code, env, log, **kwargs):
-        names = ("device/android/build.gradle.kts", "version.properties")
+        names = ("platform/android/build.gradle.kts", "dev/release/stages.json")
         manifest = "\n".join(builder.sha(snapshot/n)+"  "+n for n in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
-        for relative in ("device/android/build/outputs/apk/debug/app-debug.apk",
-                         "device/windows/build/install/reduction/lib/desktop.jar"):
+        for relative in ("platform/android/build/outputs/apk/debug/android-debug.apk",
+                         "platform/windows/build/install/reduction/lib/desktop.jar"):
             target = snapshot/relative
             target.parent.mkdir(parents=True, exist_ok=True)
             self.stable_zip(target, {"reduction-source-manifest.txt": manifest,
@@ -694,7 +698,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             target.write_text("fixture content " + name + "\n")
         evidence = self.root / "batch" / "journey"
         evidence.mkdir(parents=True)
-        distribution = snapshot / "device/windows/build/install/reduction"
+        distribution = snapshot / "platform/windows/build/install/reduction"
         jar = distribution / "lib/desktop.jar"
         jar.parent.mkdir(parents=True)
         jar.write_bytes(b"frozen fixture jar")
@@ -773,7 +777,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         def compile_fixture(snapshot, version, code, env, log, **kwargs):
             self.fake_gradle(snapshot, version, code, env, log)
             if not ci_distribution.exists():
-                shutil.copytree(snapshot / "device/windows/build/install/reduction", ci_distribution)
+                shutil.copytree(snapshot / "platform/windows/build/install/reduction", ci_distribution)
 
         sdk = self.root/"sdk/build-tools/35.0.0"
         sdk.mkdir(parents=True)
@@ -789,7 +793,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             return {**original_env(work, internal), "ANDROID_HOME":str(sdk.parent.parent),
                     "EXPECTED_INTERNAL_CODE":str(counter[0])}
         def frontend_gate(snapshot, distribution, evidence, env):
-            self.assertEqual(distribution, snapshot / "device/windows/build/install/reduction")
+            self.assertEqual(distribution, snapshot / "platform/windows/build/install/reduction")
             self.assertTrue((distribution / "lib/desktop.jar").is_file())
             self.assertEqual(list(evidence.iterdir()), [])
             jar_sha = builder.sha(distribution / "lib/desktop.jar")
@@ -818,12 +822,6 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             self.assertEqual(1, gradle.call_count)
             self.assertEqual(builder.sha(sealed/"source.tar"), first["sourceTarSha256"])
             self.assertEqual(builder.sha(ci_distribution / "lib/desktop.jar"), first["desktopJarSha256"])
-            ci = self.root / "ci-inputs"
-            write_ci_inputs(self.repo, ci_distribution, ci)
-            ci_receipt = json.loads((ci / "inputs.json").read_text())
-            self.assertEqual(ci_receipt["sourceVersion"], first["sourceVersion"])
-            self.assertEqual(ci_receipt["source.tar"], first["sourceTarSha256"])
-            self.assertEqual((ci / "source.tar").read_bytes(), (sealed / "source.tar").read_bytes())
             self.assertEqual(builder.sha(sealed/"windows-receipt.json"), first["windowsReceiptSha256"])
             self.assertEqual(builder.sha(self.state / "internal" / first["frontendEvidence"] / "report.json"),
                              first["frontendReportSha256"])
@@ -1098,14 +1096,14 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
                     header.size = len(data)
                     t.addfile(header, io.BytesIO(data))
             recipe = re.sub(rf"^{key}_SHA=.*$", key+"_SHA="+builder.sha(archive), recipe, flags=re.M)
-        for key,path in (("LIBRARY","device/android/libs/sherpa-onnx-arm64.aar"),("VAD","device/android/src/main/assets/vad/silero_vad.onnx")):
+        for key,path in (("LIBRARY","platform/android/libs/sherpa-onnx-arm64.aar"),("VAD","platform/android/resources/assets/vad/silero_vad.onnx")):
             self.write(path,key)
             recipe = re.sub(rf"^{key}_SHA=.*$", key+"_SHA="+builder.sha(self.repo/path), recipe, flags=re.M)
         (scripts/"fetch-models.sh").write_text(recipe)
         with patch.dict(os.environ,{"REDUCTION_MODEL_CACHE":str(cache)}), patch.object(Path,"home",return_value=self.root):
             hashes = builder.materialize_inputs(snapshot,self.repo)
             self.assertEqual(12,len(hashes))
-            self.assertEqual(b"englishencoder.int8.onnx",(snapshot/"device/android/src/main/assets/kws-en/encoder.onnx").read_bytes())
+            self.assertEqual(b"englishencoder.int8.onnx",(snapshot/"platform/android/resources/assets/kws-en/encoder.onnx").read_bytes())
             self.assertFalse((cache/"unpacked").exists())
             (cache/"kws-chinese.tar.bz2").write_bytes(b"invalid")
             with self.assertRaisesRegex(ValueError,"passed fetch-models"):
@@ -1113,13 +1111,13 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
 
     def test_changed_compiled_manifest_is_rejected(self):
         self.fake_gradle(self.repo,"1.2.3",73,{"REDUCTION_DATA_DIR":"fixture"},None)
-        apk = self.repo/"device/android/build/outputs/apk/debug/app-debug.apk"
-        jar = self.repo/"device/windows/build/install/reduction/lib/desktop.jar"
+        apk = self.repo/"platform/android/build/outputs/apk/debug/android-debug.apk"
+        jar = self.repo/"platform/windows/build/install/reduction/lib/desktop.jar"
         with self.assertRaisesRegex(ValueError,"Build input missing or excluded"):
             builder.verify_android_desktop(self.repo,apk,jar,"1.2.3",73,{},{})
-        hashes = {name: builder.sha(self.repo / name) for name in ("device/android/build.gradle.kts", "version.properties")}
-        hashes["version.properties"] = "0" * 64
-        with self.assertRaisesRegex(ValueError, "Build input changed after compilation: version.properties"):
+        hashes = {name: builder.sha(self.repo / name) for name in ("platform/android/build.gradle.kts", "dev/release/stages.json")}
+        hashes["dev/release/stages.json"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "Build input changed after compilation: dev/release/stages.json"):
             builder.verify_android_desktop(self.repo,apk,jar,"1.2.3",73,{},hashes)
 
     def test_windows_failure_keeps_the_finished_phases_for_the_next_run(self):
@@ -1182,10 +1180,10 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         internal = self.state/"internal"
         failed = json.loads((internal/"last-failure.json").read_text())
         resume = internal/builder.resume_name(failed["candidate"])
-        self.assertTrue((resume/"source/version.properties").is_file())
-        (resume/"source/version.properties").write_text("versionName=9.9.9\nversionCode=999\n")
+        self.assertTrue((resume/"source/dev/release/stages.json").is_file())
+        (resume/"source/dev/release/stages.json").write_text("versionName=9.9.9\nversionCode=999\n")
         fail_windows[0] = False
-        with self.assertRaisesRegex(ValueError, "Frozen input was modified by a build step: version.properties"):
+        with self.assertRaisesRegex(ValueError, "Frozen input was modified by a build step: dev/release/stages.json"):
             self.build_resumable(self.state, fail_windows, calls)
         self.assertTrue(resume.is_dir())
         self.assertFalse((internal/failed["candidate"]).exists())
@@ -1326,7 +1324,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         reused = execute.call_args.args[0]
         self.assertNotIn(":verifyRelease", reused)
         self.assertIn("--continue", reused)
-        layout = builder.source_layout(self.repo)
+        layout = builder.STANDARD
         self.assertIn(layout.android_task + ":assembleDebug", reused)
         self.assertIn(layout.windows_task + ":installDist", reused)
         with patch.object(builder.subprocess, "run") as execute:

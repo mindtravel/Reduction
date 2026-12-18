@@ -39,7 +39,7 @@ flowchart TD
   S6D["desktop-only 快速候选<br/>没有 android 道"]
   S8["封存候选<br/>完整 :verifyRelease 通过"]
   R["拒绝：请运行 ship"]
-  P["Beta / Stable"]
+  P["Beta"]
 
   S0 ==>|IC02 冻结成功| S1
   S0 ==>|IC01 同一源码已有候选| S2

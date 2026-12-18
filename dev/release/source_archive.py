@@ -14,14 +14,12 @@ import subprocess
 import tarfile
 import tempfile
 import threading
-from zipfile import ZipFile
 
 from android_transport import require, sha
-from source_layout import version_file
 
 
-def model_input_paths(android):
-    assets = f"{android}/resources/assets" if android == "platform/android" else f"{android}/src/main/assets"
+def model_input_paths(android="platform/android"):
+    assets = f"{android}/resources/assets"
     names = [f"{android}/libs/sherpa-onnx-arm64.aar", f"{assets}/vad/silero_vad.onnx"]
     for group in ("kws", "kws-en"):
         names.extend(f"{assets}/{group}/{name}" for name in
@@ -30,7 +28,7 @@ def model_input_paths(android):
 
 
 # The model recipe produces these ignored compiler inputs under the current checkout layout.
-MODEL_INPUTS = set(model_input_paths("platform/android"))
+MODEL_INPUTS = set(model_input_paths())
 # What a build leaves behind inside a snapshot. Two tracked folders are themselves named `build`.
 GENERATED_DIRS = {"build", "node_modules", "__pycache__", ".gradle", ".git", ".kotlin"}
 TRACKED_BUILD_DIRS = ("dev/build/", "dev/checks/dev/build/")
@@ -130,7 +128,7 @@ def inventory(repo):
 
         rows = _map_reads(inspect, names)
     records = {name: record for name, record in rows if record is not None}
-    require(version_file(repo).relative_to(repo).as_posix() in records and "settings.gradle.kts" in records,
+    require("dev/release/stages.json" in records and "settings.gradle.kts" in records,
             "Incomplete Reduction sources")
     require(len({n.casefold() for n in records}) == len(records), "Case-colliding input names on Windows")
     return records
@@ -287,40 +285,10 @@ def unpack_source(archive, target, expected):
             files.extract(entry, target, filter="data")
 
 
-def write_ci_inputs(root, distribution, output):
-    records = inventory(root)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
-        stage = Path(directory)
-        with tarfile.open(stage / "desktop.tar", "w") as archive:
-            archive.add(distribution, arcname="distribution")
-        # Validate the JAR that will actually be handed to the Windows job.
-        with tarfile.open(stage / "desktop.tar") as archive:
-            with archive.extractfile("distribution/lib/desktop.jar") as member, ZipFile(member) as jar:
-                manifest = jar.read("reduction-source-manifest.txt")
-        verify_compiled_inputs(manifest, {name: digest for name, (digest, _) in records.items()})
-
-        write_source_archive(root, stage / "source.tar", records)
-        receipt = {"schema": 1, "sourceVersion": hashlib.sha256(manifest).hexdigest()}
-        for name in ("source.tar", "desktop.tar"):
-            receipt[name] = sha(stage / name)
-        (stage / "inputs.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-        output.mkdir(exist_ok=True)
-        for name in ("source.tar", "desktop.tar", "inputs.json"):
-            (stage / name).replace(output / name)
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--distribution", type=Path)
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--list-production", type=Path, metavar="ROOT",
+    parser.add_argument("--list-production", type=Path, metavar="ROOT", required=True,
                         help="print the production source names Gradle fingerprints under ROOT")
     args = parser.parse_args()
-    if args.list_production is not None:
-        for name in manifest_paths(args.list_production.resolve()):
-            print(name)
-    else:
-        if args.distribution is None or args.output is None:
-            parser.error("--distribution and --output are required")
-        write_ci_inputs(Path(__file__).resolve().parents[2], args.distribution.resolve(), args.output.resolve())
+    for name in manifest_paths(args.list_production.resolve()):
+        print(name)

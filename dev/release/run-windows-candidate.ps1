@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string]$Distribution,
     [Parameter(Mandatory)][string]$OutputDir,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-    [Parameter(Mandatory)][ValidateSet('internal','beta','stable')][string]$Channel,
+    [Parameter(Mandatory)][ValidateSet('internal','beta')][string]$Channel,
     [string]$JavaRuntime,
     [string]$JavaHome,
     [string]$CardPython,
@@ -73,10 +73,7 @@ try {
     if ($BuildOnly) {
         [IO.File]::WriteAllText((Join-Path $OutputDir 'windows-build.json'), (@{schema=1;archive=$name;javaHome=$JavaHome} | ConvertTo-Json))
     } else {
-        $checkerPath = if (Test-Path -LiteralPath (Join-Path $Source 'platform/windows/build.gradle.kts') -PathType Leaf) {
-            'dev/checks/platform/windows/windows-contracts.ps1'
-        } else { 'dev/checks/device/windows/windows-contracts.ps1' }
-        $checker = Join-Path $Source $checkerPath
+        $checker = Join-Path $Source 'dev/checks/platform/windows/windows-contracts.ps1'
         foreach ($suite in 'Package','Interactive') {
             $evidence = [IO.Directory]::CreateDirectory((Join-Path $work $suite)).FullName
             $env:TEMP = $evidence

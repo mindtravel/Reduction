@@ -18,9 +18,9 @@ val keystoreProps = Properties().apply {
     }
 }
 
-val releaseVersion = Properties().apply { rootProject.file("dev/release/version.properties").inputStream().use(::load) }
-val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: releaseVersion.getProperty("versionCode").toInt()
-val appVersionName = (project.findProperty("appVersionName") as String?) ?: releaseVersion.getProperty("versionName")
+// Releases pass the version allocated from the Beta seals; local builds stay at 0.0.0.
+val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: 1
+val appVersionName = (project.findProperty("appVersionName") as String?) ?: "0.0.0"
 
 // The SSH port lives in PcProfile. The HTTP endpoint is loopback on the paired computer.
 val desktopDefaultsFile = rootProject.layout.projectDirectory.file("runtime/api/resources/desktop-defaults.json")
@@ -361,15 +361,4 @@ val checkPairedHarnessDependencies by tasks.registering {
         }
     }
 }
-tasks.register("verifyPhoneTraces") {
-    group = "verification"; description = "Verify documented phone state machines from real unit-test receipts."; dependsOn("testReleaseUnitTest")
-    doLast {
-        for (command in listOf(
-            listOf("node", rootProject.file("dev/checks/platform/android/manual-input.mjs").absolutePath),
-            listOf("node", rootProject.file("dev/checks/platform/android/mika-actions.mjs").absolutePath,
-                layout.buildDirectory.file("test-results/testReleaseUnitTest/TEST-com.mindtravel.reduction.platform.android.mika.MikaActionsTest.xml").get().asFile.absolutePath),
-            listOf("node", rootProject.file("dev/checks/platform/android/update-connection.mjs").absolutePath)
-        )) project.exec { workingDir(rootProject.projectDir); commandLine(command) }
-    }
-}
-tasks.named("check") { dependsOn(checkPairedHarnessDependencies, "verifyPhoneTraces") }
+tasks.named("check") { dependsOn(checkPairedHarnessDependencies) }

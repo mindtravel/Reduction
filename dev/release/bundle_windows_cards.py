@@ -20,7 +20,7 @@ from zipfile import ZipFile
 
 import dependency_preparation as dependencies
 from release_protocol import sha256_bytes
-from source_layout import recorded_layout
+from source_layout import STANDARD as layout
 
 REPO = Path(__file__).resolve().parents[2]
 ENTRY_POINTS_BUNDLE = "entry-points.json"
@@ -501,21 +501,15 @@ def verified_build(jar, library=None, source_root=None):
         "plugin/prompt/workflow/": ("core.jar", "workflow/prompts/"),
         "plugin/skill/alphaxiv-research/": ("core.jar", "workflow/skills/alphaxiv-research/"),
     }
-    layout = recorded_layout(hashes)
     release_owners = {
         "dev/release/config/settings.json": "config.jar",
         "dev/release/config/model-plugins.json": "api.jar",
     }
     resources = {}
     for path, expected in hashes.items():
-        if path.startswith("config/"):
-            # Source archives sealed before relocation shipped these resources in desktop.jar.
-            if digest(jar.read(path.removeprefix("config/"))) != expected:
-                raise ValueError(f"Desktop JAR contains a configuration from another build: {path}")
         for prefix, (owner, resource_root) in resource_prefixes.items():
             if path.startswith(prefix):
-                if layout.standard and prefix == "dev/release/config/":
-                    # Older shared/application builds retain their recorded single owner.
+                if prefix == "dev/release/config/":
                     owner = release_owners.get(path)
                     if owner is None:
                         raise ValueError(f"Unowned release configuration input: {path}")
@@ -566,10 +560,7 @@ def verified_build(jar, library=None, source_root=None):
 
 def stage_build_inputs(bundle, jar, source):
     _, hashes = verified_build(jar, bundle / "lib")
-    layout = recorded_layout(hashes)
     card_source = layout.card_source
-    if layout.standard and "app/desktop-host/build.gradle.kts" not in hashes:
-        card_source = "platform/desktop-common/card"
     targets = {
         # Installed CARD workers retain their stable internal runtime layout.
         layout.export_routes: bundle / CARD_RUNTIME_BUNDLE / EXPORT_ROUTES_BUNDLE,
@@ -596,10 +587,6 @@ def stage_build_inputs(bundle, jar, source):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     source.mkdir(parents=True, exist_ok=True)
-    (source / "source-layout.json").write_text(json.dumps({
-        "schema": 1, "sourceLayout": layout.name, "windows": layout.windows,
-        "native": layout.windows + ("/native" if layout.standard else "")
-    }, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def bundle_cards(bundle, node, source, jar):
@@ -607,23 +594,17 @@ def bundle_cards(bundle, node, source, jar):
     card = bundle / CARD_RUNTIME_DESKTOP
     # Public export workers use the same packaged CARD privacy parser as standalone commands.
     _, hashes = verified_build(jar, bundle / "lib")
-    layout = recorded_layout(hashes)
-    asset_sources = web_asset_sources(hashes) if layout.standard else None
+    asset_sources = web_asset_sources(hashes)
     for entry in [*PRIVACY_ASSETS, *json.loads((card / "render/modules.json").read_text())]:
         name = entry.lstrip("/")
         if ".." in name.split("/") or "\\" in name or ":" in name:
             raise ValueError(f"Unexpected card asset {entry}")
-        if layout.standard:
-            declaration = asset_sources.get(name)
-            if not declaration or declaration.get("template"):
-                raise ValueError(f"Renderer asset requires one recorded source: {name}")
-            if declaration["source"] not in hashes:
-                raise ValueError(f"Renderer source is not recorded: {declaration['source']}")
-            content = classpath_asset(bundle / "lib", name, "ui.jar", hashes[declaration["source"]])
-        else:
-            content = jar.read(name)
-            if hashes.get(f"shared/web/assets/{name}") != digest(content):
-                raise ValueError(f"Desktop JAR contains a renderer asset from another build: {name}")
+        declaration = asset_sources.get(name)
+        if not declaration or declaration.get("template"):
+            raise ValueError(f"Renderer asset requires one recorded source: {name}")
+        if declaration["source"] not in hashes:
+            raise ValueError(f"Renderer source is not recorded: {declaration['source']}")
+        content = classpath_asset(bundle / "lib", name, "ui.jar", hashes[declaration["source"]])
         if name in PRIVACY_ASSETS:
             dest = runtime / "shared/web/assets" / name
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -707,8 +688,8 @@ def validate_windows_runtime(bundle):
             raise ValueError(f"Windows runtime still contains foreign SQLite natives in {jar.name}")
 
 
-def seal_bundle(bundle, channel="stable"):
-    if channel not in ("internal", "beta", "stable"):
+def seal_bundle(bundle, channel):
+    if channel not in ("internal", "beta"):
         raise ValueError("Invalid Windows installation channel")
     validate_windows_runtime(bundle)
     for name in SHELL_OUTPUTS:
@@ -719,7 +700,6 @@ def seal_bundle(bundle, channel="stable"):
         raise ValueError("Invalid compiled Windows shell")
     with ZipFile(bundle / "lib/desktop.jar") as jar:
         source_version, hashes = verified_build(jar, bundle / "lib")
-        layout = recorded_layout(hashes)
         if layout.native_source("workspace-command.cs") in hashes:
             supervisor = bundle / "shell/ReductionWorkspace.exe"
             if not supervisor.is_file() or supervisor.read_bytes()[:2] != b"MZ":
@@ -780,26 +760,13 @@ def seal_bundle(bundle, channel="stable"):
             longest = max(git_files, key=len)
             if len(longest) != len(pin["longestPath"]):
                 raise ValueError("Windows workspace Git runtime exceeds its recorded path budget")
-        helper = layout.recorded_recovery_source(hashes)
-        if helper == "app/desktop-host/src/host/LibraryRecovery.kt":
-            source_bytes(hashes, helper, REPO)
-            host = bundle / "lib/desktop-host.jar"
-            if not host.is_file():
+        source_bytes(hashes, layout.recovery_source, REPO)
+        host = bundle / "lib/desktop-host.jar"
+        if not host.is_file():
+            raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
+        with ZipFile(host) as host_jar:
+            if "com/mindtravel/reduction/app/desktophost/host/LibraryRecovery.class" not in host_jar.namelist():
                 raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
-            with ZipFile(host) as host_jar:
-                if "com/mindtravel/reduction/app/desktophost/host/LibraryRecovery.class" not in host_jar.namelist():
-                    raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
-        else:
-            entry = "com/mindtravel/reduction/desktop/WindowsLibraryRecovery.class"
-            if hashes.get(helper) != digest((REPO / helper).read_bytes()) or entry not in jar.namelist():
-                raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
-            common = bundle / "lib/desktop-common.jar"
-            if common.exists():
-                common_helper = "platform/desktop-common/src/LibraryRecovery.kt"
-                source_bytes(hashes, common_helper, REPO)
-                with ZipFile(common) as common_jar:
-                    if "com/mindtravel/reduction/desktop/LibraryRecovery.class" not in common_jar.namelist():
-                        raise ValueError("Desktop common JAR lacks the personal SQLite recovery implementation")
     files = {}
     for path in sorted(bundle.rglob("*")):
         if path.is_file() and path != bundle / "release-manifest.json":
@@ -808,8 +775,6 @@ def seal_bundle(bundle, channel="stable"):
     release_id = (bundle / "release-id.txt").read_text(encoding="ascii").strip()
     manifest = {"schema": 2, "channel": channel, "releaseId": release_id, "sourceVersion": source_version, "personalLibraryRecovery": 1,
                 "files": files}
-    if layout.standard:
-        manifest["sourceLayout"] = layout.name
     (bundle / "release-manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 

@@ -183,7 +183,7 @@ stateDiagram-v2
 
 集成测试使用隔离个人库、实际 Conversation、Assistant 工具、Engine、原生 Shell、设备回执和 SQLite，核对真实文件及原对话持久化。受控模型只决定工具调用；文件操作、存储和投递均使用生产实现。真实服务模型、物理语音、完整发布门禁和旧数据封存仍需另行验收，编译通过不能替代这些证据。
 
-真实 DeepSeek 的联网验收统一走[真实用例与发版标准](../../dev/release-cases.md)：官方 `deepseek-flash`，三遍结果写入唯一的 `live-cases/receipt.json`，`prepare` 据此决定正式封存；旧的并发观察回执已删除。
+真实 DeepSeek 的联网验收统一走[真实用例与发版标准](../../dev/release-cases.md)：官方 `deepseek-flash`，结果写入 `live-cases/receipt.json`，不在发版门禁里。
 
 
 连续改授权再解绑时，DBI03 与 DBI04 的刷新可以遇到已经被替换的绑定。刷新只回收匹配的所有者，同时等待匹配的在途关闭。显式停止仍校验请求的绑定。测试用不同代次分别执行过期停止和刷新停止，再读回仍在使用的新 Runtime。

@@ -12,7 +12,7 @@ The installed renderer uses the packaged Node and the user's Edge or configured 
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [Parameter(Mandatory)][string]$JavaRuntime,
-    [ValidateSet('internal','beta','stable')][string]$Channel = 'stable',
+    [ValidateSet('internal','beta')][string]$Channel = 'beta',
     [string]$Distribution,
     [string]$WebView2Package,
     [string]$CardPython = "python.exe",
@@ -22,10 +22,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $desktop = Join-Path $root 'platform/windows'
-if (!(Test-Path -LiteralPath (Join-Path $desktop 'build.gradle.kts') -PathType Leaf)) {
-    $desktop = Join-Path $root 'device/windows'
-    if (!(Test-Path -LiteralPath $desktop -PathType Container)) { $desktop = Join-Path $root 'desktop' }
-}
 if (!$Distribution) { $Distribution = Join-Path $desktop 'build/install/reduction' }
 if (!$OutputDir) { $OutputDir = Join-Path $root 'dist' }
 $lib = Join-Path $Distribution 'lib'
@@ -73,19 +69,8 @@ try {
     Copy-Item -LiteralPath $JavaRuntime -Destination (Join-Path $bundle 'java') -Recurse
     Limit-JavaRuntime -Runtime (Join-Path $bundle 'java')
     $inputs = Join-Path $stage '.build-inputs'
-    $layout = Get-Content -LiteralPath (Join-Path $inputs 'source-layout.json') -Raw | ConvertFrom-Json
-    $expectedWindows = switch ($layout.sourceLayout) {
-        'standard-v1' { 'platform/windows' }
-        'grouped-v1' { 'device/windows' }
-        'legacy-v1' { 'desktop' }
-        default { throw 'Unsupported frozen Windows source layout.' }
-    }
-    $expectedNative = if ($layout.sourceLayout -eq 'standard-v1') { "$expectedWindows/native" } else { $expectedWindows }
-    if ($layout.schema -ne 1 -or $layout.windows -cne $expectedWindows -or $layout.native -cne $expectedNative) {
-        throw 'Invalid staged Windows source layout.'
-    }
-    $windowsInputs = Join-Path $inputs $expectedWindows
-    $nativeInputs = Join-Path $inputs $expectedNative
+    $windowsInputs = Join-Path $inputs 'platform/windows'
+    $nativeInputs = Join-Path $inputs 'platform/windows/native'
     $sdk = Join-Path $inputs 'webview2.nupkg'
     $sdkVersion, $sdkHash = (Get-Content -LiteralPath (Join-Path $windowsInputs 'webview2-sdk.lock') -Raw).Trim() -split '\s+'
     . (Join-Path $PSScriptRoot 'webview2-sdk.ps1')
