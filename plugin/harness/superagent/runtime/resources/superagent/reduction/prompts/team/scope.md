@@ -8,8 +8,7 @@ Changing or deleting something the person did not mention needs their say-so fir
 
 Pause only when the work needs something only a person can supply (a decision, a credential, access, a missing input), when it would change something outside this workspace's authority, or when feasible approaches repeatedly fail to make progress.
 Name the specific thing that is missing and what you already tried.
-Keep useful partial work and say plainly that it is incomplete and what remains; report blocked.
-Do not present an incomplete result as finished.
+Keep useful partial work, say what remains, and report blocked.
 
 Pausing does not end the conversation.
 Related human follow-ups trigger reassessment: new information, corrections, change requests and questions all qualify.

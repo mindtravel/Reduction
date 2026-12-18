@@ -4,7 +4,7 @@ package com.mindtravel.reduction.plugin.harness.superagent.core
 /** questionSpecified preserves the upstream distinction between undefined and null. */
 data class WorkerReport(val state: String, val summary: String, val question: String? = null,
     val questionSpecified: Boolean = question != null, val askedBy: String? = null, val answers: String? = null)
-private const val RECOVERY_NOTE = "The host restarted during this ticket. Inspect the current worktree, git history and GitHub state before continuing. Do not repeat an already completed external operation. Finish the original assignment and report its status."
+private const val RECOVERY_NOTE = "The host restarted during this ticket. Inspect the current workspace before continuing. Do not repeat an already completed external operation. Finish the original assignment and report its status."
 
 internal class Assignments(options: EngineOptions, private val tickets: Tickets, private val replies: Replies) : EnginePart(options) {
     fun started(ticketId: String, assignmentId: String) {

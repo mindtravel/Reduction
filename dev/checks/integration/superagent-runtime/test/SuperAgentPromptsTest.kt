@@ -106,6 +106,12 @@ class SuperAgentPromptsTest {
         assertThrows(UserError::class.java) { prompts(db, 5000).validate(edited("runtime/shared", "x".repeat(5000))) }
         assertEquals(0L, prompts(db).current().revision)
     }
+    @Test fun defaultWorkerPromptStaysShortAndFreeOfGitHubTeamText() {
+        val worker = composePrompt(defaultPrompts(), SessionRole.worker)
+        println("default worker prompt chars=" + worker.length)
+        assertTrue("worker prompt grew to " + worker.length, worker.length < 12_000)
+        for (word in listOf("pull request", "GitHub", "orchestrator_ack", "pr_number")) assertFalse(word, worker.contains(word))
+    }
     @Test fun everyRoleKeepsItsFixedOrderAndPlacesEnvironmentAndPolicyLast(): Unit = store().use { db ->
         val config = PromptConfig("Say little.", "", "Attach screenshots.", linkedMapOf())
         for (role in SessionRole.entries) {
