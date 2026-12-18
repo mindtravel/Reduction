@@ -163,6 +163,7 @@ class Timing:
         abrupt = None
         try:
             deadline = None if timeout is None else started + timeout
+            polls = 0
             while True:
                 code = child.poll()
                 if code is not None:
@@ -175,6 +176,9 @@ class Timing:
                     timed_out = True
                     self._terminate(child, group)
                     break
+                polls += 1
+                if polls % 25 == 0:
+                    self._reap_adopted()
                 time.sleep(0.02)
             try:
                 child.wait(timeout=10)
@@ -339,7 +343,28 @@ class Timing:
         return {(row["pid"], row["startTicks"], row["bootId"]) for row in table.values()
                 if row["ppid"] == me and row["state"] != "Z"}
 
+    def _reap_adopted(self):
+        """As a subreaper this process inherits every orphan below it; reap the dead ones.
+
+        Unreaped zombies look alive to their old ancestors (a JVM's ProcessHandle.isAlive is true for a
+        zombie), so a process tree that has exited would otherwise keep looking alive. Children started
+        through subprocess() are left to their Popen.
+        """
+        if not self._subreaper:
+            return
+        table = self._proc_table()
+        if table is None:
+            return
+        me = os.getpid()
+        for row in table.values():
+            if row["ppid"] == me and row["state"] == "Z" and row["pid"] not in self.live:
+                try:
+                    os.waitpid(row["pid"], os.WNOHANG)
+                except ChildProcessError:
+                    pass
+
     def _reparented_orphans(self, settle=False):
+        self._reap_adopted()
         if os.name != "posix" or self._baseline_children is None:
             return None
         me = os.getpid()

@@ -37,6 +37,23 @@ class TimingTest(unittest.TestCase):
             self.assertRaises(TimingError, t.seal, required=["required"], status="passed")
             self.assertEqual(t.seal(required=["required"], status="failed")["status"], "failed")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "subreaper is Linux-only")
+    def test_dead_orphans_adopted_as_subreaper_are_reaped(self):
+        # A grandchild orphaned below the timing process and then dead must not stay a zombie:
+        # ancestors such as a JVM count an unreaped zombie as alive.
+        script = ("import os, subprocess, sys, time\n"
+                  "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(0.3)'], start_new_session=True)\n"
+                  "time.sleep(0.05)\n")
+        with tempfile.TemporaryDirectory(prefix="timing-test-") as d:
+            t = Timing(self.run_dir(d))
+            if not t._subreaper:
+                self.skipTest("prctl unavailable")
+            t.subprocess("orphaner", [sys.executable, "-c", script])
+            t.subprocess("wait", [sys.executable, "-c", "import time; time.sleep(1.5)"])
+            me = os.getpid()
+            zombies = [row for row in (t._proc_table() or {}).values() if row["ppid"] == me and row["state"] == "Z"]
+            self.assertEqual([], zombies)
+
     def test_running_child_nonzero_child_and_orphan_cannot_seal_passed(self):
         with tempfile.TemporaryDirectory(prefix="timing-test-") as d:
             t = Timing(self.run_dir(d)); done = threading.Event(); errors = []
