@@ -453,6 +453,25 @@ def run_quick_check_group(candidate_id, group, log_path=None, result_path=None):
     return result
 
 
+def prune_quick_gates(keep, failed_kept=2):
+    """Drop gate work folders of other candidates: passed ones keep only their log, and only the newest
+    failed snapshots stay for diagnosis. A gate folder whose candidate is gone is removed whole."""
+    from quick_build import quick_root
+    gates = quick_root(STATE) / ".gate"
+    if not gates.is_dir():
+        return
+    failed = []
+    for work in gates.iterdir():
+        if work.name == keep or work.is_symlink() or not work.is_dir():
+            continue
+        if not (quick_root(STATE) / work.name).is_dir():
+            shutil.rmtree(work, ignore_errors=True)
+        elif (work / "source").is_dir():
+            failed.append(work)
+    for work in sorted(failed, key=lambda w: w.stat().st_mtime, reverse=True)[failed_kept:]:
+        shutil.rmtree(work / "source", ignore_errors=True)
+
+
 def run_quick_gate(candidate_id, result_path=None):
     """Run :verifyRelease on a quick candidate's frozen source and record the conclusion."""
     from quick_build import quick_root, verify_quick_stored
@@ -488,6 +507,10 @@ def run_quick_gate(candidate_id, result_path=None):
                                                   error=str(error))
             failures.append({"task": described["task"] or ib.GATE_TASK,
                              "message": described["message"]})
+    if outcome == "passed":
+        # The frozen source and its build outputs are ~1.4 GB per candidate; only the log is kept.
+        shutil.rmtree(snapshot, ignore_errors=True)
+    prune_quick_gates(keep=candidate_id)
     gate = {"task": ib.GATE_TASK, "outcome": outcome, "log": str(log)}
     update_quick_record(folder, changes={"gate": gate},
                         checks={"verifyRelease": {"task": ib.GATE_TASK, "outcome": outcome, "log": str(log)}})
