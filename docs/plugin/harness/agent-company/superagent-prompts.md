@@ -2,7 +2,7 @@
 
 工作区使用固定上游的默认提示词开始工作。团队可以预览或保存自己的沟通、任务范围、交付要求、技能与内置段落覆盖。预览不写库；保存带上读取时的版本号，遇到别人已经保存的新版本就返回冲突。第一次保存同时留下版本 0，以后恢复旧文本也会形成新版本。
 
-本服务对照固定上游 `8c32a9dc5d72c033816c6a8110b37f40cf94fba4` 的 `app/prompts.ts`、`context.ts`、`skill-files.ts` 和 `versions.ts`。原始 prompts、skills 与 MIT LICENSE 放在新 engine 的 `resources/superagent/upstream/`，复制前对照固定提交的官方归档与逐文件 SHA256；用户正式提示词卡、旧 PromptPack 和根 README 不参与此流程。
+本服务对照固定上游 `8c32a9dc5d72c033816c6a8110b37f40cf94fba4` 的 `app/prompts.ts`、`context.ts`、`skill-files.ts` 和 `versions.ts`。原始 prompts、skills 与 MIT LICENSE 放在新 engine 的 `resources/superagent/upstream/`，最初来自上游，现在由 Reduction 维护，不再与上游逐文件核对；用户正式提示词卡、旧 PromptPack 和根 README 不参与此流程。
 
 ## 版本操作
 

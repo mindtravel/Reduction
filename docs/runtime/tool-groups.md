@@ -61,7 +61,7 @@ stateDiagram-v2
 ## 组的标识怎么起
 
 - **普通提供方：`<provider>.read` 或 `<provider>.mutate`。** 读风险进 `read`，写和不逆风险进 `mutate`。例如 `card.read`、`card.mutate`、`workspace.read`、`plugin.mutate`。
-- **同一提供方读写必须拆两组。** 主会话只带 `harness.main.read`、`card.read`、`workspace.read` 这三个只读组，因此拿不到 `card.mutate` 和 `workspace.mutate`。`search_cards`/`read_card` 在 `card.read`，`card`/`card_files`/`organize_cards` 在 `card.mutate`；`read`/`workspace_summary` 在 `workspace.read`，`shell` 在 `workspace.mutate`。
+- **同一提供方读写必须拆两组。** 主会话只带 `harness.main.read`、`card.read`、`workspace.read` 这三个只读组，因此拿不到 `card.mutate` 和 `workspace.mutate`。`search_cards`/`read_card` 在 `card.read`，`card`/`card_files` 在 `card.mutate`；`read`/`workspace_summary` 在 `workspace.read`，`shell` 在 `workspace.mutate`。
 - **harness 组随角色自带：`harness.<角色>.read|mutate`。** 主会话和执行者各按自己的角色声明得到组，不另抄一份编排工具名单。执行者的组还包含引擎旁路加入的 `skill`（读取当前会话已注册的技能）；主会话没有它，工作区 `denyTools` 含 `skill` 时执行者既看不到也调不了。
 - **MCP 一台服务器一组：`mcp.<服务器>.read|mutate`。** 服务器名进入 id，两个服务器不会因为都叫 `mcp` 而混成一组。
 - **成员由注册方给出。** `ToolGroup.of(tools)` 直接取 `ChatTool.metadata` 的提供方和风险，成员就是这些工具自己的名字；组里不允许再出现第二份手写成员表。`ToolGroupCatalog` 一个组 id 只保留一份成员，重复注册不同成员会被拒绝。

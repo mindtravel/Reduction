@@ -1,28 +1,13 @@
 package com.mindtravel.reduction.platform.windows
 
-import com.mindtravel.reduction.runtime.platform.AccountRuntime
-import com.mindtravel.reduction.runtime.platform.BrowserRuntime
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
-import com.mindtravel.reduction.runtime.platform.DesktopAudio
 import com.mindtravel.reduction.runtime.platform.DesktopExecution
-import com.mindtravel.reduction.runtime.platform.DesktopFiles
-import com.mindtravel.reduction.runtime.platform.DesktopPaths
-import com.mindtravel.reduction.runtime.platform.DesktopPlatform
-import com.mindtravel.reduction.runtime.platform.DesktopPresentation
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
 import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
-import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
-
+import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPlatform
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
-import com.mindtravel.reduction.runtime.process.ChildProcesses
-
-
-
-import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
-
-import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
@@ -30,16 +15,10 @@ import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles, DesktopAudio, DesktopExecution, AccountRuntime, BrowserRuntime, DesktopPresentation {
-    override val paths: DesktopPaths get() = this
-    override val files: DesktopFiles get() = this
-    override val audio: DesktopAudio get() = this
+class WindowsDesktopPlatform : StandardDesktopPlatform(), DesktopExecution {
     override val execution: DesktopExecution get() = this
-    override val account: AccountRuntime get() = this
     override val accountSupported = true
-    override val browser: BrowserRuntime get() = this
     override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
-    override val ui: DesktopPresentation get() = this
 
     override val nativeWorkspacePaths = true
     private val windowsDir by lazy {
@@ -56,31 +35,18 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
     }
     override val cardProgramDirectory: File
         get() = packagedCards?.resolve("desktop/card")
-            ?: root.resolve("app/desktop-host/card").takeIf { it.isDirectory }
-            ?: error("CARD worker is missing from app/desktop-host/card")
+            ?: sourceCardProgram()
 
     override fun python(script: String, useConfiguredReader: Boolean): Process {
-        val isCard = script.startsWith("desktop/card/")
-        val bundle = packagedCards.takeIf { isCard }
-        val program = bundle ?: root
-        val configured = System.getenv(PYTHON_EXECUTABLE_VARIABLE)?.takeIf(String::isNotBlank)
+        val bundle = packagedCards.takeIf { isCardScript(script) }
+        val configured = configuredPython
         val executable = if (bundle != null && !(useConfiguredReader && configured != null)) {
             File(bundle, "python/python.exe").path
         } else configured ?: "python.exe"
-        val scriptFile = if (isCard) cardProgramDirectory.resolve(script.removePrefix("desktop/card/")) else root.resolve(script)
-        return ChildProcesses.register(ProcessBuilder(executable, "-B", "-X", "utf8", scriptFile.path)
-            .directory(program).redirectErrorStream(true)
-            .apply {
-                if (bundle != null) {
-                    environment()["REDUCTION_NODE"] = File(bundle, "node/node.exe").path
-                    environment()["REDUCTION_CARD_PANDOC"] = File(bundle, "pandoc/pandoc.exe").path
-                }
-                environment()["PYTHONUTF8"] = "1"
-                environment()["REDUCTION_DATA_DIR"] = dataDir.path
-                environment()["REDUCTION_CONFIG_DIR"] = configDir.path
-                if (script == "desktop/card/files.py") environment()["REDUCTION_CARD_READERS_DIR"] =
-                    toolDirectory("REDUCTION_CARD_READERS_DIR", "card-readers").path
-            }.start())
+        val tools = if (bundle == null) emptyMap() else mapOf(
+            "REDUCTION_NODE" to File(bundle, "node/node.exe").path,
+            "REDUCTION_CARD_PANDOC" to File(bundle, "pandoc/pandoc.exe").path)
+        return startPython(executable, script, bundle ?: root, tools)
     }
 
     override fun localPath(path: String): File {
@@ -88,14 +54,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
         return File(path)
     }
 
-    override fun openFolder(folder: File) {
-        val directory = folder.canonicalFile
-        require(directory.isDirectory) { "所选文件夹不可用" }
-        ProcessBuilder(explorer.path, directory.path)
-            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start()
-    }
+    override fun openFolder(folder: File) = openFolderWith(explorer.path, folder)
 
     override fun prepareSockets() {
         if (System.getProperty("jdk.net.unixdomain.tmpdir") == null) {
@@ -133,7 +92,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
 
     override fun confirmPrivateJpg(path: String) = confirmWindowsPrivateJpg(path, powershell)
     override fun copyCardExport(file: File, usePublishedFile: Boolean): Boolean = copyWindowsExport(file, usePublishedFile, powershell)
-    override fun chooseFolder(initial: String, ownerWindow: Long?): String? = WindowsFolderPicker.choose(initial, ownerWindow, ::localPath, powershell)
+    override fun chooseFolder(initial: String, ownerWindow: Long?): String? = chooseFolderOnce(initial) { start -> chooseWindowsFolder(start, ownerWindow, powershell) }
 
     override val settingsKeyPrefix = "dpapi:"
     override fun protectSettings(value: String, decrypt: Boolean): String {

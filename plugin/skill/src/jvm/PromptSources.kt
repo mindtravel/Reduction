@@ -23,10 +23,9 @@ object PromptSources : PromptCardSources {
             "3cc29098dfbc8171f0912b20a2dcc86df3a537519f8bfb3b42da37f98e75624a",
             "e05ce6bdfde9ed900d21ea3c9c3405b3d5a5b6d54e12b90024581c721db6a925",
             "1fb59c6ff94cb74f13054581144dcf72d825f278cbd722696be7fbf829f07905",
-            "58c5f3ba7d2f0dbf28f7573bff4f68b34c6308916c0b22b72c4973ab16f70532"),
-        "workflow/consult" to setOf("601ee1a2f164e46a173bc7eb877c618e00377c419571da7b2a0a3611f3dd5bb2"),
-        "workflow/report" to setOf("55f8023f67c33f3f57d5f6c620ae57385145aa98b93db98e593412aec7205aef"),
-        "workflow/question-wording" to setOf("ce43e3ed0c421055e4daec585392a91cdfb055c19728268f4326a605c9c6d1e7")
+            "58c5f3ba7d2f0dbf28f7573bff4f68b34c6308916c0b22b72c4973ab16f70532",
+            "a3d2d6d2623fa990e050b81d8433a1b1118f7f64039f5f0222ae7f742b0ec412"),
+        "workflow/consult" to setOf("601ee1a2f164e46a173bc7eb877c618e00377c419571da7b2a0a3611f3dd5bb2")
     )
 
     override fun isRetiredDefault(resource: PromptResource, text: String): Boolean {
@@ -41,7 +40,6 @@ object PromptSources : PromptCardSources {
     fun configure(configDir: File) {
         val prompts = File(configDir,"workflow/prompts")
         reportUnconverted(prompts, listOf("secretary","super"), "assistant")
-        reportUnconverted(prompts, listOf("worker-skills"), "staff-skills")
         val loaded = PromptPack.definitions.filter { it.configPath != null }.associate { resource ->
             val path = requireNotNull(resource.configPath)
             val source = readWorkflowFile(File(configDir, path), "工作流提示词文件大小无效：$path") { resource.source }

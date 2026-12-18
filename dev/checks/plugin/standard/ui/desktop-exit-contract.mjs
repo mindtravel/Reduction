@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openPreview, previewTaskActivity } from '../../../support/browser/playwright-fixture.mjs';
-import { previewSettings } from '../../../support/browser/settings-fixture.mjs';
+import { openPreview } from '../../../support/browser/playwright-fixture.mjs';
+import { openDesktopSettings } from '../../../support/browser/desktop-settings-fixture.mjs';
 import { readDocumentedMachine } from '../../../support/model/documented-machine.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,23 +24,7 @@ const { machine } = await readDocumentedMachine(new URL('../../../../../docs/app
 
 const preview = await openPreview();
 try {
-  const page = await preview.newPage({ viewport: { width: 1100, height: 900 } });
-  page.setDefaultTimeout(7000);
-  await page.route('**/task-harness', route => route.fulfill({ json: { providers: [] } }));
-  await page.route('**/chief/directory', route => route.fulfill({ json: { protocol: 'superagent-workspace-v1', workspaces: [] } }));
-  await page.route('**/chief/voice-service-settings', route => route.fulfill({ json: {} }));
-  await page.route('**/chief/tool-plugins', route => route.fulfill({ json: { plugins: [] } }));
-  await page.route('**/capture/v2/microphones', route => route.fulfill({ json: { selected: 'system', devices: [{ id: 'system', name: '系统默认' }] } }));
-  await page.addInitScript(({ settings, activity }) => {
-    const mark = () => {
-      if (!document.documentElement) return false;
-      document.documentElement.classList.add('desktop-client');
-      return true;
-    };
-    if (!mark()) {
-      const observer = new MutationObserver(() => { if (mark()) observer.disconnect(); });
-      observer.observe(document, { childList: true });
-    }
+  const page = await openDesktopSettings(preview, { viewport: { width: 1100, height: 900 }, host: () => {
     const state = window.exitFixture = { calls: [], pending: ['正在处理对话', '输入框有草稿'], confirm: true };
     const original = window.fetch.bind(window);
     window.fetch = async (input, init) => {
@@ -58,21 +42,7 @@ try {
       }
       return original(input, init);
     };
-    class FakeEventSource { constructor() { this.closed = false; } close() { this.closed = true; } }
-    window.EventSource = FakeEventSource;
-    window.Android = {
-      loadSettings: () => JSON.stringify(settings), loadHistory: () => '[]', agentActivity: () => activity,
-      voiceState: () => '{"state":"IDLE"}', updateState: () => 'idle', updateVersion: () => '',
-      pcState: () => 'connected', pcConnected: () => true, requestMicPermission: () => {}, getAppInfo: () => '',
-      listCards: () => '[]', cardWriteScope: () => '0'.repeat(64), submitCardWrite: () => JSON.stringify({ status: 'saved' }),
-      memoView: () => '{"today":[],"future":[],"undated":[],"reminders":null}', setMemoDone: () => true
-    };
-  }, { settings: previewSettings(), activity: previewTaskActivity() });
-  await page.goto(preview.origin + '/?capture=1', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => { const node = document.getElementById('splash'); return !node || !node.getClientRects().length; });
-  await page.click('#settingsBtn');
-  await page.waitForSelector('#settingsSheet', { visible: true });
-  await page.click('#settings-page-tab-0');
+  } });
 
   const entry = await page.evaluate(() => {
     const button = document.getElementById('exitReduction');

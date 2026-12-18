@@ -26,6 +26,7 @@ dependencies {
     testImplementation(testFixtures(project(":app:desktop-common")))
     testRuntimeOnly(project(":plugin:model:deepseek"))
     testImplementation(project(":plugin:model:codex"))
+    testImplementation(testFixtures(project(":plugin:model:codex")))
     implementation(project(":runtime:api"))
     implementation(project(":runtime:chat"))
     implementation(project(":runtime:config"))

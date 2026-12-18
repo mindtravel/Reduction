@@ -6,6 +6,7 @@ import path from 'node:path';
 import {openPreview, previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 import {installPreviewCardWrites} from '../../../support/browser/card-write-fixture.mjs';
+import {capturePage, installDesktopShell} from '../../../support/browser/desktop-host-fixture.mjs';
 import {repositoryRoot} from '../../../support/repository.cjs';
 
 const root = repositoryRoot(import.meta.url);
@@ -14,7 +15,6 @@ if (output) await fs.mkdir(output, {recursive: true});
 const report = {schema: 1, status: 'running', negativeControl: null,
   specification: 'docs/plugin/tool/mcp.md', scenarios: [], screenshots: []};
 
-const cards = {'reduction/plan': {purpose: '', text: '<p>计划</p>'}};
 const confirmationItem = (id, overrides = {}) => ({
   kind: 'confirmation', id, ticket_id: 't1', title: '整理会议记录',
   tool: 'write_note', description: '写入内容', scope_parameter: 'pid', scope_value: '4242',
@@ -26,7 +26,7 @@ const envelope = waiting => ({protocol: 'superagent-workspace-v1', workspaces: [
     taskCounts: {succeeded: 0, inProgress: 1, waiting: waiting.length, interrupted: 0}, waiting},
 ]});
 
-function installHost({settings, cards, activity, waiting, desktop, skin}) {
+function installHost({waiting}) {
   const state = {waiting, calls: [], answers: [], approvals: [], handledAnswer: false, handledApprove: false,
     toolEvents: []};
   const copy = value => structuredClone(value);
@@ -98,50 +98,14 @@ function installHost({settings, cards, activity, waiting, desktop, skin}) {
     send(value) { this.onmessage?.({data: JSON.stringify(value)}); }
   }
   window.EventSource = FakeEventSource;
-  const android = {
-    loadSettings: () => JSON.stringify(settings),
-    loadAppearance: () => JSON.stringify({language: {value: 'zh'}, skin: {value: skin}}),
-    setAppearance: () => true,
-    loadHistory: () => '[]',
+  const android = Object.assign(window.Android, {
     submitText: () => true,
-    installedModelProviders: () => '[]',
-    hasMicPermission: () => false,
-    pcState: () => 'connected',
-    pcConnectionStatus: () => JSON.stringify({state: 'connected', transport: 'ssh', sshConnected: true,
-      checkedAt: Date.now(), validForMs: 60000}),
-    voiceState: () => '{"state":"IDLE"}',
-    updateState: () => 'idle',
-    updateVersion: () => '',
-    agentActivity: () => activity,
-    agentActivityHistory: () => activity,
-    publicCardPrivacy: () => 'redact-private',
-    mikaPhoneSettings: () => '{"enabled":false,"configured":false,"baseUrl":""}',
-    copyText: () => {},
-    canShareCard: () => true,
-    memoView: () => '{}',
-    setMemoDone: () => false,
     taskRead: (id, operation, raw) => {
       const value = respond(operation, JSON.parse(raw || '{}'));
       window.Native.onTaskRead(id, JSON.stringify({value}));
     },
-  };
-  window.Android = android;
+  });
   window.__fixtureAndroid = android;
-  try {
-    localStorage.setItem('reduction.skin', skin);
-    localStorage.setItem('reduction.lang', 'zh');
-  } catch (_) {}
-  if (desktop) {
-    const mark = () => {
-      if (!document.documentElement) return false;
-      document.documentElement.classList.add('desktop-client');
-      return true;
-    };
-    if (!mark()) {
-      const observer = new MutationObserver(() => { if (mark()) observer.disconnect(); });
-      observer.observe(document, {childList: true});
-    }
-  }
   window.confirmationFixture = {
     configure(values) { Object.assign(state, values); },
     snapshot() { return copy(state); },
@@ -155,8 +119,8 @@ async function openPage({waiting, desktop = true, skin = 'white_minimal', width 
   page.setDefaultTimeout(7000);
   await page.setViewport({width, height, deviceScaleFactor: 1, isMobile: !desktop, hasTouch: !desktop});
   await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
-  await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), cards,
-    activity: previewTaskActivity(), waiting, desktop, skin});
+  await page.evaluateOnNewDocument(installDesktopShell, {settings: previewSettings(), activity: previewTaskActivity(), skin, desktop});
+  await page.evaluateOnNewDocument(installHost, {waiting});
   await page.evaluateOnNewDocument(installPreviewCardWrites);
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'domcontentloaded'});
   await page.waitForSelector('#splash', {hidden: true});
@@ -215,12 +179,7 @@ async function showDialog(page, confirmation) {
   }), confirmation);
   await page.waitForSelector('dialog.approval-dialog[open]');
 }
-async function capture(page, name) {
-  if (!output) return;
-  const file = name + '.png';
-  await page.screenshot({path: path.join(output, file), fullPage: true});
-  report.screenshots.push(file);
-}
+const capture = (page, name) => capturePage(output, report, page, name);
 
 try {
   preview = await openPreview();

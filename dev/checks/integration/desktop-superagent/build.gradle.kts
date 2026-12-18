@@ -31,6 +31,7 @@ dependencies {
     testImplementation(project(":logging:audit"))
     testImplementation(project(":logging:diagnostics"))
     testImplementation(project(":runtime:api"))
+    testImplementation(testFixtures(project(":runtime:api")))
     testImplementation(project(":runtime:chat"))
     testImplementation(testFixtures(project(":runtime:model")))
     testImplementation(project(":runtime:lifecycle"))

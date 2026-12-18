@@ -53,7 +53,7 @@ CARD 用统一正文和附件引用组织文字、表格、PDF、图片与音视
 | 改变工作区、派工、交付 | [SuperAgent 工作区](plugin/harness/superagent.md) · [交付与交接](plugin/harness/superagent-delivery.md) |
 | 改变模型、工具、技能或皮肤 | [模型](plugin/model.md) · [工具](plugin/tool.md) · [技能](plugin/skill.md) · [皮肤](plugin/skin.md) |
 | 改变桌面、手机或数据层 | [桌面宿主](app/desktop.md) · [Android](platform/android.md) · [Windows](platform/windows.md) · [存储](data/storage.md) |
-| 查历史设计与验收记录 | 归档目录仅供追溯，入口不链接 |
+| 查历史设计与验收记录 | 不在仓库里，从 git 历史查 |
 
 ## 行为规范（状态机）
 
@@ -64,6 +64,6 @@ CARD 用统一正文和附件引用组织文字、表格、PDF、图片与音视
 - Agent 工作区：[Assistant](plugin/harness/agent-company/superagent-assistant.md) · [Assistant 工具](plugin/harness/agent-company/superagent-assistant-tools.md) · [交付回填](plugin/harness/agent-company/superagent-conversation-delivery.md) · [桌面宿主](plugin/harness/agent-company/superagent-desktop-host.md) · [运行时](plugin/harness/agent-company/superagent-runtime.md) · [会话](plugin/harness/agent-company/superagent-sessions.md) · [工具](plugin/harness/agent-company/superagent-tools.md) · [提示词版本](plugin/harness/agent-company/superagent-prompts.md) · [管理操作](plugin/harness/agent-company/superagent-management.md) · [管理 API](plugin/harness/agent-company/superagent-management-api.md)
 - 模型与设置：[模型边界](plugin/model/model-harness-boundary.md) · [模型选择](plugin/model/model-selection.md) · [模型解析](plugin/standard/settings/model-resolution.md) · [设置草稿](plugin/standard/settings/shared-model-settings.md) · [服务编辑](plugin/standard/settings/plugin-pages.md) · [实时语音](plugin/standard/voice/gpt-realtime.md)
 - 平台与设备：[Windows 麦克风](platform/windows/microphone.md) · [手写板批注](platform/windows/pen-annotation.md) · [桌宠回复](platform/windows/pet-reply.md) · [权限保存](platform/windows/superagent-permission-save.md) · [工作区入口](platform/windows/superagent-workspaces.md) · [Android 工作区](platform/android/assistant-workspaces.md) · [电脑连接](platform/android/computer-connection.md) · [手机控制重试](platform/android/phone-control-retry.md) · [手机连接](platform/android/phone-link.md) · [SSH 传输](platform/android/ssh-transport.md) · [应用更新](platform/android/update.md)
-- 数据、诊断与发布：[卡片管理](data/storage/card-management.md) · [SQLite 接口](data/storage/sqlite-interface.md) · [模型设置同步](data/sync/model-settings.md) · [诊断完整性](logging/diagnostics/README.md) · [工单流程](overview/agent-workflow.md) · [任务结果交付](overview/task-result-delivery.md) · [发布路由（存档）](archive/dev/release-boundary.md) · [发布下载（存档）](archive/dev/release-downloads.md) · [发布迁移（存档）](archive/dev/release-migration.md) · [任务分支](dev/task-branches.md)
+- 数据、诊断与发布：[卡片管理](data/storage/card-management.md) · [SQLite 接口](data/storage/sqlite-interface.md) · [模型设置同步](data/sync/model-settings.md) · [诊断完整性](logging/diagnostics/README.md) · [工单流程](overview/agent-workflow.md) · [任务结果交付](overview/task-result-delivery.md) · [任务分支](dev/task-branches.md)
 
 中文是准稿；英文入口只保留已同步内容，未翻译篇目由文档检查标出。

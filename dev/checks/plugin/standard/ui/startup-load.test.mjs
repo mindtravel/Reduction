@@ -11,7 +11,6 @@ const deferred = Object.freeze([
   /^\/vendor\/pdfjs\//,
   /^\/vendor\/pdf-lib\//,
   /^\/vendor\/qrcode-generator\//,
-  /^\/vendor\/mediapipe-hands\//,
   /gaze/i,
   /webgazer/i,
 ]);

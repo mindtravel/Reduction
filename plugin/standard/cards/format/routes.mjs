@@ -100,13 +100,6 @@ export function buildRoutes(input, output) {
   return {rules, kinds:[...kinds], kindNames, formats, profiles, legacyMedia:input.legacyMarkdownMedia ?? {}};
 }
 
-export function deliveryPath(model, kind, host, format) {
-  assert.ok(model.kinds.includes(kind), 'Unknown component ' + kind);
-  const route = model.formats.get(format);
-  if (!route?.hosts.includes(host)) throw Error('Unsupported export: ' + host + '/' + format);
-  return ['original','in_' + kind,...route.steps];
-}
-
 const code = text => '\x60' + text + '\x60';
 const fence = '\x60\x60\x60';
 export function graph(model) {

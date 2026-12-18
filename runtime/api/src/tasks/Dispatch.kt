@@ -30,9 +30,6 @@ sealed interface WriteSelection {
         fun parse(text: String): WriteSelection =
             if ('*' in text || '?' in text) Glob(text) else Exact(text)
     }
-    fun protectedMetadata(): Boolean = text.replace('\\', '/').split('/').any {
-        it.equals(".git", ignoreCase = true) || it.matches(Regex("(?i)\\.?git~[0-9]+"))
-    }
 }
 
 /** Shared validation of the handoff. The adapter supplies exact, probed destinations before launch. */

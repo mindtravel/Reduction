@@ -25,7 +25,7 @@
 | [电脑更新来源](../../../../docs/platform/android/update.md#更新来源状态机) | UT01–UT04、UT06。真实放置文件与真实本机路由的回执；UT05、UT07 由手机侧用例覆盖 | `./gradlew :app:desktop-host:test --tests '*DesktopUpdateRoutesTest*'`（测试进程内核对） |
 | [Android 浮窗保存](../../../../docs/data/storage/card-management.md#android-浮窗保存状态) | FO 系列。原生控制器和真实个人库产出草稿、请求、回执及重开后的状态，适配器核对顺序与覆盖 | `node dev/checks/platform/android/overlay-card-save.mjs --trace <原生控制器测试回执>` |
 
-浏览器用例使用 `dev/checks/plugin/standard/ui` 的锁定依赖和本机 Chromium。Assistant 用例使用项目 Gradle/JDK 与 Node，工单用例使用本次 `:platform:windows:installDist` 生成的分发包。Android 更新用例在 Linux 或 WSL 上使用 API 35 Google APIs x86_64 镜像、KVM 和两个同签名的测试 APK。其他阶段的设计与待验项继续由 [harness 清单](../../../../docs/plugin/harness/harness-loop-cases.md) 跟踪。
+浏览器用例使用 `dev/checks/plugin/standard/ui` 的锁定依赖和本机 Chromium。Assistant 用例使用项目 Gradle/JDK 与 Node，工单用例使用本次 `:platform:windows:installDist` 生成的分发包。Android 更新用例在 Linux 或 WSL 上使用 API 35 Google APIs x86_64 镜像、KVM 和两个同签名的测试 APK。其他阶段的设计与待验项继续由 harness 清单 跟踪。
 
 新增有状态行为时，先在对应项目文档写一个实际例子，再画状态图，给成功、失败和允许恢复的动作分配稳定编号。每条边写清可观察的判据。例如判定“已发送”要读取已追加的记录，判定“模型收到了”要检查接收端请求中的内容和调用 ID。
 

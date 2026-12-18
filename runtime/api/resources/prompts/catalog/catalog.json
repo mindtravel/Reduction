@@ -3,9 +3,9 @@
   "entries": [
     {
       "id": "harness/superagent-beta/master",
-      "version": 10,
+      "version": 11,
       "file": "harness/superagent-beta/master.txt",
-      "sha256": "c80a7782401e93893054ae801129cb2a947ba5996488dad8b0c0140fa1613ab4",
+      "sha256": "aff6158b30e9eaa869d7e7b0d687a92f2c6cff9824c86b17e816bb618aa596e7",
       "status": "referenced"
     },
     {
@@ -300,27 +300,6 @@
       "version": 1,
       "file": "tool/list_agents/description.txt",
       "sha256": "17d52d95d875a49daaf9b041f913bc9960b85965f309e6751fa25f221897e62e",
-      "status": "referenced"
-    },
-    {
-      "id": "tool/organize_cards/description",
-      "version": 1,
-      "file": "tool/organize_cards/description.txt",
-      "sha256": "1189ba001857829355c80b13a34324ec4765760f260064ef6d0cb947c035bf92",
-      "status": "referenced"
-    },
-    {
-      "id": "tool/organize_cards/param/cards",
-      "version": 1,
-      "file": "tool/organize_cards/param/cards.txt",
-      "sha256": "884d72ecfdbed150d02145905b6bc36e12128cfbf0bef3d6929a8cdd1f2dae63",
-      "status": "referenced"
-    },
-    {
-      "id": "tool/organize_cards/param/deliverable",
-      "version": 2,
-      "file": "tool/organize_cards/param/deliverable.txt",
-      "sha256": "ec8618455359f4d72a2bd79b96b7a652a7a08af8bd8cb15c3d919117fcb7667f",
       "status": "referenced"
     },
     {

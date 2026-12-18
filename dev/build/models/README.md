@@ -1,7 +1,5 @@
 # 模型和语音运行库
 
-中文 · [English](README.en.md)
-
 仓库里不放下面这几样：它们有几十 MB。clone 之后跑一次：
 
 ```bash

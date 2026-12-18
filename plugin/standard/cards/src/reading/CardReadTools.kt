@@ -31,8 +31,8 @@ class CardReadTools(
         const val CARD_WRITING = "卡片是用户的记忆。做完一件事，把做了什么、结论、成果在哪写成一张卡；用户要用卡片交付时，成果本身也写在卡里。"
         /** How the workspace that keeps the cards is described to whoever hands work to it. */
         const val CARD_WORKSPACE_ABOUT = "用户的个人信息和全部卡片都在这里。做完的事要记成卡片，把成果作为附件交到这里"
-        val searchSpec = ToolSpec(ConversationToolProtocol.SEARCH_CARDS, "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。" + CARD_MEMORY, listOf(
-            ToolParam("query", "卡片 ID、完整名称或标题、路径、用途中的关键词；空字符串列出可读卡片"),
+        val searchSpec = ToolSpec(ConversationToolProtocol.SEARCH_CARDS, "按卡片 ID、名称或关键词查卡，也搜正文；结果不含正文，正文命中附一小段原文。多个候选各有独立 ID，随后用 read_card 读取。" + CARD_MEMORY, listOf(
+            ToolParam("query", "卡片 ID、完整名称或标题，或名称、用途、正文中的关键词；空字符串列出可读卡片"),
             ToolParam("offset", "候选续页位置，首次为 0，后续使用 nextOffset", false, jsonType = JsonType.Integer)
         ))
         val readSpec = ToolSpec(ConversationToolProtocol.READ_CARD, "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。" + CARD_MEMORY, listOf(
@@ -44,7 +44,7 @@ class CardReadTools(
 
     fun tools(): List<ChatTool> = listOf(
         tool(searchSpec) { args ->
-            val matches = candidates(args.getString("query"))
+            val matches = candidates(args.getString("query"), body = true)
             ToolExecution(candidatePage(matches, offset(args), if (matches.isEmpty()) "not_found" else "matches").toString())
         },
         tool(readSpec) { args ->
@@ -73,12 +73,12 @@ class CardReadTools(
         }
     )
 
-    private fun candidates(raw: String): List<CardRepository.Info> {
+    private fun candidates(raw: String, body: Boolean = false): List<CardRepository.Info> {
         val reference = raw.trim()
         val matches = if (reference.startsWith("#card=")) {
             val id = cards.resolveLink(URLDecoder.decode(reference.removePrefix("#card="), "UTF-8"))
             if (id.isEmpty()) emptyList() else cards.findCards(id)
-        } else cards.findCards(reference)
+        } else cards.findCards(reference, body)
         return matches.filter { mayRead(it.name) }
     }
 
@@ -99,7 +99,7 @@ class CardReadTools(
 
     private fun metadata(card: CardRepository.Info) = JSONObject().put("id", card.id).put("name", card.name)
         .put("purpose", card.purpose).put("updatedAt", card.updatedAt).put("chars", card.chars)
-        .apply { card.label?.let { put("label", it) } }
+        .apply { card.label?.let { put("label", it) }; card.snippet?.let { put("snippet", it) } }
 
 
     private fun tool(declaration: ToolSpec, action: (JSONObject) -> ToolExecution): ChatTool = object : ChatTool {

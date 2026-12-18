@@ -49,7 +49,9 @@ import org.json.JSONObject
 class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog,
                             private val writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT,
                             private val replyKey: () -> String = { "" },
-                            private val taskTitle: () -> String? = { null }) {
+                            private val taskTitle: () -> String? = { null },
+                            /** Card changes made under one key, such as one task, form one undoable batch. */
+                            private val batchKey: () -> String? = { null }) {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
@@ -132,18 +134,22 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                         val reference = target.id ?: target.path
                         commit.check(reference)
                         val before = target.id?.let(::cardById)
+                        // A name that already named a card before this call is that card's earlier version.
+                        val prior = before ?: runCatching { cards.resolve(reference) }.getOrNull()?.let { cardById(it.id.value) }
                         if (action == CardAction.GITHUB_ACTIVITY) {
                             action.requireArguments(op)
                             val result = refreshGithub(op.getString(action.field), catalog, target, commit, delivery)
+                            val after = target.id?.let(::cardById)
+                            track(CardChangeSource.assistant(taskTitle()), prior, after)
                             val edited = if (action != CardAction.UNDO && CardEffect.EDIT == action.effect)
-                                editReceipt(before, target.id?.let(::cardById)) else emptyList()
+                                editReceipt(before, after) else emptyList()
                             return if (edited.isEmpty()) result else result.copy(receipts = result.receipts + edited)
                         }
-                        val output = cards.withChangeSource(
-                            if (action == CardAction.IMPORT || action == CardAction.IMPORT_MARKDOWN) CardChangeSource.import()
+                        val source = if (action == CardAction.IMPORT || action == CardAction.IMPORT_MARKDOWN) CardChangeSource.import()
                             else CardChangeSource.assistant(taskTitle())
-                        ) { tool.execute(args.put("card",reference).toString(),commit,delivery) }
+                        val output = cards.withChangeSource(source) { tool.execute(args.put("card",reference).toString(),commit,delivery) }
                         val after = target.id?.let(::cardById) ?: cards.resolve(reference)?.let { cardById(it.id.value) }
+                        track(source, prior, after)
                         val edited = if (action != CardAction.UNDO && action.effect == CardEffect.EDIT)
                             editReceipt(before, after) else emptyList()
                         return ToolExecution(output, receipts = edited)
@@ -170,6 +176,11 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
     }
 
     private fun cardById(id: String): Card? = cards.cardTransaction { card(CardId(id)) }
+
+    private fun track(source: CardChangeSource, before: Card?, after: Card?) {
+        if (before != null && after != null && before.id != after.id) return
+        batchKey()?.let { cards.recordBatchChange(it, source, before, after) }
+    }
 
     private fun editReceipt(before: Card?, after: Card?): List<ToolReceipt> {
         if (before == null || after == null || before.lifecycleRevision() == after.lifecycleRevision())
@@ -266,6 +277,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                 val previous = lifecycleReceipt(operationId)
                 val target = target(request,previous)
                 verify(request,target)
+                val prior = card(target.id)
                 val dest = request.to
                 val receipt = when (request.action) {
                     "card.move" -> moveCard(target.id,requireNotNull(dest).substringBeforeLast('/',""),dest.substringAfterLast('/'),requireNotNull(request.revision),operationId)
@@ -278,6 +290,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                 verify(request,target)
                 firstCommit = previous == null
                 cards.recordChangeSource(listOf(receipt.cardId.value), changeSource)
+                if (firstCommit) track(changeSource, prior, card(target.id))
                 receipt to target.path
             }
         } catch (e: CardLifecycleException) { throw ToolProblem(e.code,e.message.orEmpty()) }

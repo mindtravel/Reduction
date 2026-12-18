@@ -148,6 +148,7 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
     private fun memoRecords() = records("memo", ::MemoId, PersonalRows::memo)
     private fun messageRecords() = records("message", ::MessageId, ::readMessage)
     private fun suggestionRecords() = records("suggestion", ::SuggestionId, PersonalRows::suggestion)
+    private fun batchRecords() = records("batch", ::CardBatchId, PersonalRows::batch)
     private fun <T> present(rows: Map<*,Record<T>>) = rows.values.mapNotNull { (it as? Record.Present)?.value }
 
     fun cards() = present(cardRecords())
@@ -162,6 +163,21 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
         return entries
     }
 
+    /** Every live card's stored document, one cursor over its pages; names and attachments are not read. */
+    fun cardDocuments(visit: (CardId, String) -> Unit) {
+        var current: String? = null
+        val pages = StringBuilder()
+        fun finish() { current?.let { visit(CardId(it), JSONArray(pages.toString()).getString(0)) }; pages.setLength(0) }
+        db.scan("""
+            SELECT p.id,p.body FROM content_parts p JOIN records r ON r.kind=p.kind AND r.id=p.id
+            WHERE p.kind='card' AND r.deleted=0 ORDER BY p.id,p.part
+        """.trimIndent()) { (id, body) ->
+            if (id != current) { finish(); current = id }
+            pages.append(body)
+        }
+        finish()
+    }
+
     fun findByTitle(title: String): List<Card> =
         db.rows("SELECT id FROM card_names WHERE title=? ORDER BY folder,id", title).map { checkNotNull(card(CardId(it.single()))) }
     override fun card(id: CardId): Card? = text("card", id.value)?.let { readCard(id, JSONArray(it)) }
@@ -173,6 +189,8 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
     fun suggestions() = present(suggestionRecords())
     fun memo(id: MemoId): PersonalMemo? = text("memo", id.value)?.let { PersonalRows.memo(id, JSONArray(it)) }
     fun message(id: MessageId): PersonalMessage? = text("message", id.value)?.let { readMessage(id, JSONArray(it)) }
+    fun cardBatches() = present(batchRecords())
+    fun cardBatch(id: CardBatchId): CardBatch? = text("batch", id.value)?.let { PersonalRows.batch(id, JSONArray(it)) }
     fun suggestion(id: SuggestionId): CardSuggestion? = text("suggestion", id.value)?.let { PersonalRows.suggestion(id, JSONArray(it)) }
 
     override fun put(row: Card) = mutation {
@@ -196,6 +214,7 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
         setRefs("message", row.id.value, row.attachments)
     }
     fun put(row: CardSuggestion) = write("suggestion", row.id.value, PersonalRows.encode(row))
+    fun put(row: CardBatch) = write("batch", row.id.value, PersonalRows.encode(row))
 
     /** Local legacy request fingerprints used paths, including paths this card has since vacated. */
     fun historicalCardPaths(id: CardId): List<String> = db.rows(
@@ -305,6 +324,8 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
             }
         }
     }
+
+    fun hasOriginal(hash: BlobHash): Boolean = db.rows("SELECT 1 FROM originals WHERE hash=?", hash.value).isNotEmpty()
 
     fun trashCard(id: CardId, expectedRevision: String, operationId: String): CardLifecycleReceipt =
         cardOperation(operationId, JSONArray(listOf("delete",id.value,expectedRevision))) {
@@ -434,6 +455,7 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
     fun deleteMemo(id: MemoId) = remove("memo", id.value)
     fun deleteMessage(id: MessageId) = remove("message", id.value)
     fun deleteSuggestion(id: SuggestionId) = remove("suggestion", id.value)
+    fun deleteCardBatch(id: CardBatchId) = remove("batch", id.value)
 
     fun preferences(): PersonalPreferences = text("setting", "preferences")?.let { PersonalRows.preferences(JSONArray(it)) } ?: PersonalPreferences()
     fun sharingPolicy(): SharingPolicy = text("setting", "sharing")?.let { PersonalRows.policy(JSONArray(it)) } ?: SharingPolicy()
@@ -452,7 +474,7 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
         .mapValues { (_, record) -> (record as Record.Present).value }
 
     fun catalog() = PersonalSnapshot(libraryId, cardRecords(), memoRecords(), messageRecords(), suggestionRecords(),
-        preferences(), sharingPolicy(), conflicts = conflicts()).also { it.validateRecords() }
+        preferences(), sharingPolicy(), conflicts = conflicts(), batches = batchRecords()).also { it.validateRecords() }
 
     fun snapshot(): PersonalSnapshot {
         val state = catalog()
@@ -498,6 +520,7 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
         install(memoRecords(), incoming.memos, ::put, ::deleteMemo)
         install(messageRecords(), incoming.messages, ::put, ::deleteMessage)
         install(suggestionRecords(), incoming.suggestions, ::put, ::deleteSuggestion)
+        install(batchRecords(), incoming.batches, ::put, ::deleteCardBatch)
         setPreferences(incoming.preferences)
         setSharingPolicy(incoming.sharingPolicy)
         val currentConflicts = conflicts()

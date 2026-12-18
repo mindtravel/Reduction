@@ -5,8 +5,6 @@ description: 提炼 Reduction 手机、桌面与项目主页的视觉系统：�
 
 # Reduction 视觉规范
 
-中文 · [English](SKILL.en.md)
-
 ## 何时用
 
 - 为 Reduction 新增页面、项目主页、发布页、卡片模板或说明图。

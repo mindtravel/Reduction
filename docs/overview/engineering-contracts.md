@@ -92,11 +92,9 @@ CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) �
 
 执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。`AgentEventJournalTest`
 
-同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。
-
 SQLite 是任务账本的唯一权威，提交成功即分配任务编号。运行时不读取旧 JSON 账本、不自动写镜像或重试镜像；诊断快照仅显式导出。回放查询同一 SQLite 仓库。发现旧 JSON 且当前数据库缺失时拒绝新建空账本，保留原件供独立转换。检查提交结果、重启读回、过期实例拒写及中断事务回滚。[RunLedgerStorageTest](../../dev/checks/integration/desktop-windows/test/integration/RunLedgerStorageTest.kt)
 
-SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离线转换工具在副本上将已结束记录标记为 `archived`，保留原结果和验收证据；仍在途的记录先核对执行主机上的状态。旧工单的待答来源、旧签收键和计划标记也通过离线转换处理。[`convert-dispatch-ledger.py`](../../dev/maintenance/convert-dispatch-ledger.py) · [工单转换](../../dev/maintenance/convert-chief-ledger.py)
+SQLite 账本要求每次执行都有派发相位。
 
 ## 工作区 GPT-Dot 请求
 
@@ -108,7 +106,7 @@ SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离�
 
 验收需要卡片工具成功回执、获准交付的冻结正文和一致的摘要。其他节点的回执、未获准发布的版本、同名替换的 ID，以及可对应多张卡或多个槽位的结果均需单独核实。示例见 回执归属测试。
 
-个人库链接须按本轮真实交付收据逐个核查。三卡回归覆盖固定版本读取、模型漏写链接、消息重启读回，以及逐个点击后的个人卡 ID 与正文。[操作手册与隔离证据](../archive/dev/verification/card-delivery-links.md)
+个人库链接须按本轮真实交付收据逐个核查。三卡回归覆盖固定版本读取、模型漏写链接、消息重启读回，以及逐个点击后的个人卡 ID 与正文。
 
 ## 个人库、双端同步与桌面工作区
 
@@ -138,7 +136,7 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 
 ## 交互会话与桌宠快捷键
 
-跨窗口操作的可达性、状态回读、实际副作用和恢复路径见 [可自动验证的 UI 交互契约](../archive/dev/checks/ui-interaction-contracts.md)。在项目根目录运行 `node --test dev/checks/integration/ui-interactions.test.mjs`。
+跨窗口操作的可达性、状态回读、实际副作用和恢复路径，在项目根目录运行 `node --test dev/checks/integration/ui-interactions.test.mjs`。
 
 桌宠和面板共用 capture/v2 协议，由后端协调器管理 owner 租约、采集资源和提交决定。按住语音快捷键开始录音时，命令只登记意图并立即返回回执；停扬声器和打开麦克风是随后按固定顺序执行的副作用，不再压在 Begin 请求里。设备由一个带期限的预留项占用：还在停扬声器或打开麦克风的开始阶段最多占用 5 秒，到期后 `expire()` 把设备还给空闲；停扬声器在专用执行器上最多等 3 秒，超时后只强制结束本程序启动的那个播放子进程句柄并等待退出，再打开麦克风；强制结束仍失败才以 `SpeakerBusy` 失败并把原因显示给用户，且绝不打开麦克风。第二个入口在设备忙时收到拒绝；旧 epoch 或过期 owner 不得重新开启采集。客户端在命令两次超时后先查 `GetReceipt` 对账：查到回执就认为命令已生效并继续，确认没有提交才在清理本地状态前尽力发送 `Discard`，不再丢弃 owner 身份。取消与提交只有一个决定，同一提交只派发一次识别。宿主录音进程实际退出后才能确认释放；释放失败进入 `ReleaseFailed` 后仍列入占用快照并保留错误，1 秒兜底时限后强制结束录音进程并取得退出证据才回到空闲，确认不了就继续报错并按同样间隔重试；浏览器负责停止自己的 tracks，迟到流也必须释放，后端失联时废弃其上传票据。录音快照通过现有 capture/v2 状态回执列出占用者、占用的来源与用途、开始时间和已占用时长。按住语音键期间切换 Shift 只改桌宠和流式提示；松开时 `PrepareSend` 带上最终用途，后端只在 Chat 与 Dictation 之间定下用途并据此交付，其它用途或非法值拒绝且不改变录音，旧客户端不带时沿用 Begin 的用途。全局快捷键策略和桌宠资料目录由启动参数明确指定。回复框尺寸、跳转和渲染失败属于生成它们的回复版本。[录音实现](../../plugin/device/desktop-capture/src/CaptureCoordinator.kt) · [录音契约](../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt) · [原生回复框契约](../../dev/checks/platform/windows/PetReplyCheck.cs) · [所有权状态图](../app/desktop.md#录音的所有权与期限)
 

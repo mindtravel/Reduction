@@ -38,7 +38,6 @@ class PromptSourcesConfigureTest {
         assertTrue(PromptSources.isRetiredDefault(assistant, fixtureAssistant))
         assertEquals(assistant.body, PromptPack.resource("workflow/assistant").body)
         assertEquals(fixtureAssistant, File(prompts, "assistant.txt").readText())
-        assertEquals(File(fixture, "staff-skills.txt").readText().trim(), PromptPack.resource("workflow/staff-skills").body)
         assertTrue(File(prompts, "super.txt").isFile)
         assertTrue(File(prompts, "assistant-legacy.txt").isFile)
     }
@@ -71,23 +70,19 @@ class PromptSourcesConfigureTest {
         assertFalse(PromptSources.isRetiredDefault(dialogue, previous + "\n我自己加的一句。"), "A user's own edit is kept")
     }
 
-    @Test fun retiredAssistantAndSkillPromptsWithoutConvertedFilesDoNotThrow() {
+    @Test fun retiredAssistantPromptWithoutConvertedFileDoesNotThrow() {
         PromptSources.clear()
         val bundledAssistant = PromptPack.resource("workflow/assistant").body
-        val bundledSkills = PromptPack.resource("workflow/staff-skills").body
         val config = File(repositoryRoot(), "plugin/skill/build/tmp/prompt-sources-retired-names")
         config.deleteRecursively()
         val prompts = File(config, "workflow/prompts")
         assertNotNull(prompts.parentFile).mkdirs()
         assertTrue(prompts.mkdirs())
         File(prompts, "secretary.txt").writeText("旧秘书提示词")
-        File(prompts, "worker-skills.txt").writeText("旧技能提示词")
 
         PromptSources.configure(config)
 
         assertEquals(bundledAssistant, PromptPack.resource("workflow/assistant").body)
-        assertEquals(bundledSkills, PromptPack.resource("workflow/staff-skills").body)
         assertFalse(File(prompts, "assistant.txt").exists())
-        assertFalse(File(prompts, "staff-skills.txt").exists())
     }
 }

@@ -5,67 +5,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {openPreview} from '../../../support/browser/playwright-fixture.mjs';
-import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
-import {installPreviewCardWrites} from '../../../support/browser/card-write-fixture.mjs';
-import {installTaskPreviewFixture} from '../tasks/task-preview-fixture.mjs';
+import {openCardEditor} from '../../../support/browser/card-editor-fixture.mjs';
 
-const activity = JSON.stringify({total: 0, kinds: [], workflows: [], runs: [],
-  backlog: {counts: {}, open: {}, attempts: 0, unclassifiedLegacyParents: []}});
-async function openCard(cardText, {delay = 0, normalize = false, hook = null, edit = true, prepare = null} = {}) {
-  const page = await preview.newPage();
-  await page.setViewportSize({width: 1120, height: 900});
-  await page.addInitScript(({settings, activity, cardText}) => {
-    window.__cards = {'主卡': {id: 'card-main', purpose: '', text: cardText}};
-    window.Android = {
-      loadSettings: () => JSON.stringify(settings), loadHistory: () => '[]', canShareCard: () => true,
-      copyText: () => {}, voiceState: () => '{"state":"IDLE"}', requestMicPermission: () => {},
-      submitText: () => true, submitPictures: () => true, agentActivity: () => activity,
-      pcConnected: () => true, pcState: () => 'connected', updateState: () => 'idle', getAppInfo: () => '',
-    };
-  }, {settings: previewSettings(), activity, cardText});
-  await page.addInitScript(installPreviewCardWrites);
-  await page.addInitScript(installTaskPreviewFixture);
-  await page.addInitScript(({delay, normalize}) => {
-    window.__diagnostics = [];
-    window.__writes = [];
-    window.__delay = delay;
-    window.__normalize = normalize;
-    window.Android.cardEditDiagnostic = raw => { window.__diagnostics.push(JSON.parse(raw)); return true; };
-    const rawSubmit = window.__rawSubmit = window.Android.submitCardWrite;
-    window.Android.submitCardWrite = raw => {
-      const request = JSON.parse(raw);
-      if (window.__normalize && request.content && (request.action === 'save' || request.action === 'create'))
-        request.content = request.content.replace('<p>', '<p data-norm="1">');
-      if (window.__delay) { const end = performance.now() + window.__delay; while (performance.now() < end) {} }
-      const reply = rawSubmit(JSON.stringify(request));
-      const receipt = JSON.parse(reply);
-      window.__writes.push({content: request.content, status: receipt.status,
-        revision: request.revision, replyRevision: receipt.revision});
-      if (receipt.status === 'saved' || receipt.status === 'created') {
-        const id = receipt.cardId, revision = receipt.revision;
-        setTimeout(() => window.Native.onCardsChanged(JSON.stringify({[id]: revision})), 0);
-      }
-      return reply;
-    };
-  }, {delay, normalize});
-  if (hook) await page.addInitScript(hook);
-  await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
-  await page.waitForSelector('#splash', {state: 'hidden', timeout: 15000});
-  if (prepare) await prepare(page);
-  await page.evaluate(async edit => {
-    document.getElementById('tabCards').click();
-    const cards = await import('/js/features/cards/cards.js');
-    cards.openDocument({kind: 'card', name: 'card-main'});
-    if (edit) cards.editCard();
-  }, edit);
-  if (edit) {
-    await page.waitForFunction(() => document.querySelector('#cardLivePreview iframe')?.boundForEditing === true);
-    await page.evaluate(() => { window.__frame = document.querySelector('#cardLivePreview iframe'); });
-  } else {
-    await page.waitForFunction(() => document.querySelector('#cardBody iframe')?.cardReady === true);
-  }
-  return {page};
-}
+const openCard = (cardText, options) => openCardEditor(preview, cardText, options);
 
 const preview = await openPreview();
 const SCRIPT = '<script>var x="</scriptx><p>旧</p>";</script>';

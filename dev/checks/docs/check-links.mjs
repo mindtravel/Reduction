@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 
 const docsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..', 'docs');
 const repository = path.dirname(docsRoot);
-const exceptions = new Set(['overview', 'archive', 'dev']);
+const exceptions = new Set(['overview', 'dev']);
 const linkPattern = /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g;
 const referencePattern = /^\s*\[[^\]]+\]:\s*(\S+)/gm;
 const htmlPattern = /(?:href|src)\s*=\s*"([^"]+)"/g;
@@ -64,8 +64,8 @@ function topLevelErrors() {
     .map(entry => entry.name));
   for (const entry of fs.readdirSync(docsRoot, {withFileTypes: true})) {
     if (entry.isFile()) {
-      if (!['README.md', 'README.en.md'].includes(entry.name)) {
-        errors.push(`docs/${entry.name}: only README.md and README.en.md may live at the docs root`);
+      if (entry.name !== 'README.md') {
+        errors.push(`docs/${entry.name}: only README.md may live at the docs root`);
       }
       continue;
     }
@@ -81,9 +81,6 @@ function run() {
   const broken = [];
   let total = 0;
   for (const file of files) {
-    // Archived pages are frozen records: a link to a file that was later removed is history,
-    // not an error. Wording and translation checks below already leave the archive alone.
-    if (relative(repository, file).startsWith('docs/archive/')) continue;
     const markdown = fs.readFileSync(file, 'utf8');
     for (const raw of linksIn(markdown)) {
       if (external(raw)) continue;
@@ -99,18 +96,6 @@ function run() {
     }
   }
 
-  const missingTranslations = [];
-  for (const file of files) {
-    const relativeFile = relative(repository, file);
-    if (relativeFile.startsWith('docs/archive/') || relativeFile.endsWith('.en.md')) continue;
-    if (relativeFile === 'docs/README.md') {
-      if (!exists(path.join(docsRoot, 'README.en.md'))) missingTranslations.push(relativeFile);
-      continue;
-    }
-    const english = file.replace(/\.md$/, '.en.md');
-    if (!exists(english)) missingTranslations.push(relativeFile);
-  }
-
   const structure = topLevelErrors();
   if (structure.length) {
     for (const error of structure) console.error(`FAIL structure: ${error}`);
@@ -118,10 +103,9 @@ function run() {
   if (broken.length) {
     for (const error of broken) console.error(`FAIL link: ${error}`);
   }
-  for (const file of missingTranslations) console.log(`WARN translation missing English: ${file}`);
-  console.log(`Checked ${files.length} Markdown files, ${total} relative links, ${broken.length} broken, ${missingTranslations.length} missing translations.`);
+  console.log(`Checked ${files.length} Markdown files, ${total} relative links, ${broken.length} broken.`);
   if (!structure.length && !broken.length) {
-    console.log(`PASS docs: links resolve and first-level paths map to modules${missingTranslations.length ? `; ${missingTranslations.length} translations are reported as warnings` : ''}.`);
+    console.log('PASS docs: links resolve and first-level paths map to modules.');
   } else {
     process.exitCode = 1;
   }
