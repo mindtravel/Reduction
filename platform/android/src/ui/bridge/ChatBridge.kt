@@ -9,4 +9,6 @@ class ChatBridge(private val conversation: Conversation, private val voiceTrace:
     fun submit(text: String) = conversation.submit(text)
 
     fun submit(text: String, picturesJson: String) = conversation.submitWithPictures(text, picturesJson)
+
+    fun retry(messageId: String) = conversation.retry(messageId)
 }

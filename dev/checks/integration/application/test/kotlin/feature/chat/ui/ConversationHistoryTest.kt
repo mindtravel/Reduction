@@ -1603,6 +1603,43 @@ class ConversationHistoryTest {
         release.countDown()
     }
 
+    @Test fun aSavedFailedMessageShowsRetryAndRetryAnswersItThroughTheNormalReplyPath() {
+        val dir = temp.newFolder()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val stuck = object : ChatEngine {
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                started.countDown()
+                release.await(30, TimeUnit.SECONDS)
+            }
+        }
+        val before = open(dir, engineOverride = stuck)
+        assertTrue(before.submit("失败的一句"))
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val answering = object : ChatEngine {
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                asked += request.messages.last { it.role == Role.USER }.content.orEmpty()
+                callbacks.onInitialInputAccepted()
+                callbacks.onCompleted(structuredReply("答复：重试"))
+            }
+        }
+        val after = open(dir, engineOverride = answering, history = HistoryRepository(testLibrary(dir), File(dir, "conversation.context")))
+        after.recoverUnanswered(now = System.currentTimeMillis() + 7 * 60 * 60 * 1000L)
+        val failed = rows(after).single { it.getString("role") == "user" }
+        assertTrue("the page draws 重试 from the saved flag", failed.optBoolean("failed"))
+        assertFalse("an answered or unknown id is refused", after.retry("not-a-message"))
+
+        assertTrue(after.retry(failed.getString("id")))
+        val deadline = System.currentTimeMillis() + 5_000
+        while (rows(after).none { it.optString("content").contains("答复：重试") } && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertEquals(listOf("失败的一句"), asked.toList())
+        assertTrue(rows(after).any { it.optString("content").contains("答复：重试") })
+        assertFalse(rows(after).single { it.getString("id") == failed.getString("id") }.optBoolean("failed"))
+        assertFalse("a message no longer failed is not retried twice", after.retry(failed.getString("id")))
+        release.countDown()
+    }
+
     private fun rows(conversation: Conversation): List<JSONObject> =
         JSONArray(conversation.historyJson()).let { array -> (0 until array.length()).map { array.getJSONObject(it) } }
 

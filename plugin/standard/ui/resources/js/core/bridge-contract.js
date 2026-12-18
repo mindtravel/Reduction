@@ -79,6 +79,7 @@ export const bridgeMethods = {
     submitVoice: ['boolean', 'string', 'string', 'string'],
     submitText: ['boolean', 'string'],
     submitPictures: ['boolean', 'string', 'string'],
+    retryMessage: ['boolean', 'string'],
     pcConnect: ['void'],
     pcConnected: ['boolean'],
     pcState: ['string'],

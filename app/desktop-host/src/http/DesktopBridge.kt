@@ -113,6 +113,7 @@ internal class DesktopBridge(
         "submitVoice" -> { toolPlugins.localTurn(); conversation.submitVoice(args.getString(0), args.getString(1), args.getString(2), null, captureTrace(args.getString(0))) }
         "submitText" -> { toolPlugins.localTurn(); conversation.submit(args.getString(0)) }
         "submitPictures" -> { toolPlugins.localTurn(); conversation.submitWithPictures(args.getString(0), args.getString(1)) }
+        "retryMessage" -> { toolPlugins.localTurn(); conversation.retry(args.getString(0)) }
         "cardDraftSnapshot" -> cardFiles.draft(args)
         "startPdfTranslation" -> cardJobs.startTranslation(args.getString(0))
         "cancelPdfTranslation" -> { cardJobs.cancel(args.getString(0)); null }

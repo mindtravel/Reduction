@@ -256,6 +256,10 @@ class AndroidBridge(
     @JavascriptInterface
     fun submitPictures(text: String, picturesJson: String): Boolean = chat.submit(text, picturesJson)
 
+    /** Answer a saved message whose turn failed, through the normal reply path. */
+    @JavascriptInterface
+    fun retryMessage(messageId: String): Boolean = chat.retry(messageId)
+
     @JavascriptInterface
     fun pcConnect(): Unit = pc.connect()
 

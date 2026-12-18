@@ -46,6 +46,9 @@ internal class PhoneWorkspaceControl(
     private val connectionGeneration: (PcProfile) -> Long = { 0L },
     private val connectionFailed: (PcProfile, Long, Throwable) -> Unit = { _, _, _ -> },
     private val closeTimeoutMs: Long = 3_000,
+    /** Time a model start, read or close keeps retrying the same request ID through a relay outage. */
+    private val retryBudgetMs: Long = PhoneRetryBackoff.BUDGET_MS,
+    private val retryFirstDelayMs: Long = PhoneRetryBackoff.FIRST_DELAY_MS,
     private val notificationReceipt: (JSONObject) -> JSONObject? = { null },
     private val taskModelsChanged: () -> Unit = {},
     /** Re-read the full original before/after the existing sync queue; return the actually committed source identity. */
@@ -166,19 +169,22 @@ internal class PhoneWorkspaceControl(
             .put("requestDigest", requestDigest).put("body", DiagnosticModelData.visible(trace, request))
             .put("remoteInternalState", "not_observed"))
         fun packet(op: String) = JSONObject().put("protocol", "workspace-control-v1").put("operation", op).put("credential", credential)
-        fun invoke(query: JSONObject, signal: CancelSignal): JSONObject {
-            // A lost poll can be replayed with the same stream ID and offset. A fresh sealed envelope authenticates each attempt.
-            val attempts = if (query.optString("operation") == "$provider-read") 15 else 3
-            repeat(attempts) { attempt ->
+        fun invoke(query: JSONObject, signal: CancelSignal, budgetMs: Long = retryBudgetMs, reconnect: Boolean = true): JSONObject {
+            // The desktop keys each run by this ID, so a replayed start, read (same offset) or close is the same execution.
+            // A fresh sealed envelope authenticates each attempt. The connection is reported lost only when the budget is spent.
+            val generation = connectionGeneration(profile)
+            val backoff = PhoneRetryBackoff(budgetMs, retryFirstDelayMs)
+            var attempt = 0
+            while (true) {
                 signal.ensureActive()
                 check(configuredProfile() == profile && pcGateway.pairedHostKey(profile) == hostKey) { "配对电脑已变化" }
+                var transportFailure: ApiException? = null
                 val reply = try {
-                    send(profile, query, hostKey, signal, reconnect = true, expectedPeer = pair.identity)
+                    send(profile, query, hostKey, signal, reconnect = reconnect, expectedPeer = pair.identity, deferRetryable = true)
                 } catch (e: ApiException) {
                     signal.ensureActive()
-                    val retryable = e is NetworkException || e is PcTransportException ||
-                        (e is PcCommandFailed && e.result.exitCode in setOf(5, 6, 7, 18, 28, 52, 55, 56))
-                    if (!retryable || attempt == attempts - 1) throw e
+                    if (!retryableTransport(e)) throw e
+                    transportFailure = e
                     null
                 }
                 if (reply != null) {
@@ -186,12 +192,18 @@ internal class PhoneWorkspaceControl(
                     if (reply.has("error")) throw ApiException(reply.getString("error"))
                     return reply
                 }
+                val failure = transportFailure ?: NetworkException("未收到已配对电脑的模型回执")
+                val delay = backoff.next()
+                if (delay == null) {
+                    if (transportFailure != null) connectionFailed(profile, generation, failure)
+                    throw failure
+                }
+                attempt++
                 trace?.event("phone.transport.retry", JSONObject().put("transportRequestId", id)
-                    .put("operation", query.getString("operation")).put("attempt", attempt + 1)
+                    .put("operation", query.getString("operation")).put("attempt", attempt)
                     .put("offset", query.optInt("offset", 0)).put("sameExecution", true))
-                if (attempt < attempts - 1) pause(minOf(1_000L, 250L * (attempt + 1)), signal)
+                pause(delay, signal)
             }
-            throw NetworkException("未收到已配对电脑的模型回执")
         }
         fun operation(op: String) = packet(op).put("id", id)
         var offset = 0
@@ -252,11 +264,13 @@ internal class PhoneWorkspaceControl(
             cancellationSubscription.close()
             var closeAcknowledged = false
             if (configuredProfile() == profile && pcGateway.isConnectedTo(profile) && pcGateway.pairedHostKey(profile) == hostKey) {
+                // After the transport already spent its budget, one close attempt is enough: the desktop expires idle runs.
+                val closeBudget = if (failed is PhoneModelExecutionUncertain || failed?.let { retryableTransport(it) } == true) 0L else retryBudgetMs
                 val cleanup = CancelSignal()
-                val deadline = cleanupDeadlines.schedule({ cleanup.cancel() }, closeTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                val deadline = cleanupDeadlines.schedule({ cleanup.cancel() }, closeTimeoutMs + closeBudget, java.util.concurrent.TimeUnit.MILLISECONDS)
                 try {
-                    runCatching { send(profile, operation("$provider-close"), hostKey, cleanup, expectedPeer = pair.identity) }
-                        .onSuccess { closeAcknowledged = it != null && !it.has("error") }
+                    runCatching { invoke(operation("$provider-close"), cleanup, closeBudget, reconnect = false) }
+                        .onSuccess { closeAcknowledged = true }
                 } finally { deadline.cancel(false) }
             }
             trace?.event("phone.transport.closed", JSONObject().put("resultObserved", resultObserved)
@@ -488,8 +502,13 @@ internal class PhoneWorkspaceControl(
         return response.get("value")
     }
 
+    /** A failure the same request may be sent again for: the relay or tunnel did not deliver an answer. */
+    private fun retryableTransport(error: Throwable) = error is NetworkException || error is PcTransportException ||
+        (error is PcCommandFailed && error.result.exitCode in setOf(5, 6, 7, 18, 28, 52, 55, 56))
+
+    /** [deferRetryable]: the caller retries transport failures and reports the connection lost only when it gives up. */
     private fun send(profile:PcProfile, payload:JSONObject, hostKey:String, cancellation:com.mindtravel.reduction.runtime.api.CancelSignal?=null,
-                     reconnect:Boolean=false, expectedPeer:String?=null):JSONObject? {
+                     reconnect:Boolean=false, expectedPeer:String?=null, deferRetryable:Boolean=false):JSONObject? {
         val generation = connectionGeneration(profile)
         if (generation < 0) throw ApiException("电脑连接已停止，请重新连接")
         return try {
@@ -501,7 +520,7 @@ internal class PhoneWorkspaceControl(
                 is java.io.IOException -> NetworkException("电脑连接传输中断", error)
                 else -> error
             }
-            connectionFailed(profile, generation, failure)
+            if (!(deferRetryable && retryableTransport(failure))) connectionFailed(profile, generation, failure)
             throw failure
         }
     }
