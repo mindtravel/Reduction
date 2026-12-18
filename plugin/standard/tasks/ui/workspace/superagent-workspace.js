@@ -42,7 +42,7 @@ function ensureStyles(target){
 }
 
 /** Native Core records and real Session facts; no legacy Plan or review inference. */
-export function renderSuperAgentWorkspace(target, data, {read, change, page, back, fail, waiting, session, reassign, desktop=false}) {
+export function renderSuperAgentWorkspace(target, data, {read, change, page, back, fail, waiting, session, reassign, cardUndo, desktop=false}) {
   ensureStyles(target);
   target.classList.add('native-workspace');
   target.replaceChildren();
@@ -131,6 +131,7 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
       item.append(line);
     }
     if(own && sessionView.reads.has(own.id))showRead(item,sessionView.reads.get(own.id));
+    if(cardUndo)offerCardUndo(item,ticket.ticket_id,cardUndo,fail);
     target.append(item);
   }
   if(sessions)renderOtherSessions(target,sessions,new Set(tickets.map(t=>t.worker?.agentSession).filter(Boolean)),{session,fail});
@@ -215,6 +216,42 @@ export function renderWaitingQuestions(target, data, {draftOf, statusOf, onDraft
     }
     target.append(item);
   }
+}
+
+const undoProblems = {undone:'已撤销', changed:'之后又被改过', deleted:'已被删除', protected:'受保护',
+  path_conflict:'原位置已被别的卡占用', attachment_missing:'缺少原附件'};
+
+/**
+ * Undoes every card change this ticket made, after the person sees which cards go back and which
+ * are skipped. A ticket that changed no card, or none that can still go back, offers nothing.
+ */
+function offerCardUndo(row, id, {preview, undo}, fail) {
+  const batch=preview(id);
+  const cards=batch?.status==='found' && Array.isArray(batch.cards) ? batch.cards : [];
+  if(!cards.some(card=>card.state==='available'))return;
+  const name=card=>card.path || card.cardId;
+  const bar=node('div',undefined,'chief-actions');
+  bar.dataset.cardUndo='';
+  const open=button('撤销这次任务的卡片改动',()=>{
+    open.hidden=true;
+    const plan=node('div',undefined,'waiting-status');
+    for(const card of cards){
+      plan.append(node('p',card.state==='available' ? '撤回：'+name(card) : '跳过：'+name(card)+'（'+(undoProblems[card.state] || card.state)+'）'));
+    }
+    const confirm=button('确认撤销',()=>{
+      let result;
+      try{result=undo(id);}catch(error){fail(error);return;}
+      const done=(result?.undone || []).length, skipped=(result?.skipped || []).length;
+      plan.replaceChildren(node('p',done ? '已撤回 '+done+' 张卡'+(skipped?'，跳过 '+skipped+' 张':'') :
+        skipped ? '没有撤回：'+skipped+' 张卡都已不能撤销' : '没有撤销：'+(result?.status || '不可用')));
+      plan.querySelector('p').dataset.cardUndoResult='';
+    });
+    const cancel=button('取消',()=>{plan.remove();open.hidden=false;});
+    plan.append(confirm,cancel);
+    bar.append(plan);
+  });
+  bar.append(open);
+  row.append(bar);
 }
 
 const sessionStates = {working:'进行中', blocked:'等人处理', waiting:'等人处理', done:'已结束'};

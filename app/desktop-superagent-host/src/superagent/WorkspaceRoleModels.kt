@@ -63,7 +63,10 @@ class WorkspaceRoleModels(
     /** A worker runs on its ticket's executor; every other session on its role's model. */
     private fun selected(runtime: WorkspaceRuntime, info: SessionInfo): RoleModelProfile =
         (if (info.role == SessionRole.worker) ticketOf(runtime, info) else null)
-            ?.let { resolve(SessionRole.worker, executorOf(runtime, it)) } ?: selected(runtime, info.role)
+            ?.let { ticket -> executorOf(runtime, ticket).let { executor ->
+                // The configured worker itself needs no selection; its own profile already carries its settings.
+                configuredRole(SessionRole.worker).takeIf { it.plugin == executor.provider && it.model() == executor.model &&
+                    executor.reasoningEffort == null } ?: resolve(SessionRole.worker, executor) } } ?: selected(runtime, info.role)
 
     /**
      * Who does the ticket. The first time it is asked, the ticket's own choice is fixed: its primary
@@ -92,7 +95,8 @@ class WorkspaceRoleModels(
         }
         val rows = catalog(null).getJSONArray("models")
         return (0 until rows.length()).map(rows::getJSONObject)
-            .filter { it.optString("role") == SessionRole.worker.name && it.optBoolean("localReady") && it.optBoolean("available", true) }
+            .filter { it.optString("role") == SessionRole.worker.name && it.optBoolean("localReady") && it.optBoolean("available", true) &&
+                it.optString("model").isNotBlank() }
             .map { RoleModel(it.optString("profile").ifBlank { it.getString("provider") }, it.getString("model")) }
             .distinct().map { ExecutorChoice(executorId(it), labels[executorId(it)] ?: it.model, it) }
     }

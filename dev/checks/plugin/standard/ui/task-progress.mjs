@@ -119,6 +119,31 @@ try {
     assert.deepEqual(sessions.calls.map(c=>c.action),['read']);
     assert.deepEqual(sessions.others,['p/s2'],'the ticket\'s own session is not listed again');
     assert.deepEqual(sessions.otherControls,[['查看会话']],'the person\'s own sessions can only be looked at');
+    // A ticket that changed cards offers to undo them: first the list, then the undo after confirming.
+    const undo=await page.evaluate(async()=>{
+      const {renderSuperAgentWorkspace}=await import('/superagent-workspace.js');
+      const target=document.querySelector('#fixture');
+      const asked=[];
+      const batch={status:'found',cards:[{cardId:'a',path:'工程/草稿',state:'available'},{cardId:'b',path:'工程/计划',state:'changed'}]};
+      const cardUndo={preview:id=>{asked.push(['preview',id]);return id==='t'?batch:null;},
+        undo:id=>{asked.push(['undo',id]);return {status:'partial',undone:[{cardId:'a'}],skipped:[{cardId:'b'}]};}};
+      renderSuperAgentWorkspace(target,{tickets:[{title:'改卡',ticket_id:'t',state:'idle'},{title:'没改卡',ticket_id:'u',state:'idle'}]},
+        {cardUndo,fail:error=>{throw error;}});
+      const [changed,untouched]=target.querySelectorAll('[data-native-ticket]');
+      const press=(row,text)=>[...row.querySelectorAll('button')].find(b=>b.textContent===text).click();
+      press(changed,'撤销这次任务的卡片改动');
+      const plan=changed.querySelector('[data-card-undo]').textContent;
+      const before=asked.length;
+      press(changed,'确认撤销');
+      return {plan,before,asked,result:changed.querySelector('[data-card-undo-result]')?.textContent,
+        untouched:untouched.querySelectorAll('[data-card-undo]').length};
+    });
+    assert.match(undo.plan,/撤回：工程\/草稿/);
+    assert.match(undo.plan,/跳过：工程\/计划（之后又被改过）/);
+    assert.equal(undo.before,2,'only previews before the person confirms');
+    assert.deepEqual(undo.asked.slice(2),[['undo','t']]);
+    assert.equal(undo.result,'已撤回 1 张卡，跳过 1 张');
+    assert.equal(undo.untouched,0,'a ticket that changed no card offers no undo');
     console.log(width,machine.verifyCoverage([trace,second]));
     await page.close();
   }

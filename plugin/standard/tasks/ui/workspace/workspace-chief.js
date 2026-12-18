@@ -1,5 +1,6 @@
 import { cardPaneActive, showPage, showTextMode, toast } from './js/ui/ui.js';
 import { createWorkspaceClient } from './js/core/workspace-client.js';
+import { callBridge } from './js/core/bridge.js';
 import { renderSuperAgentWorkspace, renderWaitingQuestions } from './superagent-workspace.js';
 import { sendText } from './js/features/chat/chat.js';
 import { workspaceMentions } from './workspace-mentions.js';
@@ -51,6 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let waitingEntries=new Map();
   const waitingDrafts=new Map(), waitingStatus=new Map(), waitingFull=new Map();
   const { api, workspaceArgs } = createWorkspaceClient(desktop);
+  const parseBridge=raw=>{try{return typeof raw==='string'?JSON.parse(raw):null;}catch{return null;}};
   let folderRows=new Map();
   let allTasks=null;
   const allTasksRow=make('div',undefined,'directory-row directory-workspace all-tasks-row');
@@ -514,6 +516,10 @@ document.addEventListener('DOMContentLoaded', () => {
           waiting:ticket=>openWaitingQuestions(ticket),
           session:args=>api('agent-sessions',args),
           reassign:async(id,executor)=>{await api('reassign',workspaceArgs(binding,{id,executor}));last='';return refresh();},
+          cardUndo:{
+            preview:id=>parseBridge(callBridge('undoCard',JSON.stringify({taskId:id,preview:true}))),
+            undo:id=>parseBridge(callBridge('undoCard',JSON.stringify({taskId:id})))
+          },
           fail:showError
         });
       }
