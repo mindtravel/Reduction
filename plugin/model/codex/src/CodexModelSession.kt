@@ -56,17 +56,24 @@ class CodexModelSession(
             throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "同一会话的工具声明发生改变")
         }
         val cancellationHook = input.cancellation.onCancel { server?.abort() }
+        val requested = System.nanoTime()
+        val notice = { kind: String, message: String ->
+            input.diagnostic?.event("model.transport_notice", JSONObject().put("kind", kind)
+                .put("message", message.take(300))
+                .put("elapsedMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requested)))
+            Unit
+        }
         try {
             val action = if (threadId == null || server?.process?.isAlive != true) {
                 if (threadId != null) stopConnection()
                 if (established) reportRebuild(input, "connection_closed")
-                startFresh(input, tools)
+                startFresh(input, tools, notice)
             } else try {
-                continueConversation(input, tools)
+                continueConversation(input, tools, notice)
             } catch (rewritten: HistoryRewritten) {
                 stopConnection()
                 reportRebuild(input, "history_changed")
-                startFresh(input, tools)
+                startFresh(input, tools, notice)
             }
             val allowed = if (input.requirement == ToolRequirement.NONE) emptySet() else tools.map { it.name }.toSet()
             when (action) {
@@ -117,7 +124,8 @@ class CodexModelSession(
             JSONObject().put("reason", reason).put("messages", input.messages.size))
     }
 
-    private fun startFresh(input: ModelInput, tools: List<ToolSpec>): CodexWire.Action {
+    private fun startFresh(input: ModelInput, tools: List<ToolSpec>,
+                           notice: (String, String) -> Unit): CodexWire.Action {
         val system = input.messages.filter { it.role == Role.SYSTEM }
         val prompt = system.joinToString("\n\n") { it.content.orEmpty() }.ifBlank { "Respond to the supplied messages." }
         systemPrompt = prompt
@@ -137,10 +145,11 @@ class CodexModelSession(
         activeTurnId = turn
         handled = input.messages.map(::digest)
         val allowed = if (input.requirement == ToolRequirement.NONE) emptySet() else tools.map { it.name }.toSet()
-        return current.awaitTurnAction(tid, turn, allowed)
+        return current.awaitTurnAction(tid, turn, allowed, notice)
     }
 
-    private fun continueConversation(input: ModelInput, tools: List<ToolSpec>): CodexWire.Action {
+    private fun continueConversation(input: ModelInput, tools: List<ToolSpec>,
+                                     notice: (String, String) -> Unit): CodexWire.Action {
         if (input.messages.size < handled.size) throw HistoryRewritten("会话历史缺少已处理内容")
         for (index in handled.indices) {
             if (digest(input.messages[index]) != handled[index])
@@ -188,7 +197,7 @@ class CodexModelSession(
         if (!responded && users.isEmpty()) throw ModelFailure(ModelFailureKind.INVALID_INPUT, "模型请求没有新的输入")
         handled = input.messages.map(::digest)
         val allowed = if (input.requirement == ToolRequirement.NONE) emptySet() else tools.map { it.name }.toSet()
-        return current.awaitTurnAction(tid, turn, allowed)
+        return current.awaitTurnAction(tid, turn, allowed, notice)
     }
 
     private fun respondTool(message: ChatMessage, current: CodexWire, seen: MutableSet<String>) {

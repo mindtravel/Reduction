@@ -232,7 +232,8 @@ class CodexWire internal constructor(
     }
 
     /** Continue observing the active turn until the model asks for a declared tool or finishes. */
-    fun awaitTurnAction(threadId: String, turnId: String, declaredTools: Set<String>): Action {
+    fun awaitTurnAction(threadId: String, turnId: String, declaredTools: Set<String>,
+                        notice: (kind: String, message: String) -> Unit = { _, _ -> }): Action {
         var reply: String? = null
         while (true) {
             val message = readMessage()
@@ -271,6 +272,16 @@ class CodexWire internal constructor(
                     if (params?.optBoolean("willRetry") != true) {
                         throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, "Codex 请求失败")
                     }
+                    // Codex retries its own transport; without a record the wait looks like model time.
+                    val error = message.optJSONObject("params")?.optJSONObject("error")
+                    notice("retry", listOf(error?.optString("message").orEmpty(),
+                        error?.optString("additionalDetails").orEmpty()).filter(String::isNotBlank).joinToString(" | "))
+                }
+                "warning" -> {
+                    val params = message.optJSONObject("params") ?: continue
+                    val owner = params.optString("threadId")
+                    if (owner.isNotBlank() && owner != threadId) continue
+                    notice("warning", params.optString("message"))
                 }
                 "item/started", "item/completed" -> {
                     val params = message.optJSONObject("params") ?: continue

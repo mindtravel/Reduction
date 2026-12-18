@@ -141,7 +141,10 @@ internal class WorkspaceBash(
                 trace?.event("shell.first_output", JSONObject().put("elapsedNs", (at - launchStarted).coerceAtLeast(0L)))
             }
         }
-        trace?.event("shell.launch.requested",environment().put("command",command).put("actualWorkDirectory",work.toString())
+        // Record the folder the command really starts in; the no-argument environment only knows the ticket draft.
+        val commandDirectory = sandbox.commandDirectory(access.root.toFile())
+        trace?.event("shell.launch.requested",environment(access, inputPath, work).put("workspace", workspaceDescription(access))
+            .put("command",command).put("actualWorkDirectory",commandDirectory)
             .put("inputDirectory",inputPath.toString()).put("timeoutSeconds",timeout ?: JSONObject.NULL))
         val fullOutput = trace?.openTextCapture("shell-combined-output")
         val mounts = linkedMapOf<String, WorkspaceMountRequest>()
@@ -173,7 +176,7 @@ internal class WorkspaceBash(
         } else null
         val runner = WorkspaceProcessRunner(sandbox, {})
         val result = try {
-            runner.executeShell("shell", mounts.values.toList(), excluded.toList(), sandbox.commandDirectory(access.root.toFile()),
+            runner.executeShell("shell", mounts.values.toList(), excluded.toList(), commandDirectory,
                 listOf("/bin/sh", "-c", command), variables, cancellation, timeout?.toLong(), stateDirectory, channel,
                 checkCurrent = { access.check(); cancellation.ensureActive() },
                 onStarted = { pid ->
