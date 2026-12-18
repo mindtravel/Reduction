@@ -23,7 +23,8 @@ internal class DoubaoStreamingCapture(
     private val credential: () -> String,
     private val partial: (CaptureOwner, String, String) -> Unit,
     private val final: (CaptureOwner, CapturePurpose, String, String, String, String?) -> Unit,
-    private val error: (CaptureOwner, String, String) -> Unit
+    private val error: (CaptureOwner, String, String) -> Unit,
+    private val pcmOf: (ByteArray) -> ByteArray = { com.mindtravel.reduction.data.files.media.WavPcm.parse(it).data }
 ) : StreamingCapture {
 
     private class Session(val ownerId: String, val owner: CaptureOwner, val key: String, val listen: DoubaoRealtime.Listen) {
@@ -46,7 +47,7 @@ internal class DoubaoStreamingCapture(
                     if (session.streamFailure == null) {
                         val message = it.message ?: "实时语音连接中断"
                         session.streamFailure = message
-                        error(owner, captureId, message)
+                        // Not reported yet: the recording goes on and is recognized again at release.
                     }
                 }
             }
@@ -61,7 +62,10 @@ internal class DoubaoStreamingCapture(
         finish(captureId, submissionId, traceId, purpose, null)
 
     override fun finish(captureId: String, submissionId: String, traceId: String?, purpose: CapturePurpose,
-                        diagnostic: DiagnosticSpan?) {
+                        diagnostic: DiagnosticSpan?) = finish(captureId, submissionId, traceId, purpose, diagnostic, null)
+
+    override fun finish(captureId: String, submissionId: String, traceId: String?, purpose: CapturePurpose,
+                        diagnostic: DiagnosticSpan?, audio: ByteArray?) {
         val session = sessions.remove(captureId) ?: return
         diagnostic?.registerSecrets(session.key)
         val record = Record(diagnostic, captureId, submissionId, session.listen)
@@ -69,8 +73,20 @@ internal class DoubaoStreamingCapture(
             val text = try {
                 session.listen.finish()
             } catch (failure: Throwable) {
-                record.failed(stage(session), failure)
-                throw failure
+                val stage = stage(session)
+                if (!retryable(session, audio)) {
+                    record.failed(stage, failure)
+                    throw failure
+                }
+                // The whole recording is on disk, so the user is not asked to say it again.
+                // Once, on a new connection; an empty result is never retried.
+                record.retrying(stage, failure)
+                try {
+                    again(session.key, audio!!)
+                } catch (second: Throwable) {
+                    record.failed("retry", second)
+                    throw second
+                }
             }
             if (text.isBlank()) record.done("empty", text) else record.done("ok", text)
             // People speak in runs: have the next connection ready before the next press.
@@ -79,6 +95,26 @@ internal class DoubaoStreamingCapture(
             else final(session.owner, purpose, captureId, submissionId, text, traceId)
         } catch (failure: Throwable) {
             error(session.owner, captureId, failure.message ?: "实时语音识别失败")
+        }
+    }
+
+    private fun retryable(session: Session, audio: ByteArray?): Boolean =
+        !session.listen.cancelled && audio != null && audio.isNotEmpty()
+
+    private fun again(key: String, audio: ByteArray): String {
+        val pcm = pcmOf(audio)
+        val listen = realtime.listenFresh(key) { _, _ -> }
+        try {
+            var offset = 0
+            while (offset < pcm.size) {
+                val end = minOf(offset + FRAME_BYTES, pcm.size)
+                listen.send(pcm.copyOfRange(offset, end))
+                offset = end
+            }
+            return listen.finish()
+        } catch (failure: Throwable) {
+            listen.cancel()
+            throw failure
         }
     }
 
@@ -95,6 +131,12 @@ internal class DoubaoStreamingCapture(
      */
     private class Record(val span: DiagnosticSpan?, val captureId: String, val submissionId: String,
                          val listen: DoubaoRealtime.Listen) {
+        private var first: JSONObject? = null
+
+        fun retrying(stage: String, failure: Throwable) {
+            first = JSONObject().put("stage", stage).put("message", failure.message.orEmpty())
+        }
+
         fun done(status: String, text: String) {
             span?.event("capture.transcription", base(status).put("textLength", text.length), "ok")
         }
@@ -112,6 +154,12 @@ internal class DoubaoStreamingCapture(
             .put("raw", "").put("text", "").put("status", status).put("provider", "doubao-realtime")
             .put("spare", listen.usedSpare).put("spareAgeMs", listen.spareAgeMillis ?: JSONObject.NULL)
             .put("spareDiscarded", listen.spareDiscarded ?: JSONObject.NULL)
+            .put("retried", first != null).put("firstFailure", first ?: JSONObject.NULL)
+    }
+
+    private companion object {
+        /** 20 ms of 16 kHz mono PCM16, the size the microphone delivers. */
+        const val FRAME_BYTES = 640
     }
 
     override fun cancel(captureId: String) {

@@ -121,6 +121,8 @@ stateDiagram-v2
 
 **诊断**：流式听写和整段识别一样，每次松手都写 `capture.transcription`（`status` 为 ok/empty/failed），失败再写 `capture.transcription.failed`。实时链路不存文字，只记 `textLength`；另记 `stage`（open 连接未就绪 / stream 发送音频时断开 / finish 松手定稿时失败）、脱敏后的错误文字 `message`、是否用了备用连接 `spare` 及其年龄 `spareAgeMs`、备用连接被丢弃的原因 `spareDiscarded`。
 
+**流式识别失败的兜底**：连接未就绪、说话中途断开或松手定稿失败（无论是否用了备用连接），都不当场提示，录音照常继续到松手；松手后宿主用一条新连接把已落盘的整段录音（`capture.wav` 的 PCM）重新识别一次，用户不用重说。仍失败才按原样提示，诊断里 `retried=true`、`stage=retry`，首次失败记在 `firstFailure`。没识别到文字（含静音）、已取消、或没有落盘录音时不重试；重识别的连接失败不再重试。只补后半段需要服务端给出带音频时间的定稿分句，本协议的 `completed` 只有 `item_id` 和 `transcript`，仓库里也没有 `speech_stopped` 时间字段的实测，所以一律整段重识别。
+
 **中途断线时已出的文字怎么办**：作废。只有收到 `session.closed` 的定稿才进入对话或剪贴板；暂定文字只是显示，断了就清掉并提示，不会把半句当最终结果。
 
 ## 说的链路

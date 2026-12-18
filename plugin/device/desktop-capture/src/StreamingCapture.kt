@@ -20,6 +20,11 @@ interface StreamingCapture {
                diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?) =
         finish(captureId, submissionId, traceId, purpose)
 
+    /** [finish] with the persisted recording, which a provider may recognize once more if its connection broke. */
+    fun finish(captureId: String, submissionId: String, traceId: String?, purpose: CapturePurpose,
+               diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, audio: ByteArray?) =
+        finish(captureId, submissionId, traceId, purpose, diagnostic)
+
     fun cancel(captureId: String)
 
     fun releaseOwner(owner: String)

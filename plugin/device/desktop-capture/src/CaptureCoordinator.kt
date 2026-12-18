@@ -218,10 +218,11 @@ class CaptureCoordinator(
                     if (current.streaming) {
                         // The provider already holds the audio stream; the WAV is not uploaded or validated.
                         current.decision = CaptureDecision.Submitted(submission)
+                        val audio = current.audio
                         current.audio = null
                         val id = current.id
                         val purpose = current.purpose
-                        worker.execute { streaming?.finish(id, submission, traceId, purpose, diagnostic) }
+                        worker.execute { streaming?.finish(id, submission, traceId, purpose, diagnostic, audio) }
                     } else {
                         val audio = current.audio ?: throw CaptureFailure("AudioNotReady")
                         validateWav(audio)

@@ -50,6 +50,10 @@ class DoubaoRealtime(
     fun listen(apiKey: String, onPartial: (finalized: String, tentative: String) -> Unit): Listen =
         Listen(apiKey, false, onPartial).also { it.begin() }
 
+    /** Like [listen], but on a connection of its own even when a prepared one is waiting. */
+    fun listenFresh(apiKey: String, onPartial: (finalized: String, tentative: String) -> Unit): Listen =
+        Listen(apiKey, true, onPartial).also { it.begin() }
+
     /**
      * Opens the next listen connection ahead of the key press, so the press itself waits for nothing.
      * A spare that the service closed, or that sat too long, is simply thrown away.
@@ -232,6 +236,8 @@ class DoubaoRealtime(
         /** True when the session had already ended (closed or failed) before [finish] was asked for. */
         @Volatile var endedBeforeFinish = false
             private set
+        /** True when the press was cancelled; its outcome is not a failure to recover from. */
+        val cancelled: Boolean get() = turn.cancelled.get()
         /** True when the connection never became ready. */
         val connectFailed: Boolean get() = openFailure != null
         /** Frames spoken before the connection is ready; sent first, in order, once it is. */
