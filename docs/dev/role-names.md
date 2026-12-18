@@ -131,8 +131,8 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/fixtures/harness/run-agent-fixture.sh` | B | wire or stored name exercised by fixtures. |
 | `dev/local/profile-template.example/workflow/tools.json` | B | Version-1 tools.json template still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys. |
 | `dev/release/test_internal_build.py` | B | wire or stored name exercised by fixtures. |
-| `docs/data/storage/card-management.md` | B | HTTP path shared with deployed desktop/phone clients. |
 | `docs/logging/diagnostics/README.md` | B | Diagnostic event and field names recorded by older traces. |
+| `docs/overview/agent-company-handoff.svg` | B | 历史工单流程图，从原归档移出，图中保留当时的角色名。 |
 | `docs/overview/mermaid.min.js` | A | Vendored third-party bundle; the English word staff refers to parser threads, not a role. |
 | `docs/platform/windows/superagent-permission-save.md` | B | HTTP path shared with deployed desktop/phone clients. |
 | `docs/plugin/harness/agent-company/superagent-conversation-delivery.md` | B | stored result id prefix. |
