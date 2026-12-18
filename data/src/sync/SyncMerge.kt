@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.data.sync
 
+import com.mindtravel.reduction.data.storage.library.CardBatch
 import com.mindtravel.reduction.data.storage.library.MemoId
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalConflict
@@ -62,6 +63,7 @@ class PersonalBaseline internal constructor(internal val hashes: Map<String, Str
             collect("memo", snapshot.memos, { it.value }, PersonalRows::encode)
             collect("message", snapshot.messages, { it.value }, PersonalWire::message)
             collect("suggestion", snapshot.suggestions, { it.value }, PersonalRows::encode)
+            collect("batch", snapshot.batches, { it.value }, PersonalRows::encode)
             for ((id, r) in snapshot.cards) if (r is Record.Present) {
                 hashes["card-content/" + id.value] = cardContent(r.value)
                 hashes["card-files/" + id.value] = cardFiles(r.value)
@@ -86,6 +88,7 @@ internal fun changedSince(snapshot: PersonalSnapshot, base: PersonalBaseline): P
         memos = changed("memo", snapshot.memos, { it.value }, PersonalRows::encode),
         messages = changed("message", snapshot.messages, { it.value }, PersonalWire::message),
         suggestions = changed("suggestion", snapshot.suggestions, { it.value }, PersonalRows::encode),
+        batches = changed("batch", snapshot.batches, { it.value }, PersonalRows::encode),
         blobs = emptyMap()
     )
 }
@@ -94,18 +97,20 @@ internal fun changedSince(snapshot: PersonalSnapshot, base: PersonalBaseline): P
 internal fun overlay(base: PersonalSnapshot, delta: PersonalSnapshot) = base.copy(
     cards = base.cards + delta.cards, memos = base.memos + delta.memos,
     messages = base.messages + delta.messages, suggestions = base.suggestions + delta.suggestions,
+    batches = base.batches + delta.batches,
     preferences = delta.preferences, sharingPolicy = delta.sharingPolicy, conflicts = delta.conflicts, blobs = emptyMap()
 )
 
-/** Every record key a baseline names, as `kind/id`, for the four record kinds that travel as rows. */
+/** Every record key a baseline names, as `kind/id`, for the record kinds that travel as rows. */
 internal fun PersonalBaseline.recordKeys(): Set<String> =
-    hashes.keys.filterTo(mutableSetOf()) { it.substringBefore('/') in setOf("card", "memo", "message", "suggestion") }
+    hashes.keys.filterTo(mutableSetOf()) { it.substringBefore('/') in setOf("card", "memo", "message", "suggestion", "batch") }
 
 internal fun PersonalSnapshot.recordKeys(): Set<String> = buildSet {
     cards.keys.forEach { add("card/" + it.value) }
     memos.keys.forEach { add("memo/" + it.value) }
     messages.keys.forEach { add("message/" + it.value) }
     suggestions.keys.forEach { add("suggestion/" + it.value) }
+    batches.keys.forEach { add("batch/" + it.value) }
 }
 
 private val PRESENT = PersonalWire.digest(true)
@@ -216,6 +221,18 @@ object PersonalMerge {
             { message, id -> message.copy(id = id) })
         val suggestions = mergeRows("suggestion", primary.suggestions, other.suggestions, { it.value }, ::SuggestionId,
             PersonalRows::encode, { suggestion, id -> suggestion.copy(id = id) })
+        // Batches never conflict: a pruned batch stays deleted, and two versions of one batch merge
+        // entry by entry (the primary's entry, undone if either side undid it).
+        val batches = (primary.batches.keys + other.batches.keys).associateWith { id ->
+            val a = primary.batches[id]
+            val b = other.batches[id]
+            when {
+                a == null -> requireNotNull(b)
+                b == null || a == b -> a
+                a !is Record.Present || b !is Record.Present -> Record.Deleted
+                else -> Record.Present(mergeBatch(a.value, b.value))
+            }
+        }
         fun preference(field: String, a: String?, b: String?): String? {
             val old = base.hashes[field] ?: PersonalWire.digest(null)
             return if (PersonalWire.digest(a) == old) b else a
@@ -246,7 +263,18 @@ object PersonalMerge {
         }.toMap()
         val result = PersonalSnapshot(primary.libraryId, cards, memos, messages, suggestions,
             PersonalPreferences(preference("language",primary.preferences.language,other.preferences.language),
-                preference("skin",primary.preferences.skin,other.preferences.skin), portable), policy, conflicts = conflicts)
+                preference("skin",primary.preferences.skin,other.preferences.skin), portable), policy, conflicts = conflicts,
+            batches = batches)
         return result.also { it.validateRecords() }
     }
+}
+
+private fun mergeBatch(a: CardBatch, b: CardBatch): CardBatch {
+    val theirs = b.entries.associateBy { it.cardId }
+    val entries = a.entries.map { mine ->
+        val other = theirs[mine.cardId]
+        if (other != null && other.undone && other.before == mine.before && other.afterRevision == mine.afterRevision)
+            mine.copy(undone = true) else mine
+    } + b.entries.filter { entry -> a.entries.none { it.cardId == entry.cardId } }
+    return a.copy(at = minOf(a.at, b.at), entries = entries)
 }

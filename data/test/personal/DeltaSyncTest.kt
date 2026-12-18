@@ -1,7 +1,11 @@
 package com.mindtravel.reduction.data.personal
 
 import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.CardBatch
+import com.mindtravel.reduction.data.storage.library.CardBatchEntry
+import com.mindtravel.reduction.data.storage.library.CardBatchId
 import com.mindtravel.reduction.data.storage.library.MemoId
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMemo
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
@@ -74,6 +78,29 @@ class DeltaSyncTest {
         assertEquals("desktop edit", phone.card(ids[7])!!.document)
         assertNull(phone.card(ids[9]))
         assertEquals(phone.snapshot(), desktop.snapshot())
+    }
+
+    @Test fun cardBatchesTravelAndAnUndoOnEitherSideIsKept() {
+        val id = CardId("batched")
+        desktop.transaction { put(Card(id, "卡", document = "新")) }
+        val batch = CardBatchId("batch-1")
+        desktop.transaction {
+            put(CardBatch(batch, "{\"kind\":\"assistant\"}", 1L,
+                listOf(CardBatchEntry(id, Card(id, "卡", document = "旧"), card(id)!!.lifecycleRevision()))))
+        }
+        roundTrip()
+        assertEquals(desktop.transaction { cardBatch(batch) }, phone.transaction { cardBatch(batch) })
+        phone.transaction { put(cardBatch(batch)!!.let { it.copy(entries = it.entries.map { e -> e.copy(undone = true) }) }) }
+        assertEquals("delta", roundTrip().traffic?.mode)
+        assertTrue(desktop.transaction { cardBatch(batch) }!!.entries.single().undone)
+        assertEquals(phone.snapshot(), desktop.snapshot())
+    }
+
+    @Test fun aLibraryWithoutBatchesKeepsTheEarlierWireShape() {
+        phone.transaction { put(Card(CardId("plain"), "卡")) }
+        val wire = PersonalWire.encodeCatalog(phone.snapshot())
+        assertFalse(wire.has("batches"))
+        assertEquals(phone.snapshot().copy(blobs = emptyMap()), PersonalWire.decodeCatalog(wire))
     }
 
     @Test fun oldPhoneIgnoresTheDeltaOfferAndKeepsSendingTheFullImage() {

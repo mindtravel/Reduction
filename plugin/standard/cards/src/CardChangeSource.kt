@@ -11,12 +11,15 @@ data class CardChangeSource(val kind: String, val label: String? = null) {
         const val ASSISTANT = "assistant"
         const val DEVICE = "device"
         const val IMPORT = "import"
-        private val kinds = setOf(SELF, ASSISTANT, DEVICE, IMPORT)
+        /** Background card tidying; nothing writes with it yet. */
+        const val ORGANIZER = "organizer"
+        private val kinds = setOf(SELF, ASSISTANT, DEVICE, IMPORT, ORGANIZER)
 
         fun self() = CardChangeSource(SELF)
         fun assistant(label: String? = null) = CardChangeSource(ASSISTANT, shortLabel(label))
         fun device(label: String? = null) = CardChangeSource(DEVICE, shortLabel(label))
         fun import() = CardChangeSource(IMPORT)
+        fun organizer(label: String? = null) = CardChangeSource(ORGANIZER, shortLabel(label))
 
         fun shortLabel(raw: String?): String? {
             val clean = raw?.replace(Regex("[\\s\\p{Cc}]+"), " ")?.trim().orEmpty()

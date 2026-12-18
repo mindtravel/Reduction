@@ -10,7 +10,6 @@ import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.loading.tool.SearchToolService
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
-import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.host.ToolTask
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
@@ -83,10 +82,6 @@ internal fun registerWorkspaceBusiness(
         unbound(WorkspaceResearchTools.discoverySpec, "alphaxiv", resources.discoveryEnabled, "当前调用缺少研究主题上下文",
             CapabilityMetadata(risk = CapabilityRisk.READ, resources = setOf(CapabilityResource.NETWORK)))
     }
-    val materials = resources.materials
-    if (materials != null) materials.register(catalog, resources.organizeEnabled)
-    else unbound(WorkspaceMaterialTools.organizeSpec, "builtin", resources.organizeEnabled, "当前调用缺少卡片整理上下文",
-        CapabilityMetadata(provider = CapabilityProvider.CARD, resources = setOf(CapabilityResource.PATHS)))
     // A host that keeps to-dos hands workers the one shared MemoStore tool. Writes are not safe to
     // repeat and must settle through a receipt; listing the list is repeatable.
     resources.settingsGuide?.let { guide ->

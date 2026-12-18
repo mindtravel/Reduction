@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.data.sync
 
 import com.mindtravel.reduction.data.storage.library.Blob
+import com.mindtravel.reduction.data.storage.library.CardBatchId
 import com.mindtravel.reduction.data.storage.library.LibraryId
 import com.mindtravel.reduction.data.storage.library.MemoId
 import com.mindtravel.reduction.data.storage.library.MessageId
@@ -76,10 +77,12 @@ object PersonalWire {
             .put("conflicts", JSONObject().apply {
                 snapshot.conflicts.forEach { (id, record) -> put(id, PersonalRows.encode(record)) }
             })
+            // Only present once a batch exists, so a library without one keeps the earlier wire shape.
+            .apply { if (snapshot.batches.isNotEmpty()) put("batches", records(snapshot.batches, { it.value }, PersonalRows::encode)) }
     }
 
     internal fun fields(obj: JSONObject, vararg names: String) {
-        require(obj.keys().asSequence().toSet() == names.toSet()) { "Unexpected personal library fields" }
+        require(obj.keys().asSequence().toSet() - "batches" == names.toSet()) { "Unexpected personal library fields" }
     }
 
 
@@ -118,7 +121,10 @@ object PersonalWire {
             conflicts = conflicts.keys().asSequence().associateWith { id ->
                 val row = conflicts.getJSONArray(id)
                 checked(row, { PersonalRows.conflict(id, row) }, PersonalRows::encode)
-            }
+            },
+            batches = obj.optJSONArray("batches")?.let { rows ->
+                records(rows, ::CardBatchId) { id, row -> checked(row, { PersonalRows.batch(id, row) }, PersonalRows::encode) }
+            }.orEmpty()
         ).also { it.validateRecords() }
     }
 

@@ -236,6 +236,8 @@ internal class DesktopBridge(
             "moved" -> "moved"
             "deleted" -> "deleted"
             "restored" -> "restored"
+            "undone" -> "undone"
+            "partial", "skipped" -> "partial"
             "version_conflict", "path_conflict", "operation_conflict" -> "conflict"
             "scope_changed", "not_found", "invalid" -> "rejected"
             "limit" -> "limit"
