@@ -37,7 +37,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `data/src/storage/library/PersonalTypes.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
 | `data/src/storage/library/RoleNameMigration.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
 | `data/test/personal/RoleNameMigrationTest.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
-| `dev/build/prompts/build-prompt-pack.mjs` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
 | `dev/build/web-layout.json` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/dev/fixtures/harness/runtime_isolation.py` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/dev/fixtures/harness/test_artifact_launcher.py` | B | wire or stored name exercised by fixtures. |
@@ -55,7 +54,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/integration/desktop-windows/test/host/DesktopSettingsMigrationContract.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
 | `dev/checks/integration/desktop-windows/test/integration/workflow/SuperAgentDesktopEntryTest.kt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `dev/checks/integration/desktop-windows/test/integration/workflow/WorkerRoleContract.kt` | A | Historical session/endpoint retained for already-registered clients; no current launcher is renamed. |
-| `dev/checks/integration/desktop-windows/test/integration/workflow/WorkflowPromptCardContract.kt` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/assistant-dialogue.txt` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/assistant-legacy.txt` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
 | `dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/prompts/consult.txt` | A | Fixture copy of the 1.0.159 release config; proves old files and keys are still read. |
@@ -87,8 +85,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/plugin/harness/superagent/README.md` | A | Migration note naming the retired components it replaces. |
 | `dev/checks/plugin/model/README.md` | A | Dev note about the already-archived legacy harness and removed observation script. |
 | `dev/checks/plugin/model/model-combinations.mjs` | B | wire or stored name exercised by fixtures. |
-| `dev/checks/plugin/skill/prompt-pack.test.mjs` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
-| `dev/checks/plugin/skill/workflow-policy.test.mjs` | B | Reads the bundled version-1 tools.json keys this release still writes. |
 | `dev/checks/plugin/standard/settings/shared-model-settings-ui.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/plugin/standard/tasks/activity/activity-contract.type-test.ts` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/standard/tasks/question-inbox-contract.mjs` | B | served web-bundle filename/selector kept for installed clients; wire actor/route value mirrored by fixtures. |
@@ -128,17 +124,7 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `platform/android/test/sync/PhoneTaskAuthorityTest.kt` | B | paired-phone operation name. |
 | `platform/windows/native/pet.cs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/skill/alphaxiv-research/SKILL.md` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
-| `plugin/skill/prompt-pack.json` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
-| `plugin/skill/prompts/roles/staff.md` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
-| `plugin/skill/prompts/workflow/handoff.txt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
-| `plugin/skill/prompts/workflow/organize.txt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
-| `plugin/skill/prompts/workflow/plan.txt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
-| `plugin/skill/prompts/workflow/question-wording.txt` | A | Finalised prompt text owned by the user; the field name is not edited. |
-| `plugin/skill/prompts/workflow/staff-skills.txt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
-| `plugin/skill/prompts/workflow/work.txt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `plugin/skill/src/common/PromptPack.kt` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
-| `plugin/skill/src/jvm/PromptSources.kt` | B | prompt lookup key. |
-| `plugin/skill/test/kotlin/harness/prompts/PromptSourcesConfigureTest.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
 | `plugin/standard/cards/ui/card-reading.js` | B | stored event name shared with the task plugin. |
 | `plugin/standard/cards/ui/cards.js` | B | stored URL fragment. |
 | `plugin/standard/cards/ui/source-storage.js` | B | HTTP path shared with deployed desktop/phone clients. |

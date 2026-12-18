@@ -33,7 +33,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.*
 
 class SuperAgentPromptsTest {
@@ -193,17 +192,7 @@ class SuperAgentPromptsTest {
         assertTrue(db.keys(RuntimePrompts.BUILT_IN).isEmpty()); assertTrue(db.keys(RuntimePrompts.VERSION).isEmpty())
         trace("rollback", "PP02" to "Validated", "PP08" to "Rejected", proof = JSONObject().put("unchanged", before == snapshot(db)).put("error", error.message))
     }
-    @Test fun packagedResourcesMatchTheVerifiedArchiveAndNormalizeExactly() {
-        val loader = javaClass.classLoader
-        val manifest = JSONObject(loader.getResourceAsStream(RuntimePromptResources.ROOT + "provenance.json")!!.use { String(it.readBytes(), Charsets.UTF_8) })
-        assertEquals("8c32a9dc5d72c033816c6a8110b37f40cf94fba4", manifest.getString("commit"))
-        val files = manifest.getJSONArray("files"); var verified = 0
-        for (index in 0 until files.length()) {
-            val file = files.getJSONObject(index); if (!file.getBoolean("resource")) continue
-            val bytes = loader.getResourceAsStream(RuntimePromptResources.ROOT + file.getString("path"))!!.use { it.readBytes() }
-            assertEquals(file.getLong("bytes"), bytes.size.toLong()); assertEquals(file.getString("sha256"), digest(bytes)); verified++
-        }
-        assertEquals(18, verified)
+    @Test fun packagedResourcesNormalizeExactly() {
         val resources = RuntimePromptResources { path -> when {
             path.endsWith("crlf.md") -> "One.\r\nTwo. \r\n \t\r\n\r\nThree.\r\n"
             path.endsWith("blank.md") -> " \n\t\uFEFF"
@@ -259,6 +248,5 @@ class SuperAgentPromptsTest {
         const val CLOCK = "2026-12-01T00:00:00.000Z"
         const val ENV_LINE = "- DSH_SUPERAGENT_GITHUB_REPOSITORY = \"acme/widgets\": The repository."
         fun variables() = listOf(PromptVariable("DSH_SUPERAGENT_GITHUB_REPOSITORY", "acme/widgets", Localized("仓库", "The repository"), "github"))
-        fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
 }

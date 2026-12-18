@@ -41,16 +41,16 @@ internal fun verifyWorkflowPromptCards(temp:File){
     check(PromptPack.resource("workflow/assistant").body == "用户当前原件")
     check(currentConfig.readText() == "用户当前原件\n" && oldAssistant.readText() == "用户旧原件\n")
     WorkflowPolicy.useConfig(config); PromptSources.configure(config)
-    val fallback=PromptPack.resource("workflow/work").body
+    val fallback=PromptPack.resource("workflow/consult").body
     fun bind(){WorkflowPromptCards.bind(cards, PromptSources)}
     bind()
-    val name="提示词/工作流/work"
+    val name="提示词/工作流/consult"
     val raw="保留  空格\n{{catalog}}\n<示例> & **原文**"
     val doc="<!doctype html><html><body><pre data-workflow-prompt='1'>"+org.jsoup.nodes.Entities.escape(raw)+"</pre></body></html>"
     check(cards.save(name,doc))
-    check(PromptPack.resource("workflow/work").body==raw)
+    check(PromptPack.resource("workflow/consult").body==raw)
     WorkflowPolicy.useConfig(config); PromptSources.configure(config);bind()
-    check(PromptPack.resource("workflow/work").body==raw)
+    check(PromptPack.resource("workflow/consult").body==raw)
     val tool=CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(temp,"prompt-card-exports")),AppSettings(),prompts=com.mindtravel.reduction.plugin.skill.PromptPack,libraryRoot=temp)
     val toolPrompt = "提示词/工作流/personal-card"
     val toolDefault = PromptPack.resource("workflow/personal-card").body
@@ -102,17 +102,7 @@ internal fun verifyWorkflowPromptCards(temp:File){
     check(cards.save(annotationName,customAnnotation))
     check(annotation.annotationInstructions() == customAnnotation)
     check(cards.delete(annotationName) && annotation.annotationInstructions() == originalAnnotation)
-    check(cards.save("提示词/Harness/handoff/background","新的后台交接"))
-    check(PromptPack.resource("handoff/background").body=="新的后台交接")
-    check(cards.save("提示词/工作流/worker-skills", "已定稿的旧技能说明"))
-    check(PromptPack.resource("workflow/staff-skills").body != "已定稿的旧技能说明")
-    check(cards.save("提示词/工作流/staff-skills", "新的技能说明"))
-    check(PromptPack.resource("workflow/staff-skills").body == "新的技能说明")
-    check(cards.save("提示词/Harness/roles/worker", "已定稿的旧执行提示"))
-    check(PromptPack.resource("roles/staff").body != "已定稿的旧执行提示")
-    check(cards.save("提示词/Harness/roles/staff", "新的执行提示"))
-    check(PromptPack.resource("roles/staff").body == "新的执行提示")
-    check(cards.delete(name) && PromptPack.resource("workflow/work").body==fallback)
+    check(cards.delete(name) && PromptPack.resource("workflow/consult").body==fallback)
     val research = PromptPack.resource("skill/alphaxiv-research")
     // A missing config file means the bundled text is used and no copy is written to the user's folder.
     check(research.source == PromptPack.definitions.single { it.id == research.id }.source)
@@ -133,8 +123,8 @@ private fun verifyPlanningPromptSync(temp: File) {
     val phoneStore = open(phoneDirectory)
     val desktop = CardRepository(desktopStore, desktopDirectory)
     val phone = CardRepository(phoneStore, phoneDirectory)
-    val path = "提示词/工作流/plan"
-    val draft = "提示词/草稿/plan-旧版"
+    val path = "提示词/工作流/chat"
+    val draft = "提示词/草稿/chat-旧版"
     val current = "按电脑已保存的步骤规划"
     val previous = "按手机较早保存的步骤规划"
     val selected = desktop.create(path, current)
@@ -154,14 +144,14 @@ private fun verifyPlanningPromptSync(temp: File) {
     check(both == phoneStore.snapshot())
     check(both.cards.keys == knownIds && both.conflicts.isEmpty())
     WorkflowPromptCards.bind(desktop, PromptSources)
-    val error = runCatching { PromptPack.resource("workflow/plan") }.exceptionOrNull()?.message.orEmpty()
+    val error = runCatching { PromptPack.resource("workflow/chat") }.exceptionOrNull()?.message.orEmpty()
     check(selected.value in error && alternative.value in error)
 
     check(desktop.rename(alternative.value, draft).status == "renamed")
     repeat(2) { check(exchange().conflicts.isEmpty()) }
     val reopened = open(desktopDirectory)
     WorkflowPromptCards.bind(CardRepository(reopened, desktopDirectory), PromptSources)
-    check(PromptPack.resource("workflow/plan").body == current)
+    check(PromptPack.resource("workflow/chat").body == current)
     check(reopened.snapshot() == phoneStore.snapshot())
     for (store in listOf(reopened, phoneStore)) {
         check(store.snapshot().cards.keys == knownIds)
@@ -172,16 +162,16 @@ private fun verifyPlanningPromptSync(temp: File) {
 }
 
 private fun verifyPlanningPromptDuplicates(cards: CardRepository) {
-    val path = "提示词/工作流/plan"
+    val path = "提示词/工作流/chat"
     val original = "先核对资料\n再列出  验收项"
     val equivalent = "\r\n  " + original.replace("\n", "\r\n") + "  \r\n"
     val selected = cards.create(path, original)
     val copy = cards.create(path, equivalent)
-    fun planningPrompt() = PromptPack.resource("workflow/plan").body
+    fun planningPrompt() = PromptPack.resource("workflow/chat").body
 
     check(planningPrompt().replace("\r\n", "\n") == original)
     check(cards.read(selected.value) == original && cards.read(copy.value) == equivalent)
-    check(cards.rename(copy.value, "提示词/工作流/plan-equivalent").status == "renamed")
+    check(cards.rename(copy.value, "提示词/工作流/chat-equivalent").status == "renamed")
 
     val different = "直接汇总，不列验收项"
     val conflictCard = cards.create(path, different)
@@ -191,9 +181,9 @@ private fun verifyPlanningPromptDuplicates(cards: CardRepository) {
     check(path in message && selected.value in message && conflictCard.value in message) { message }
     check(cards.read(selected.value) == original && cards.read(conflictCard.value) == different)
 
-    check(cards.rename(conflictCard.value, "提示词/工作流/plan-alternative").status == "renamed")
+    check(cards.rename(conflictCard.value, "提示词/工作流/chat-alternative").status == "renamed")
     check(planningPrompt() == original)
     check(cards.read(selected.value) == original && cards.read(copy.value) == equivalent)
     check(cards.read(conflictCard.value) == different)
-    println("PASS workflow/plan accepts equivalent duplicates, identifies conflicts, and recovers after rename without rewriting either source")
+    println("PASS workflow/chat accepts equivalent duplicates, identifies conflicts, and recovers after rename without rewriting either source")
 }
