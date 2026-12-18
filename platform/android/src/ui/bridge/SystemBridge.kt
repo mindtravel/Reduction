@@ -49,6 +49,12 @@ class SystemBridge(
         return true
     }
 
+    /** Opens the system page for choosing the default assistant. The user makes the choice there. */
+    fun openAssistantSettings(): Boolean {
+        activity.runOnUiThread { activity.openAssistantSettings() }
+        return true
+    }
+
     fun copyText(text: String) {
         activity.runOnUiThread {
             val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
