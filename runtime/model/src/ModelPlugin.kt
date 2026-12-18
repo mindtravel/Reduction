@@ -29,6 +29,9 @@ interface ModelPlugin : PluginModelContract {
 
     /** This vendor's web search at [endpoint], when it offers one. */
     fun search(endpoint: String): SearchGateway? = null
+
+    /** How [adapter] recognises a custom address that speaks its protocol; null when it cannot tell. */
+    fun probe(adapter: String): EndpointProbe? = null
 }
 
 /** The host's connections to model services that are reached through it. Offered to plugins as a service. */
