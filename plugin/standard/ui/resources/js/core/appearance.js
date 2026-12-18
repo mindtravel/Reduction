@@ -207,9 +207,11 @@ const EN = {
   '模型 ID': 'Model ID',
   'API 密钥': 'API key',
   'API 兼容 Chat Completions。按服务商要求填写版本路径（如 /v1）。': 'Use a Chat Completions endpoint. Include the provider’s version path if required, such as /v1.',
-  'API 兼容 Chat Completions；自定义接口可在“高级”里改用 Messages。按服务商要求填写版本路径（如 /v1）。': 'Use a Chat Completions endpoint; a custom endpoint can switch to Messages under Advanced. Include the provider’s version path if required, such as /v1.',
-  '高级': 'Advanced',
-  '协议': 'Protocol',
+  '自定义接口只需填地址、模型和密钥，接口类型在保存时自动识别。按服务商要求填写版本路径（如 /v1）。': 'A custom endpoint needs only its address, model and key; the interface type is detected when you save. Include the provider’s version path if required, such as /v1.',
+  '接口类型': 'Interface type',
+  '保存时自动识别接口类型': 'The interface type is detected when you save',
+  '正在识别接口类型…': 'Detecting the interface type…',
+  '有接口未能自动识别，请看对应模型下的说明。': 'An interface could not be detected. See the note under that model.',
   '会话头名': 'Session header name',
   '自定义请求头': 'Custom headers',
   '可留空': 'Optional',
@@ -737,6 +739,8 @@ const EN = {
 /** @type {Array<[RegExp, string]>} */
 const PHRASES = [
   [/^不可用：(.+)$/, 'Unavailable: $1'],
+  [/^已识别：(.+)$/, 'Detected: $1'],
+  [/^接口类型：(.+)$/, 'Interface type: $1'],
   [/^Reduction 电脑端 · (.+) · 朗读缓存 (.+) MB$/, 'Reduction desktop · $1 · Speech cache $2 MB'],
   [/^已复制到剪贴板：(.*)$/, 'Copied to clipboard: $1'],
   [/^已删除卡片“(.+)”$/, 'Deleted card "$1"'],
