@@ -7,12 +7,12 @@ import org.junit.Test
 import java.time.Instant
 
 /**
- * Additional upstream core-engine.spec.ts behaviors: pause, timeout, authorization,
- * reply routing, followed-thread closure and recovery. All transitions use Engine.
+ * Engine behaviors the runtime relies on: intake, acceptance, stop, pause, timeout,
+ * authorization, reply routing, followed-thread closure and recovery. All transitions use Engine.
  * The external ports only record/enqueue; callbacks are explicit test actions.
  */
 class SuperAgentCoreEdgesTest {
-    /** Engine.receive must compare normalized instants, as pinned Intake does. */
+    /** Engine.receive must compare normalized instants. */
     @Test fun threadLastAtTracksTheNewestInstantAcrossCompactOffsets() {
         val h = Harness()
         val observed = listOf("early" to "2026-09-23T12:30:00+0800", "later" to "2026-09-23T05:00:00Z").map { (id, at) ->
@@ -23,6 +23,41 @@ class SuperAgentCoreEdgesTest {
             listOf("2026-09-23T04:30:00.000Z", "2026-09-23T04:30:00.000Z"),
             listOf("2026-09-23T05:00:00.000Z", "2026-09-23T05:00:00.000Z")
         ), observed)
+    }
+    @Test fun aTriggerIsStoredOnceAndOneEvaluationPerThreadLeavesLaterArrivalsForTheNextBatch() {
+        val h = Harness()
+        assertEquals("stored", h.engine.receive(h.trigger("one")))
+        assertEquals("duplicate", h.engine.receive(h.trigger("one")))
+        assertEquals(listOf("one"), h.repo.threads.get("chat:main")!!.pending)
+        h.engine.evaluateDue()
+        h.tick(1); assertEquals("stored", h.engine.receive(h.trigger("two"))); h.engine.evaluateDue()
+        assertEquals(1, h.requests.size)
+        assertEquals(listOf("one"), h.engine.candidate("one")!!.triggers.map { it.id })
+        assertEquals(listOf("two"), h.repo.threads.get("chat:main")!!.pending)
+    }
+    @Test fun acceptingTheSameTriggerAgainReturnsItsOneTicket() {
+        val h = Harness()
+        val id = h.accept()
+        val first = h.repo.decisions.byThread("chat:main").single()
+        val again = h.engine.decide("one", h.outcome().copy(title = "Other"))
+        assertEquals(first.id, again.id)
+        assertEquals(id, again.ticketId)
+        h.engine.reevaluate("one"); h.engine.evaluateDue()
+        assertEquals(listOf(id), h.repo.tickets.list().map { it.id })
+        assertEquals("Work", h.repo.tickets.get(id)!!.title)
+        assertEquals(1, h.starts.size)
+    }
+    @Test fun aHumanStopEndsTheTicketAndALaterMessageGoesToANewEvaluation() {
+        val h = Harness()
+        val id = h.accept()
+        val running = h.repo.tickets.get(id)!!.assignments.single().id
+        assertEquals("stopped", h.engine.stopTicket(id, "Enough").ended!!.outcome)
+        assertEquals(listOf(id to running), h.stops)
+        h.tick(1); h.engine.receive(h.trigger("later")); h.engine.evaluateDue()
+        assertEquals("stopped", h.repo.tickets.get(id)!!.ended!!.outcome)
+        assertEquals(1, h.starts.size)
+        assertTrue(h.repo.triggers.disposition("later")!!.fanout.isEmpty())
+        assertEquals(listOf("later"), h.engine.candidate("later")!!.triggers.map { it.id })
     }
     @Test fun undeliveredEvalNeverExpiresAndThirdDeliveredExpiryBecomesUnavailable() {
         val h = Harness()
@@ -212,6 +247,7 @@ class SuperAgentCoreEdgesTest {
         val requests = mutableListOf<String>()
         val released = mutableListOf<String>()
         val starts = mutableListOf<Pair<String, String>>()
+        val stops = mutableListOf<Pair<String, String>>()
         val sent = linkedMapOf<String, OutboundMessage>()
         val withdrawn = mutableListOf<String>()
         val engine = Engine(EngineOptions(repo, policy = { object : Policy {
@@ -229,7 +265,7 @@ class SuperAgentCoreEdgesTest {
             }, executor = object : Executor {
                 override fun start(ticket: Ticket, assignment: Assignment) { starts.add(ticket.id to assignment.id) }
                 override fun deliver(ticket: Ticket, assignment: Assignment) {}
-                override fun stop(ticket: Ticket, assignment: Assignment, reason: String) {}
+                override fun stop(ticket: Ticket, assignment: Assignment, reason: String) { stops.add(ticket.id to assignment.id) }
             }, outbox = object : Outbox {
                 override fun send(message: OutboundMessage) { sent.putIfAbsent(message.id, message) }
                 override fun status(id: String) = if (id in sent) "pending" else null

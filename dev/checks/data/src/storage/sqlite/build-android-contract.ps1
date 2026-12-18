@@ -18,13 +18,7 @@ New-Item -ItemType Directory -Path ($evidence+'/source'),($evidence+'/classes'),
 $java=Join-Path $JavaHome 'bin/java.exe'
 $jar=Join-Path $JavaHome 'bin/jar.exe'
 $keytool=Join-Path $JavaHome 'bin/keytool.exe'
-$selectionFile=Join-Path $root 'dev/checks/plugin/harness/superagent/isolated-inputs.json'
-$selection=Get-Content -LiteralPath $selectionFile -Raw | ConvertFrom-Json
 $sources=@(
-    Get-ChildItem (Join-Path $root $selection.coreProduction) -Filter '*.kt'
-    Get-ChildItem (Join-Path $root $selection.coreFixtures) -Filter '*.kt'
-    foreach ($directory in $selection.directories) { Get-ChildItem (Join-Path $root $directory) -Filter '*.kt' }
-    foreach ($source in $selection.production) { Get-Item (Join-Path $root $source) }
     Get-Item (Join-Path $root 'data/src/storage/sqlite/SqliteDatabase.kt')
     Get-Item (Join-Path $root 'runtime/api/src/Cancellation.kt')
     Get-Item (Join-Path $root 'data/testFixtures/sqlite/SqliteContractCases.kt')
@@ -33,16 +27,11 @@ $sources=@(
 )
 if (($sources | Group-Object Name | Where-Object Count -gt 1)) { throw 'Duplicate frozen names' }
 $manifest=@()
-Copy-Item -LiteralPath $selectionFile -Destination ($evidence+'/isolated-inputs.json')
-$manifest+=@{path=$selectionFile;frozen=($evidence+'/isolated-inputs.json');sha256=(Get-FileHash -LiteralPath $selectionFile).Hash.ToLowerInvariant()}
 foreach ($source in $sources) {
     $frozen=Join-Path ($evidence+'/source') $source.Name
     Copy-Item -LiteralPath $source.FullName -Destination $frozen
     $manifest+=@{path=$source.FullName;frozen=$frozen;sha256=(Get-FileHash -LiteralPath $frozen).Hash.ToLowerInvariant()}
 }
-$golden=Join-Path $root $selection.coreGolden
-Copy-Item -LiteralPath $golden -Destination ($evidence+'/upstream-conformance.json')
-$manifest+=@{path=$golden;frozen=($evidence+'/upstream-conformance.json');sha256=(Get-FileHash -LiteralPath $golden).Hash.ToLowerInvariant()}
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath ($evidence+'/inputs.json')
 $dependencies=@('kotlin-stdlib-2.0.21.jar','annotations-13.0.jar','junit-4.13.2.jar','hamcrest-core-1.3.jar') | ForEach-Object { Join-Path $DependencyDirectory $_ }
 $compiler=(Get-ChildItem -LiteralPath $CompilerDirectory -Filter '*.jar').FullName -join ';'
@@ -67,10 +56,9 @@ try {
     foreach ($dex in Get-ChildItem ($evidence+'/dex') -Filter '*.dex') {
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$dex.FullName,$dex.Name) | Out-Null
     }
-    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,($evidence+'/upstream-conformance.json'),'superagent/upstream-conformance.json') | Out-Null
     $entry=$archive.CreateEntry('assets/source-manifest.json')
     $writer=[IO.StreamWriter]::new($entry.Open(),[Text.UTF8Encoding]::new($false))
-    try { $writer.Write((@{package=$Package;inputs=$manifest;expectedChecks=55}|ConvertTo-Json -Depth 7)) } finally { $writer.Dispose() }
+    try { $writer.Write((@{package=$Package;inputs=$manifest;expectedChecks=15}|ConvertTo-Json -Depth 7)) } finally { $writer.Dispose() }
 } finally { $archive.Dispose() }
 & $keytool -genkeypair -alias contract -keystore ($evidence+'/test.keystore') -storepass android -keypass android -dname 'CN=Reduction SQL Contract' -keyalg RSA -keysize 2048 -validity 30 *> ($evidence+'/keytool.log')
 if ($LASTEXITCODE -ne 0) { throw 'Could not generate isolated test key' }

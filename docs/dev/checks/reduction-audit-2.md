@@ -10,7 +10,7 @@
 
 1. **Android 基本是平台适配层，不是重复实现。** 大部分子目录只包装 Android API（AudioRecord/AudioTrack/MediaStore/KeyStore/AlarmManager/WebView/SSH）。真正与共享代码重复的集中在 4 处：卡片资产模型、卡片分页切片、Mika 工具声明、KeyStore/迁移小工具，合计约 **350–600 行**。另有 `AccountComputerGateway`（252 行）生产未接线，但它的偏好常量仍被 `AccountWebMessages` 使用，删除前要产品确认。Android 不是把仓库砍掉 30–50% 的杠杆。
 2. **发布工具是最大的一块可删冗余。** 至少 8 套“恢复/复用”机制和 2 套完整公网发布器（路由式 `android_transport` 与文件式 `publish_files`）在防同类事故。最小可用流程约 **4,800–5,500 行源码 + 3,000–4,000 行测试**，能从当前 12,981 + 11,542 行砍掉约 **60%**。这两天两次真实事故（旧源码检查点、`runtime/` 命名空间提示词漏冻结）正好暴露的是“检查点身份不只按源码”和“归档用黑名单”两处过度设计。
-3. **测试比产品多，但“可安全删”的比例不高。** 132k 行里约 **3.4%（4,500 行）** 可低风险删/并；再合并重复层可到 **10–14k 行**。真正的大头是 **约 120k 行 golden/参考 JSON 夹具**（其中 `policy-conformance.json` 79,397 行、`upstream-conformance.json` 35,226 行），它们不是“测试代码”，但按行数算最影响总量。
+3. **测试比产品多，但“可安全删”的比例不高。** 132k 行里约 **3.4%（4,500 行）** 可低风险删/并；再合并重复层可到 **10–14k 行**。真正的大头是 **约 120k 行 golden/参考 JSON 夹具**（其中 `policy-conformance.json` 79,397 行、`upstream-conformance.json` 35,226 行），它们不是“测试代码”，但按行数算最影响总量。（后续：这两份上游一致性基准及其生成器已删除。）
 4. **离 30–50% 有差距。** 只靠“删重复实现、精简代码”，现实可达约 **−13% 到 −18%**（约 35–50k 行）。要把总量压到 −30% 以上，必须同时处理 golden 夹具（重建/压缩/按需生成）或退役 CI、历史迁移、旧发布路由，而不是继续找产品里的重复类。
 
 ---
@@ -156,7 +156,7 @@
 | 其他（`tests/`、Go 测试） | ~1,790 | |
 | **合计** | **约 132,374** | 与 brief 的 132,385 基本一致 |
 
-夹具单独看：`policy-conformance.json` 79,397 行、`upstream-conformance.json` 35,226 行、`management-reference.json` 5,603 行，合计约 **120k 行**，都由生成脚本产出（`policy-conformance.mjs`、`management-reference.mjs`）。这些不是“测试逻辑”，但按行数算，是总量最大的单一来源。
+夹具单独看：`policy-conformance.json` 79,397 行、`upstream-conformance.json` 35,226 行、`management-reference.json` 5,603 行，合计约 **120k 行**，都由生成脚本产出（`policy-conformance.mjs`、`management-reference.mjs`）。这些不是“测试逻辑”，但按行数算，是总量最大的单一来源。（后续：前两份及 `policy-conformance.mjs` 已随上游一致性基准删除，`management-reference.json` 仍在。）
 
 ### 3.2 五类可疑测试
 

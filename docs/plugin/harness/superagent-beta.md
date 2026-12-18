@@ -476,15 +476,14 @@ stateDiagram-v2
 
 测试：`plugin/standard/chat/test/conversation/OneConversationTest.kt` 用两份真实个人库和真实加密同步走完 PE01–PE08、OB01–OB05；`SyncedTurnsTest.kt` 覆盖判定和只念一次的边界。
 
-## 实现原则：引擎照搬，新东西都是胶水
+## 实现原则：复用引擎，不另造一套
 
-SuperAgent 引擎是对固定上游的等价移植（文件头标着 “Port of pinned SuperAgent”）。这次改造不改它，也不复制一份来改：
+SuperAgent 引擎（`plugin/harness/superagent/core` 和 `runtime`）最初移植自公开原型，现在是 Reduction 自己维护的代码，不再与上游对齐：
 
-- **引擎原样复用。** beta 依赖现有的 `plugin/harness/superagent/core` 和 `runtime` 模块，不 fork、不拷贝。工单、派工、评估、会话收件箱、出站、执行器的规则都用引擎现成的。
-- **新代码写在胶水层。** 全局装配、工单到工作区的对照、对话接入主会话、旁支、手机入口，都放在宿主和 beta 插件里。
+- **引擎只有一份。** beta 依赖现有的 `plugin/harness/superagent/core` 和 `runtime` 模块，不 fork、不拷贝。工单、派工、评估、会话收件箱、出站、执行器的规则都用引擎现成的。
+- **装配写在宿主和 beta 插件里。** 全局装配、工单到工作区的对照、对话接入主会话、旁支、手机入口，都放在宿主和 beta 插件里。
 - **先找引擎已有的机制，再写新的。** 例如：全局一套 = 用一个状态目录装配一个现成的 `WorkspaceRuntime`；工单的工作区 = 引擎已有的执行目录；并入主线 = 会话收件箱已有的“下一步”和“只入历史”两种投递；不评估 = 先看引擎的策略模式能否表达。
-- **万不得已才动引擎。** 某件事只有改引擎文件才能做时，停下来写明：哪个文件、改哪几行、为什么胶水层做不到、上游对应位置是什么，由你决定。改动要小到将来跟上游同步时能一眼认出。
-- **每个阶段报告两个数：** 胶水层改了多少行，引擎文件改了多少行。后者应当是 0。
+- **需要时直接改引擎。** 规则放在引擎里更合适时就改引擎，同时更新 [测试交接](../../../dev/checks/plugin/harness/superagent/README.md) 列出的对应测试和本文。
 
 ## 三块改动互不相识
 

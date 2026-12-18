@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.plugin.harness.superagent.runtime
 
 import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
-import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
 import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
 import com.mindtravel.reduction.plugin.harness.superagent.core.Origin
 import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
@@ -27,91 +26,65 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourceP
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.allowedSender
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.anyoneAllowed
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.array
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.assessmentOutcome
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.directionAllowed
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.listedBot
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.obj
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.policyEffects
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.policyVersion
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Inputs and expected observations were recorded by the unmodified pinned upstream policy.ts. */
+/** Admission, mandate revalidation, assessment conversion and policy effects of the Reduction policy. */
 class SuperAgentPolicyTest {
-    private val corpus:Map<String,Any?> by lazy {
-        val text=requireNotNull(javaClass.getResourceAsStream("/superagent/policy-conformance.json")).bufferedReader().use{it.readText()}
-        obj(PolicyJson.parse(text),"policy oracle").also{
-            assertEquals("8c32a9dc5d72c033816c6a8110b37f40cf94fba4",it["commit"])
-            assertEquals("actual-pinned-upstream-policy",it["scope"])
-        }
+    private val at="2026-12-01T00:00:00.000Z"
+    private val main=ThreadRef("chat","main")
+    private val listening=SourceScope{_,_->ScopeResult(true,false,"room")}
+    private fun settings(mode:String,vararg allowed:String)=SuperAgentSettings(eval=EvalConfig(mode=mode),
+        policy=PolicyConfig(rules=listOf(Rule("copy","Copy",true,"Copy.")),sources=mapOf("chat" to SourcePolicy(allowed.map{AllowedSender(it)}))))
+    private fun request(actor:String,addressed:String?="direct")=
+        Trigger("t-"+actor,"chat",listOf(main),ActorRef("chat",actor),true,at,"Copy.",emptyMap(),addressed=addressed)
+    private fun thread()=AgentThread("chat:main",main,at)
+    @Test fun onlyListedSendersWhoAddressTheAgentGetAnExplicitMandate() {
+        val policy=SettingsPolicy(settings("off","alice"),listening)
+        val listed=policy.gate(request("alice"),thread(),emptyList())
+        assertTrue(listed.admissible);assertEquals("explicit",listed.strength);assertEquals("addressed",listed.basis!!["via"])
+        assertEquals("not_a_member",policy.gate(request("mallory"),thread(),emptyList()).reason)
+        assertEquals("no_mention",policy.gate(request("alice",null),thread(),emptyList()).reason)
+        assertEquals("not_human",policy.gate(request("robot").copy(human=false),thread(),emptyList()).reason)
     }
-    private fun rows(name:String)=array(corpus[name],name).map{obj(it,name)}
-    private fun json(value:Any?)=JSONObject(PolicyJson.stringify(value))
-    private fun scope(value:Any?):SourceScope {
-        val fields=obj(value,"scope")
-        return SourceScope{_,_->ScopeResult(fields["listened"]==true,fields["observed"]==true,fields["row"] as? String,fields["reason"] as? String)}
+    @Test fun removingTheRequesterRevokesTheMandateAndReachesItsTicketAsAnEffect() {
+        val before=settings("off","alice");val after=settings("off")
+        val basis=SettingsPolicy(before,listening).gate(request("alice"),thread(),emptyList()).basis!!
+        val mandate=Mandate("explicit",policyVersion(before),basis,ActorRef("chat","alice"),"Copy.")
+        assertTrue(SettingsPolicy(before,listening).revalidate(mandate))
+        assertFalse(SettingsPolicy(after,listening).revalidate(mandate))
+        assertFalse(SettingsPolicy(before,SourceScope{_,_->ScopeResult(false,reason="off")}).revalidate(mandate))
+        val effects=policyEffects(listOf(ticket("kept",mandate)),before,after){listening}
+        assertEquals(false,effects.getValue("kept")["requesterAllowed"])
+        assertTrue(policyEffects(listOf(ticket("kept",mandate)),before,before){listening}.isEmpty())
     }
-    private fun compare(label:String,expected:Any?,actual:Any?) {
-        fun equal(a:Any?,b:Any?):Boolean=when {
-            a is Map<*,*>&&b is Map<*,*>->a.keys==b.keys&&a.keys.all{equal(a[it],b[it])}
-            a is List<*>&&b is List<*>->a.size==b.size&&a.indices.all{equal(a[it],b[it])}
-            a is Number&&b is Number->a.toDouble()==b.toDouble()
-            else->a==b
-        }
-        assertTrue("$label\nexpected="+PolicyJson.stringify(expected)+"\nactual="+PolicyJson.stringify(actual),equal(expected,actual))
+    @Test fun assessmentNeedsEveryEnabledRuleAndOnlyAcceptsSettledMatchedWork() {
+        val auto=settings("auto","alice")
+        fun assessed(matched:Boolean,judged:List<RuleAssessment> =listOf(RuleAssessment("copy","Asked",matched)),
+                     direction:AdmissionDirection=AdmissionDirection(true,"specified",false,"Copy it"))=
+            Assessment("accept",judged,direction,"Copy","Copy the file","Asked","Copy it please")
+        assertEquals(listOf("copy"),(assessmentOutcome(assessed(true),auto,"explicit") as Outcome.Accept).rules)
+        assertTrue(assessmentOutcome(assessed(false),auto,"explicit") is Outcome.Ignore)
+        assertTrue(assessmentOutcome(assessed(true,direction=AdmissionDirection(true,"specified",true,"Which?")),auto,"explicit") is Outcome.Ignore)
+        rejects("missing rule assessment"){assessmentOutcome(assessed(true,emptyList()),auto,"explicit")}
+        // Inferred work in observe mode is recorded as an observation, never accepted.
+        assertTrue(assessmentOutcome(assessed(true),settings("observe","alice"),"inferred") is Outcome.Ignore)
+        assertTrue(assessmentOutcome(assessed(true),auto,"inferred") is Outcome.Accept)
     }
-    private fun gate(row:Map<String,Any?>) {
-        val settings=SuperAgentSettings.fromValue(row["settings"])
-        val trigger=Trigger.fromJson(json(row["trigger"]))
-        val thread=AgentThread.fromJson(json(row["thread"]))
-        val result=SettingsPolicy(settings,scope(row["scope"])).gate(trigger,thread,emptyList())
-        val actual=if(result.admissible)mapOf("admissible" to true,"strength" to result.strength,"basis" to result.basis)
-            else mapOf("admissible" to false,"reason" to result.reason)
-        compare(row.getValue("id") as String,row["expected"],actual)
-    }
-    @Test fun humanGateMatrixMatchesActualUpstreamAcrossModesAndSubscriptions() {
-        val rows=rows("gates").filter{(it["id"] as String).startsWith("gate-")};assertEquals(486,rows.size);rows.forEach(::gate)
-    }
-    @Test fun automatedGateMatrixMatchesActualUpstreamAndNeverBecomesExplicit() {
-        val rows=rows("gates").filter{(it["id"] as String).startsWith("machine-")};assertEquals(72,rows.size);rows.forEach(::gate)
-    }
-    private fun revalidate(row:Map<String,Any?>) {
-        val actual=SettingsPolicy(SuperAgentSettings.fromValue(row["settings"]),scope(row["scope"]))
-            .revalidate(Mandate.fromJson(json(row["mandate"])))
-        assertEquals(row["id"] as String,row["expected"],actual)
-    }
-    @Test fun admissionMandateMatrixMatchesActualUpstream() {
-        val rows=rows("mandates").filter{(it["id"] as String).startsWith("mandate-")};assertEquals(288,rows.size);rows.forEach(::revalidate)
-    }
-    @Test fun followupListedAddressedAndBotMandatesMatchActualUpstream() {
-        val rows=rows("mandates").filter{(it["id"] as String).startsWith("legacy-")};assertEquals(144,rows.size);rows.forEach(::revalidate)
-    }
-    @Test fun settingsDefaultsNormalizationAndVersionMatchActualUpstream() {
-        val rows=rows("schemas").filter{it["valid"]==true};assertEquals(5,rows.size)
-        for(row in rows){
-            val actual=SuperAgentSettings.fromValue(row["input"])
-            compare(row["id"] as String,row["expected"],actual.toValue())
-            assertEquals(row["id"] as String,row["version"],policyVersion(actual))
-            val reloaded=SuperAgentSettings.parse(actual.encode())
-            assertEquals(row["version"],policyVersion(reloaded))
-        }
-    }
-    @Test fun invalidSettingsAreRejectedBeforeAnyPolicyIsBuilt() {
-        val rows=rows("schemas").filter{it["valid"]==false};assertEquals(25,rows.size)
-        val ignored=setOf("schema-5","schema-25","schema-27","schema-28")
-        for(row in rows.filter{it["id"] !in ignored})rejects(row["id"] as String){SuperAgentSettings.fromValue(row["input"])}
-        for(row in rows.filter{it["id"] in ignored})SuperAgentSettings.fromValue(row["input"])
-    }
-    @Test fun controlCharactersInSenderIdsMatchUpstreamMembershipAndPolicyVersion() {
+    @Test fun controlCharactersInSenderIdsKeepMembershipAndPolicyVersionStable() {
         val at = "2026-12-01T00:00:00.000Z"
         val ref = ThreadRef("chat", "thread")
         val thread = AgentThread("chat:thread", ref, at)
         val request = Trigger("event", "chat", listOf(ref), ActorRef("chat", "alice"),
             true, at, "Copy.", emptyMap(), addressed = "direct")
         val scope = SourceScope { _, _ -> ScopeResult(true, false, "room") }
-        // Observed with the pinned policy.ts and its SettingsSchema.
+        // Saved mandates carry these versions; a different digest would revoke them.
         val versions = mapOf(
             '\u001C' to "ce25d8487f1b3d26587ab7cd48484de9",
             '\u001D' to "41ea45f70bef566f0a6fa5d8ce383d0a",
@@ -140,53 +113,7 @@ class SuperAgentPolicyTest {
             assertEquals(label, if (admitted) "explicit" else "not_a_member", result.strength ?: result.reason)
         }
     }
-    private fun assessment(value:Any?):Assessment {
-        val j=obj(value,"assessment")
-        return Assessment(j["decision"] as String,array(j["rule_assessments"],"rule_assessments").map{RuleAssessment.fromValue(it)},
-            j["direction"],j["title"] as String,j["scope"] as String,j["reason"] as String,j["intent_evidence"] as? String,
-            j["acknowledgement"] as? String,j["worktree_name"] as? String)
-    }
-    private fun outcome(value:Outcome):Map<String,Any?> {
-        val kind=when(value){is Outcome.Accept->"accept";is Outcome.Ignore->"ignore";is Outcome.Unavailable->"unavailable";is Outcome.Stop->"stop"}
-        val reason=when(val reason=value.reason){is AssessmentReason.Words->reason.text;is AssessmentReason.Structured->PolicyJson.fromJson(reason.reason.toJson())}
-        return linkedMapOf<String,Any?>("kind" to kind,"reason" to reason).also{m->
-            if(value.audit!=null)m["audit"]=value.audit
-            if(value is Outcome.Accept){m["title"]=value.title;m["scope"]=value.scope
-                if(value.acknowledgement!=null)m["acknowledgement"]=value.acknowledgement
-                if(value.rules!=null)m["rules"]=value.rules
-                if(value.name!=null)m["name"]=value.name}
-        }
-    }
-    @Test fun assessmentConversionMatchesActualUpstreamIncludingObservedProposals() {
-        val rows=rows("assessments");assertEquals(66,rows.size)
-        for(row in rows){
-            val settings=SuperAgentSettings.fromValue(row["settings"]);val strength=row["strength"] as String
-            val raw=JSONObject(PolicyJson.stringify(row["assessment"]))
-            if(raw.getJSONObject("direction").has("extra")){
-                val parsed=AdmissionDirection.fromValue(raw.getJSONObject("direction"))
-                raw.getJSONObject("direction").remove("extra")
-                val cleaned=AdmissionDirection.fromValue(raw.getJSONObject("direction"))
-                val base=assessment(row["assessment"])
-                compare(row["id"] as String,
-                    outcome(assessmentOutcome(base.copy(direction=cleaned),settings,strength)),
-                    outcome(assessmentOutcome(base.copy(direction=parsed),settings,strength)))
-                continue
-            }
-            val result=runCatching{assessmentOutcome(assessment(row["assessment"]),settings,strength)}
-            if(row.containsKey("error"))assertEquals(row["id"] as String,row["error"],result.exceptionOrNull()?.message)
-            else compare(row["id"] as String,row["expected"],outcome(result.getOrThrow()))
-        }
-    }
     private fun ticket(id:String,mandate:Mandate)=Ticket(id,"Work","decision",mandate,mutableListOf(),mutableListOf(),mutableListOf(),mutableListOf(),"now","now",Origin("t",listOf("t")))
-    @Test fun policyChangeEffectsMatchActualUpstreamRequesterRuleAndModeDistinctions() {
-        val rows=rows("effects");assertEquals(10,rows.size)
-        for(row in rows){
-            val old=SuperAgentSettings.fromValue(row["old"]);val now=SuperAgentSettings.fromValue(row["now"])
-            val actual=policyEffects(listOf(ticket("ticket",Mandate.fromJson(json(row["mandate"])))),old,now){settings->
-                scope(row[if(settings===old)"oldScope"else"newScope"])}
-            compare(row["id"] as String,row["expected"],actual)
-        }
-    }
     @Test fun operationalSettingsDoNotChangeTheAuthorizationVersion() {
         val base=SuperAgentSettings.parse("{}")
         val operational=base.copy(paused=true,sources=mapOf("chat" to SourceInstance(false,mapOf("pollInterval" to 99))),
@@ -202,7 +129,7 @@ class SuperAgentPolicyTest {
         assertNull(allowedSender(settings,ActorRef("other","ALICE")))
         assertTrue(anyoneAllowed(settings));assertFalse(anyoneAllowed(SuperAgentSettings()))
     }
-    @Test fun oneInvalidBotEntryInvalidatesTheWholeBotListAsUpstreamDoes() {
+    @Test fun oneInvalidBotEntryInvalidatesTheWholeBotList() {
         val policy=SourcePolicy(extra=mapOf("bots" to listOf(mapOf("id" to "robot"),mapOf("id" to 12))))
         val settings=SuperAgentSettings(policy=PolicyConfig(sources=mapOf("chat" to policy)))
         assertNull(listedBot(settings,ActorRef("chat","robot")))
@@ -218,7 +145,7 @@ class SuperAgentPolicyTest {
         assertEquals(judgement,RuleAssessment.fromJson(JSONObject().put("rule_id","copy").put("reason","Asked").put("matched",true).put("extra",1)))
         rejects("string boolean"){RuleAssessment.fromJson(JSONObject().put("rule_id","copy").put("reason","Asked").put("matched","true"))}
     }
-    @Test fun explicitFollowupRetainsItsSpecialUpstreamRuleButRecordedScopeCanRevokeIt() {
+    @Test fun explicitFollowupRetainsItsSpecialRuleButRecordedScopeCanRevokeIt() {
         val settings=SuperAgentSettings(eval=EvalConfig(mode="off"))
         val mandate=Mandate("explicit","old",mapOf("via" to "followup","source" to "chat","scope" to emptyMap<String,Any?>()),ActorRef("chat","removed"),"Work")
         assertTrue(SettingsPolicy(settings,SourceScope{_,_->ScopeResult(true)}).revalidate(mandate))
