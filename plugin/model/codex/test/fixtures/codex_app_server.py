@@ -92,6 +92,8 @@ def main():
     legacy_tools = option("legacyTools", len((turns_in_scenario or [[]])[0]))
     stall_before_turn_response_ms = option("stall_before_turn_response_ms", 0)
     sleep_after_response_ms = option("sleep_after_response_ms", 0)
+    transport_retries = option("transport_retries", 0)
+    transport_retry_gap_ms = option("transport_retry_gap_ms", 0)
     delay_between_calls_ms = option("delay_between_calls_ms", 0)
     account_switch_after_calls = option("account_switch_after_calls")
     thread_model_override = option("thread_model_override")
@@ -264,6 +266,19 @@ def main():
                 if stall_before_turn_response_ms:
                     time.sleep(stall_before_turn_response_ms / 1000.0)
                 result(request_id, {"turn": {"id": active_turn, "status": "inProgress", "items": []}})
+                if transport_retries and completed_turns == 0:
+                    # Mirrors a real 0.179 turn whose WebSocket transport fails before the HTTPS fallback.
+                    for attempt in range(2, transport_retries + 1):
+                        if transport_retry_gap_ms:
+                            time.sleep(transport_retry_gap_ms / 1000.0)
+                        notify("error", {"error": {"message": "Reconnecting... %d/%d" % (attempt, transport_retries),
+                                                   "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": None}},
+                                                   "additionalDetails": "stream disconnected before completion"},
+                                         "willRetry": True, "threadId": active_thread, "turnId": active_turn})
+                    if transport_retry_gap_ms:
+                        time.sleep(transport_retry_gap_ms / 1000.0)
+                    notify("warning", {"threadId": active_thread,
+                                       "message": "Falling back from WebSockets to HTTPS transport."})
                 if dynamic_mode:
                     scenario = turns_in_scenario[completed_turns] if turns_in_scenario and completed_turns < len(turns_in_scenario) else []
                     completed_turns += 1

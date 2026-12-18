@@ -225,6 +225,38 @@ class CodexSessionLifecycleTest {
         }
     }
 
+    /**
+     * Seen on 0.179: the first turn of a process spends its time on WebSocket retries before the
+     * HTTPS fallback. Each retry is a protocol message, so the wait outlasts the silence limit
+     * without failing, and the trace says where the time went.
+     */
+    @Test fun transportRetriesBeforeTheFirstAnswerAreRecordedAndDoNotCountAsSilence() {
+        val span = RecordingSpan()
+        CodexFixture.create(JSONObject().put("turns", JSONArray().put(JSONArray()).put(JSONArray()))
+            .put("transport_retries", 5).put("transport_retry_gap_ms", 200)).use { fixture ->
+            val session = CodexModelSession(fixture.executable, capabilities, "sample", progressTimeoutMillis = 600)
+            try {
+                val first = listOf(system, user)
+                val started = System.nanoTime()
+                assertEquals(ChatStreamEvent.Content("完成"), stream(session, request(first).copy(diagnostic = span)).first())
+                val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                assertTrue("retries together must outlast the silence limit: $elapsed", elapsed > 600)
+                val notices = span.events.filter { it.first == "model.transport_notice" }.map { it.second }
+                assertEquals(listOf("retry", "retry", "retry", "retry", "warning"), notices.map { it.getString("kind") })
+                assertTrue(notices.first().getString("message").startsWith("Reconnecting... 2/5"))
+                assertTrue(notices.last().getString("message").contains("HTTPS"))
+                assertTrue(notices.last().getLong("elapsedMs") >= notices.first().getLong("elapsedMs"))
+                // The fallback stays with the process, so the next turn reports nothing.
+                val second = first + ChatMessage(Role.ASSISTANT, "完成") + ChatMessage(Role.USER, "第二句")
+                assertEquals(ChatStreamEvent.Content("完成"), stream(session, request(second).copy(diagnostic = span)).first())
+                assertEquals(5, span.events.count { it.first == "model.transport_notice" })
+                assertEquals(1, fixture.events("start").size)
+            } finally {
+                session.close()
+            }
+        }
+    }
+
     @Test fun historyRewriteRebuildsOnceReinjectsAndReportsDiagnostic() {
         val span = RecordingSpan()
         CodexFixture.create(JSONObject().put("turns", JSONArray().put(JSONArray()).put(JSONArray()))).use { fixture ->
